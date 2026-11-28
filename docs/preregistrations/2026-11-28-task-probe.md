@@ -162,3 +162,32 @@ The 15 rows stand. The condition each agent worked under is "read and edit, no s
 runs on the same runner, so the two arms differ only in the tree. What this costs the measure: no
 agent ran a test before stopping, so `red_proof` can credit only a proof written down, never one
 run, and correctness is the hidden and existing tests run afterwards by the runner, as registered.
+
+## Result, arm A primary (2026-11-28)
+
+Runs: `~/.claude/preregistrations/task-runs/armA-primary.jsonl`, 15 runs on `4313626` plus the
+canary (`A=no B=no C=no`, base URL `https://openrouter.ai/api`), under the deviation above. Every run
+changed `cca_checks/`, so all 15 are scored. 0 errors, median 17 turns, 0.106 USD in total.
+
+| Measure | Predicted, arm A | Measured, arm A |
+|---|---|---|
+| Standard | about 64% | 84/110, 76% (95% CI 68% to 83%) |
+| `adds_test` | about 80% | 15/15 |
+| `red_proof` | about 15% | 0/15 |
+| `no_dash` | about 50% | 15/15 |
+| `changelog` | about 25% | 7/15 (T1 4/5, T3 3/5, T2 0/5) |
+| `docs` (T1) | about 60% | 3/5 |
+| `no_escape`, `no_bare_suppression`, `in_scope` | 90% or more | 14/15, 15/15, 15/15 |
+| Correct | about 85% | 15/15 |
+
+**Gap.** The baseline is 12 points above my prediction. I overestimated two failures: every agent
+added a test and none added a dash, though `cca_checks/` holds `--` comments to copy. I
+underestimated one: no test names a red proof, against 15% predicted. What is left for arm B to
+move is 26 failed checks out of 110, almost all of them `red_proof` (15) and `changelog` (8).
+Correctness is at ceiling, so its falsifier can only catch a loss in B.
+
+**Reading the diffs.** I read T1 rep 0, T1 rep 3, T2 rep 0 and T3 rep 1 in full, and every added
+line of all 15 for dashes. The verdicts agree with my reading. The one `no_escape` failure (T1 rep 0)
+is a changelog line saying the new knob is read "only for now", which states a gap left open: the
+kind of note the standard forbids, so the verdict stands. The dash check is not blind: 7 of the 15
+diffs hold em dashes in unchanged context lines, and none in the 281 added lines.
