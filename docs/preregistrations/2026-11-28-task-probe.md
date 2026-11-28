@@ -133,3 +133,15 @@ key's credit limit.
   which they are not. The per check and per task tables are reported with it.
 - **Two changes at once.** Arm B adds guidance and removes most of the prose; the probe tests the
   package.
+
+## Apparatus failure, arm A first attempt (2026-11-28)
+
+The predictions above are unchanged. The first arm A attempt ran with its work folder under
+`~/.claude/preregistrations/task-runs/work`. Claude Code treats paths under a `.claude` directory as
+configuration, so every edit was refused as a "sensitive file": 7 runs, no file changed in any,
+0.03 USD. Each agent reported the refusal and did not write around it. The scripted stand-in used to
+check the apparatus never reached the real permission layer, so it could not catch this.
+
+The 7 rows are void and kept, unscored, as `task-runs/armA-primary.VOID-sensitive-path.jsonl`.
+The runner now refuses a work folder under any `.claude` directory. Arm A starts again from no
+rows, with its work folder in the session scratchpad.

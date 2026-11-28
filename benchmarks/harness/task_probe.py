@@ -84,6 +84,10 @@ def main() -> None:
     ap.add_argument("--tasks", type=pathlib.Path, default=TASKS)
     args = ap.parse_args()
 
+    # Claude Code treats every path under a `.claude` directory as configuration and
+    # refuses the agent's edits there, so a run in such a folder measures nothing.
+    if ".claude" in args.work.resolve().parts:
+        raise SystemExit(f"refused: {args.work} is under a .claude directory")
     leaked = [p for p in TASK_PROBE_FILES if (args.tree / p).exists()]
     if leaked:
         raise SystemExit(f"refused: the tree holds the probe's own files: {leaked}")
