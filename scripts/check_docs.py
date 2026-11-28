@@ -6,7 +6,13 @@ spec, article or the changelog) must say that it is frozen. A live document must
 stay true: its relative links resolve, the repository paths it names exist, and its
 prose uses no dash as punctuation.
 
-    python scripts/check_docs.py [--root DIR] [--json]
+Broken links, missing paths and records without the banner fail outright. Dashes are
+held by a per-file ratchet, `scripts/doc_check_baseline.json`: a file may not hold more
+than its baseline, a new live document starts at zero, and a file that has fallen below
+its baseline fails until the baseline is lowered with `--write-baseline`, so the
+headroom cannot be spent again unseen. `tests/test_check_docs.py` runs this gate in CI.
+
+    python scripts/check_docs.py [--root DIR] [--json] [--write-baseline]
 
 Pre-registered as the static half of
 `docs/preregistrations/2026-11-28-orientation-probe.md`.
@@ -24,6 +30,7 @@ from pathlib import Path
 EVIDENCE = ("docs/preregistrations/", "benchmarks/results/", "docs/reports/", "tests/fixtures/")
 RECORD = ("docs/superpowers/", "docs/specs/", "docs/blog-", "CHANGELOG.md")
 RECORD_BANNER = "This is a record"
+BASELINE = Path("scripts") / "doc_check_baseline.json"
 
 # A path a live document may name although the tree does not hold it, and why.
 ALLOWED_MISSING = {
@@ -90,12 +97,32 @@ def check(root: Path) -> dict:
     return report
 
 
+def failures(report: dict, baseline: dict[str, int]) -> list[str]:
+    """Everything that fails the gate, one line each; empty when the tree passes."""
+    out = [f"{f}: record without the banner" for f in report["records_without_banner"]]
+    for f, v in report["live"].items():
+        out += [f"{f}: broken link {t}" for t in v["broken_links"]]
+        out += [f"{f}: path not in the tree {p}" for p in v["missing_paths"]]
+        allowed = baseline.get(f, 0)
+        if v["dashes"] > allowed:
+            out.append(f"{f}: {v['dashes']} dashes, baseline {allowed}")
+        elif v["dashes"] < allowed:
+            out.append(f"{f}: {v['dashes']} dashes, below baseline {allowed}; "
+                       "lower it with --write-baseline")
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", type=Path, default=Path("."))
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--write-baseline", action="store_true")
     args = ap.parse_args()
     report = check(args.root)
+    if args.write_baseline:
+        counts = {f: v["dashes"] for f, v in sorted(report["live"].items()) if v["dashes"]}
+        (args.root / BASELINE).write_text(json.dumps(counts, indent=1) + "\n", encoding="utf-8")
+        return
     if args.json:
         print(json.dumps(report, indent=1, sort_keys=True))
         return
@@ -106,9 +133,11 @@ def main() -> None:
     print(f"  repository paths not in the tree: {missing}")
     print(f"  dashes in prose: {sum(v['dashes'] for v in live.values())}")
     print(f"records without the banner: {len(report['records_without_banner'])}")
-    for f, v in live.items():
-        for item in v["broken_links"] + v["missing_paths"]:
-            print(f"  {f}: {item}")
+    baseline = json.loads((args.root / BASELINE).read_text(encoding="utf-8"))
+    failed = failures(report, baseline)
+    for line in failed:
+        print(f"FAIL {line}")
+    raise SystemExit(1 if failed else 0)
 
 
 if __name__ == "__main__":

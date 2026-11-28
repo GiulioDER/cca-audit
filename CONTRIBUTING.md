@@ -21,7 +21,7 @@ Thanks for your interest in contributing! This project welcomes contributions of
 See [docs/extending.md](docs/extending.md) for the full guide. In short:
 
 1. Create a new agent file following the existing pattern (status block, scope section, checks, output format)
-2. Define a **non-overlapping scope** -- your auditor should not duplicate checks from existing auditors
+2. Define a **non-overlapping scope**: your auditor should not duplicate checks from existing auditors
 3. Add your auditor to the orchestrator's Step 1 parallel launch
 4. Update `docs/auditor-scopes.md` with the new scope boundaries
 
@@ -40,20 +40,23 @@ ruff check cca_checks tests
 ```
 
 The acceptance suite additionally exercises `pyright` and `semgrep` end-to-end and **skips silently
-when they are absent** — so a green run without them is weaker than it looks. For the full picture:
+when they are absent**, so a green run without them is weaker than it looks. For the full picture:
 
 ```bash
 pip install -e ".[verify]"   # hypothesis, pytest, pyright, semgrep
 ```
 
-CI runs the suite on Python 3.10–3.13, plus a job that builds the wheel, installs it into a clean
+CI runs the suite on Python 3.10 to 3.13, plus a job that builds the wheel, installs it into a clean
 venv and checks the bundled rule files are reachable through `importlib.resources`. That job matters
 because tests run against the source tree: a module or data file missing from the wheel is invisible
 to `pytest` and only surfaces as an `ImportError` for someone who installed the package.
 
-**A behavioural change to a checker needs a red→green test.** Add it under `tests/`, then verify it
-is genuinely red by stashing the source change (`git stash push -- cca_checks`) and confirming the
-test fails before you restore it. A test that passes with and without the fix documents nothing.
+**A behavioural change to a checker needs a red→green test.** Add it under `tests/`, then show it is
+genuinely red: run it before the fix, or after the fix change the production line back by hand,
+run it, and restore the line. Record what you changed and the failure it caused in the test's
+docstring, as `tests/test_bugs_backfill.py` does. A test that passes with and without the fix
+documents nothing. Do not take the proof with `git stash`: worktrees of one clone share a single
+stash, so a pop can take another session's work.
 
 Then, for the end-to-end pipeline: install in a test project and run `/audit-fix no-fix` (or
 `/audit-fix deep no-fix`) on a file with known issues, and confirm the findings report is produced
@@ -65,7 +68,7 @@ without applying fixes.
 timeout and the Hypothesis example budget. `CCA_SUBSTRATE_TOL` (default `1e-9`, bounded to
 `[1e-15, 1.0]`) and `CCA_SUBSTRATE_DPS` (default 50, floored at 30) tune the `assert_substrate_agrees`
 reference-precision check. A malformed value falls back to the default rather than
-raising — a checker that refused to start would silently degrade every claim to LLM-only
+raising: a checker that refused to start would silently degrade every claim to LLM-only
 adjudication.
 
 ## License

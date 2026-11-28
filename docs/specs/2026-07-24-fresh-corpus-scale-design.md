@@ -1,5 +1,7 @@
 # Scaling the fresh corpus to n≈30 clean bugs — design
 
+> This is a record. It is kept because code, a test or evidence cites it; it may name paths that have since moved, and it is not an instruction. What is current is in the live documents named in [AGENTS.md](../../AGENTS.md).
+
 **Date:** 2026-07-24
 **Status:** proposed, awaiting review
 **Supersedes nothing.** Extends the pilot in `benchmarks/` (PR #15) whose results are

@@ -6,9 +6,15 @@ Red proof, 2026-11-28, each by a mutation of `scripts/check_docs.py`, restored a
 - `kind` made to return "live" for everything:
   `test_evidence_is_not_checked_and_records_need_the_banner` failed on the evidence
   file appearing in `report["live"]`.
+- `failures` made to skip its dash comparison:
+  `test_the_ratchet_fails_a_rise_and_a_fall_in_dashes` failed on its second assertion,
+  `[] == ['a.md: 3 dashes, baseline 2']`.
+- A dash added to `docs/feature-map.md`: `test_this_tree_passes_the_doc_check` failed
+  listing `docs/feature-map.md: 1 dashes, baseline 0`.
 """
 
 import importlib.util
+import json
 import subprocess
 from pathlib import Path
 
@@ -61,3 +67,22 @@ def test_evidence_is_not_checked_and_records_need_the_banner(tmp_path):
     report = _check_docs().check(root)
     assert "docs/preregistrations/p.md" not in report["live"]
     assert report["records_without_banner"] == ["docs/superpowers/plans/old.md"]
+
+
+def test_the_ratchet_fails_a_rise_and_a_fall_in_dashes():
+    module = _check_docs()
+    report = {"records_without_banner": [], "live": {
+        "a.md": {"broken_links": [], "missing_paths": [], "dashes": 3},
+        "b.md": {"broken_links": [], "missing_paths": [], "dashes": 1},
+        "new.md": {"broken_links": [], "missing_paths": [], "dashes": 0},
+    }}
+    assert module.failures(report, {"a.md": 3, "b.md": 1}) == []
+    assert module.failures(report, {"a.md": 2, "b.md": 1}) == ["a.md: 3 dashes, baseline 2"]
+    assert module.failures(report, {"a.md": 3, "b.md": 2}) == [
+        "b.md: 1 dashes, below baseline 2; lower it with --write-baseline"]
+
+
+def test_this_tree_passes_the_doc_check():
+    module = _check_docs()
+    baseline = json.loads((_ROOT / module.BASELINE).read_text(encoding="utf-8"))
+    assert module.failures(module.check(_ROOT), baseline) == []

@@ -144,15 +144,13 @@ Promote the `bps-sizing` demo (real 100× bug + 3 planted traps) into a **regres
 
 ## 7. Roadmap
 
-- **v3.0-min (this slice): IMPLEMENTED** — claim schema + `fp-check` router + `pyright` adapter + `pytest` repro-gen, Python, with v2 fallback. Checkers (`cca_checks.claim`, `cca_checks.pyright_check`, `cca_checks.repro_runner`), the fp-check protocol rewrite, and the trap-suite acceptance test (`tests/acceptance/test_trap_suite.py` — definedness dropped by `pyright`, guarded crash escalated not refuted by repro-gen) are in place; see the [implementation plan](superpowers/plans/2026-07-09-v3-deterministic-verification.md).
+- **v3.0-min (this slice): IMPLEMENTED** — claim schema + `fp-check` router + `pyright` adapter + `pytest` repro-gen, Python, with v2 fallback. Checkers (`cca_checks.claim`, `cca_checks.pyright_check`, `cca_checks.repro_runner`), the fp-check protocol rewrite, and the trap-suite acceptance test (`tests/acceptance/test_trap_suite.py` — definedness dropped by `pyright`, guarded crash escalated not refuted by repro-gen) are in place; its plan is in the [retired records](retired-records.md).
 - **v3.1 (shipped)** — `type` and `nullability` claims via the same pyright mechanism,
   plus a blindness probe so a refutation is only issued when pyright actually had type
-  information in the claim's enclosing scope. See
-  `docs/superpowers/specs/2026-07-10-v3.1-type-nullability-design.md`.
+  information in the claim's enclosing scope. Its design is in the [retired records](retired-records.md).
 - **v3.2 (shipped)** — `taint` claims via a bundled two-tier semgrep sink catalog. Semgrep
   refutes a false premise and informs adjudication, but never confirms: it flags safely
-  parameterized queries, so a hit is evidence, not proof. See
-  `docs/superpowers/specs/2026-07-10-v3.2-taint-semgrep-design.md`.
+  parameterized queries, so a hit is evidence, not proof. Its design is in the [retired records](retired-records.md).
 - **v3.3 (shipped)** — the language backend layer, and **Rust** on it. `cca_checks/languages/`
   resolves a backend by file extension ONCE, before any checker runs; an uncovered language, or a
   claim type the covering backend does not declare, returns `UNCERTAIN` rather than reaching a
@@ -186,19 +184,18 @@ Promote the `bps-sizing` demo (real 100× bug + 3 planted traps) into a **regres
   `nullability` claims also by `any` in the span, type assertions other than `as const` and
   implicit-any diagnostics; and for nullability by any element access or index-signature read in
   the span.
-  Design: `docs/superpowers/specs/2026-11-11-typescript-tsc-backend-design.md`.
+  Its design is in the [retired records](retired-records.md).
 - **v3.4 (shipped)** — `numeric` claims via auditor-declared metamorphic properties, run
   under `hypothesis` (`assert_bounded`, `assert_monotonic_in`, `assert_limit`,
   `assert_scale_invariant`, `assert_sign_symmetric`, `assert_round_trips`). A violated
   property is a `CONFIRMED` falsifying example; the checker never returns `FALSE_POSITIVE` —
   properties holding across a bounded search is not proof of correctness. `hypothesis` is an
-  optional `[numeric]` extra; absent ⇒ `UNCERTAIN`, never a silent pass. See
-  `docs/superpowers/specs/2026-07-21-numeric-differential-oracle-design.md`.
+  optional `[numeric]` extra; absent ⇒ `UNCERTAIN`, never a silent pass. Its design is in the [retired records](retired-records.md).
 - **v3.5 (shipped)** — substrate-differential checks via `assert_substrate_agrees`, the
   seventh property helper. Adds the decorrelation v3.4 lacked: the property vocabulary is
   authored by the same agent that raised the finding, whereas nobody authors a substrate
   disagreement. Requires the `numeric` or `verify` extra (`mpmath>=1.3`); absent ⇒
-  `UNCERTAIN`. See `docs/superpowers/specs/2026-07-21-substrate-differential-design.md`.
+  `UNCERTAIN`. Its design is in the [retired records](retired-records.md).
   The current hardening adds conversion provenance and a float64 replay guard. Both only remove
   unsound confirmations or expose substrate loss; neither creates a new confirmation path.
 - **v3.6 (shipped)** — `clock_leak` claims: "code that should run on injected time reads the

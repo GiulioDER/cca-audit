@@ -1,5 +1,7 @@
 # Your AI code reviewer's benchmark is memorized. Mine was 12/12.
 
+> This is a record. It is an article, true when written; it may name paths that have since moved, and it is not an instruction. What is current is in the live documents named in [AGENTS.md](../AGENTS.md).
+
 > **Correction, 2026-08-06.** This article previously ran as *"…here's how much"*, subtitled *"the
 > 40-point gap"*, and led with **83% memorized versus 43% novel** as a measured result. **That gap is
 > withdrawn.** The interval on the difference is [−0.022, +0.700] (Fisher exact p = 0.129): at 12
