@@ -244,3 +244,18 @@ Checked before this section: the two new tests green and red under the mutations
 record, `ruff` and `pyright` clean on the new files, and the existing tests that read the edited
 documents (`test_bench_headline_is_qualified.py`, `test_fixaudit_prose.py`,
 `test_readme_urls_are_absolute.py`) passing on arm B. The full suite has not been run on arm B.
+
+## Reading the arm A held-out diffs (2026-11-28)
+
+Read after arm B was committed (`9c42f89`) and before any arm B row existed. I read the two
+held-out prompts, every run's failed checks, H1 rep 3 and H2 rep 1 in full, and every added line
+for dashes (none in 506). The verdicts agree with my reading: no test names a red proof (H2 rep 1
+writes an "Invariant" docstring, not a proof), and the changelog verdicts match the diffs.
+
+One property of the held-out set, not a scoring error: H2 names `CHANGELOG.md` as its document, so
+on H2 `docs` and `changelog` are the same check and a missing changelog entry fails both. It
+weighs the changelog twice on that task in both arms, so it does not favour either; I report the
+held-out standard as scored and note it beside the result.
+
+H1 rep 3 is the run that broke an existing test: its fix changed the span for a decorated
+function, and its own report says it could not run the tests (the shell block).
