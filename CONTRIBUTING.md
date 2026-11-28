@@ -54,7 +54,8 @@ to `pytest` and only surfaces as an `ImportError` for someone who installed the 
 **A behavioural change to a checker needs a red→green test.** Add it under `tests/`, then show it is
 genuinely red: run it before the fix, or after the fix change the production line back by hand,
 run it, and restore the line. Record what you changed and the failure it caused in the test's
-docstring, as `tests/test_bugs_backfill.py` does. A test that passes with and without the fix
+docstring, as `tests/test_bugs_backfill.py` does, and only a failure you saw: if you could not
+run it red, say so in the pull request instead. A test that passes with and without the fix
 documents nothing. Do not take the proof with `git stash`: worktrees of one clone share a single
 stash, so a pop can take another session's work.
 

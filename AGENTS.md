@@ -46,7 +46,10 @@ A change is ready for a pull request when it does all of these.
    fix, or after the fix change the production line back by hand, run it, and restore the line.
    Then write the red proof into the test's docstring: what you mutated or which commit you ran
    against, and the assertion that failed. `tests/test_feature_map.py` and
-   `tests/test_bugs_backfill.py` show the form. Do not take the proof with `git stash`: every
+   `tests/test_bugs_backfill.py` show the form. Write only a failure you saw. If you cannot run
+   the test, write no red proof: say in the pull request that the test has not been shown red,
+   and the change is not finished until someone has. A red proof nobody observed is worse than
+   none, because the next reader trusts it. Do not take the proof with `git stash`: every
    worktree of a clone shares one stash.
 2. **A user-visible change gets a `CHANGELOG.md` entry** under `## [Unreleased]`: a bold sentence
    saying what changed, then a few lines on why and on what a user sees, as the released entries
