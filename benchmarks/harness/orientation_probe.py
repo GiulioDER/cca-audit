@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import pathlib
 import shutil
 import subprocess
@@ -87,6 +88,7 @@ def main() -> None:
             done.add((row["arm"], row["qid"], row["rep"]))
     with args.out.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps({"arm": args.arm, "qid": "CANARY", "rep": 0, "head": head,
+                             "base_url": os.environ.get("ANTHROPIC_BASE_URL"),
                              **canary}) + "\n")
         for rep in range(args.reps):
             for q in spec["questions"]:

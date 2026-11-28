@@ -145,3 +145,18 @@ informed by the exploratory scan above.
 The 4 paths: two examples in `docs/configuration.md` (one names a file of another project), and two
 paths written relative to a package directory (`docs/extending.md`, `docs/local-auditor-memory.md`).
 The checker's red proof is in the docstring of `tests/test_check_docs.py`.
+
+## Deviation before any probe answer (2026-11-28)
+
+The predictions above are unchanged. The provider is not: the stored Claude Code login on this
+machine is expired and the owner has no Anthropic API key, so both arms run through OpenRouter's
+Anthropic-compatible endpoint (`ANTHROPIC_BASE_URL=https://openrouter.ai/api`, the OpenRouter key
+in `ANTHROPIC_AUTH_TOKEN`, set by the owner) with `--model anthropic/claude-sonnet-5.5`, OpenRouter's
+slug for the same model. The runner logs the base URL in each arm's canary row; a run whose canary
+row shows a different endpoint from the other arm's is void.
+
+Two consequences, stated before measuring. `--max-budget-usd` relies on Claude Code's own price
+table, which may not price an OpenRouter slug, so the hard cost cap is a credit limit on the
+OpenRouter key (100 USD for both arms), not the per answer flag. And `total_cost_usd` may then
+read zero or be wrong, so mean cost is reported from OpenRouter's usage page per arm, not from the
+session JSON, if the two disagree.
