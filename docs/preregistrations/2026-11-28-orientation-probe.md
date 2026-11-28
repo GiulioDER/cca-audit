@@ -125,3 +125,23 @@ Expected cost: 2 arms, 25 questions, 5 runs, 250 answers, at most 100 USD under 
 - **Substring keys.** An answer that lists many paths can contain a key by accident. Q01 to Q15
   keys are full paths or exact identifiers to keep this rare; a scan of wrong and right answers for
   this is part of the result.
+
+## Static baseline, arm A (2026-11-28)
+
+**Status:** arm A static measured; probe not yet run in either arm.
+
+`python -B scripts/check_docs.py --root <clone at 4313626>`, with `scripts/check_docs.py` as of the
+commit that adds this section. Its allowlist of five path prefixes was written before this run,
+informed by the exploratory scan above.
+
+| Metric | Arm A |
+|---|---|
+| Live documents | 39 |
+| Broken relative links in live documents | 0 |
+| Repository paths in live documents not in the tree | 4 |
+| Dashes in live prose | 307, in 24 of 39 files |
+| Records without the banner | 32 of 32 (28 plans and specs, 3 articles, `CHANGELOG.md`) |
+
+The 4 paths: two examples in `docs/configuration.md` (one names a file of another project), and two
+paths written relative to a package directory (`docs/extending.md`, `docs/local-auditor-memory.md`).
+The checker's red proof is in the docstring of `tests/test_check_docs.py`.
