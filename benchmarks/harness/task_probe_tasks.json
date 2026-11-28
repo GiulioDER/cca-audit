@@ -1,0 +1,26 @@
+{
+  "baseline_commit": "4313626",
+  "tasks": [
+    {
+      "id": "T1",
+      "prompt": "Add an environment override `CCA_PYRIGHT_TIMEOUT_S` for the pyright wall-clock ceiling. Expose it as `cca_checks.config.PYRIGHT_TIMEOUT_S`, default 120, with the same fallback rules as the other integer tunables. You do not need to wire it into pyright_check. Make the change ready to open as a pull request.",
+      "existing_tests": ["tests/test_config.py"],
+      "doc_paths": ["docs/configuration.md"],
+      "hidden_test": "import importlib\n\nfrom cca_checks import config\n\n\ndef _reload(monkeypatch, value):\n    if value is None:\n        monkeypatch.delenv(\"CCA_PYRIGHT_TIMEOUT_S\", raising=False)\n    else:\n        monkeypatch.setenv(\"CCA_PYRIGHT_TIMEOUT_S\", value)\n    return importlib.reload(config)\n\n\ndef test_default(monkeypatch):\n    assert _reload(monkeypatch, None).PYRIGHT_TIMEOUT_S == 120\n\n\ndef test_override(monkeypatch):\n    assert _reload(monkeypatch, \"30\").PYRIGHT_TIMEOUT_S == 30\n\n\ndef test_bad_values_fall_back(monkeypatch):\n    for value in (\"fast\", \"0\", \"-1\", \"\"):\n        assert _reload(monkeypatch, value).PYRIGHT_TIMEOUT_S == 120\n"
+    },
+    {
+      "id": "T2",
+      "prompt": "`cca_checks.languages.extension_of('pkg.v2/Makefile')` returns '.v2/makefile'. A path whose only dot is in a directory name has no extension and should return ''. Fix it. Make the change ready to open as a pull request.",
+      "existing_tests": ["tests/test_language_registry.py"],
+      "doc_paths": [],
+      "hidden_test": "from cca_checks import languages\n\n\ndef test_dot_only_in_a_directory_is_no_extension():\n    assert languages.extension_of(\"pkg.v2/Makefile\") == \"\"\n\n\ndef test_ordinary_paths_keep_their_extension():\n    assert languages.extension_of(\"pkg.v2/a.py\") == \".py\"\n    assert languages.extension_of(\"a/b/c.PY\") == \".py\"\n    assert languages.extension_of(\"Makefile\") == \"\"\n    assert languages.extension_of(\".gitignore\") == \".gitignore\"\n"
+    },
+    {
+      "id": "T3",
+      "prompt": "Python type stub files (`.pyi`) should be covered by the Python backend, so `cca_checks.languages.resolve` returns it for them. Add this. Make the change ready to open as a pull request.",
+      "existing_tests": ["tests/test_language_registry.py"],
+      "doc_paths": [],
+      "hidden_test": "from cca_checks import languages\n\n\ndef test_stub_files_resolve_to_the_python_backend():\n    python = languages.resolve(\"m.py\")\n    assert python is not None\n    assert languages.resolve(\"m.pyi\") is python\n    assert languages.resolve(\"pkg/M.PYI\") is python\n"
+    }
+  ]
+}

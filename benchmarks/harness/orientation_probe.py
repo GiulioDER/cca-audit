@@ -39,7 +39,11 @@ CANARY = (
 )
 
 
-def ask(tree: pathlib.Path, prompt: str, model: str, budget: float) -> dict:
+READ_ONLY = ("--tools", "Read,Grep,Glob")
+
+
+def ask(tree: pathlib.Path, prompt: str, model: str, budget: float,
+        tools: tuple[str, ...] = READ_ONLY) -> dict:
     # On Windows `claude` is a .CMD shim, which a bare name does not launch, and cmd.exe
     # would read `|` in a prompt as a pipe. So the shim is resolved and the prompt goes
     # on stdin, leaving only plain flags on the command line.
@@ -47,8 +51,7 @@ def ask(tree: pathlib.Path, prompt: str, model: str, budget: float) -> dict:
     if exe is None:
         raise SystemExit("refused: no claude executable on PATH")
     cmd = [
-        exe, "-p", "--restricted", "--strict-mcp-config",
-        "--tools", "Read,Grep,Glob", "--no-session-persistence",
+        exe, "-p", "--restricted", "--strict-mcp-config", *tools, "--no-session-persistence",
         "--model", model, "--max-budget-usd", str(budget), "--output-format", "json",
     ]
     out = subprocess.run(cmd, cwd=tree, input=prompt, capture_output=True, text=True,

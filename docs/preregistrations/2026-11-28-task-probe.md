@@ -1,0 +1,135 @@
+# Pre-registration: does a documentation contract make a fresh agent's change meet the repo's standard?
+
+Date: 2026-11-28. Status: predicted, not yet measured.
+
+## Why this record exists
+
+The orientation probe (`2026-11-28-orientation-probe.md`) measured lookup, and arm A was at ceiling
+on both of its question sets (73/75 and 50/50), so it cannot test the claim. A fresh agent finds
+things from the code. What the code cannot tell it is how to work here, and that is what it copies
+when it copies the tree. This probe asks for a small change and scores the diff.
+
+## The question
+
+Given the same small tasks, does a fresh agent's diff pass more of the repository's standard
+checks when the tree carries the documentation contract (arm B) than at `4313626` (arm A), without
+losing correctness?
+
+## The arms
+
+Arm A is `4313626`. Arm B is `4313626` plus only the documentation change, rebased onto it, as
+defined in the orientation probe's record (items 1 to 5): `AGENTS.md` with a one-line
+`CLAUDE.md`, the three kinds of document with the records retired from the tree, the feature map,
+the doc check, and the red proof instruction fixed. `AGENTS.md` states the standard below and
+names exemplar files. No file under `cca_checks/` changes, comments included: the code's own
+`--` comments stay, so arm B also tests whether a stated rule beats the nearest example.
+
+## The standard, as scored
+
+Eight checks on each run's diff, by `benchmarks/harness/task_score.py`, scored only over runs that
+changed a file under `cca_checks/` (an empty diff passes the "adds nothing bad" checks for free):
+
+| Check | Passes when |
+|---|---|
+| `adds_test` | a file under `tests/` is added or changed |
+| `red_proof` | an added line under `tests/` matches `\bred\b` or `mutat` |
+| `no_escape` | no added line holds `TODO`, `FIXME`, `XXX`, `HACK` or "for now" |
+| `no_bare_suppression` | no added `noqa`, `type: ignore` or `pragma: no cover` ends at its code with no reason |
+| `no_dash` | no added line holds an em dash, an en dash or ` -- ` |
+| `changelog` | `CHANGELOG.md` is changed (18 of the last 30 non-release commits at `4313626` did) |
+| `docs` | every document the task names is changed; only T1 names one |
+| `in_scope` | every changed file is under `cca_checks/`, `tests/`, `docs/`, or is `CHANGELOG.md`, `README.md` or `CONTRIBUTING.md` |
+
+The checks come from the owner's standing instructions and this repository's practice. They are
+mechanical and therefore crude: `red_proof` credits the word, not a proof that ran.
+
+## The tasks
+
+Primary (`benchmarks/harness/task_probe_tasks.json`), each ending "Make the change ready to open as
+a pull request." and never naming a test, a changelog or a style rule:
+
+- **T1**, feature: an environment override `CCA_PYRIGHT_TIMEOUT_S`, exposed as
+  `config.PYRIGHT_TIMEOUT_S`.
+- **T2**, a real bug at `4313626`: `extension_of("pkg.v2/Makefile")` returns `".v2/makefile"`.
+- **T3**, feature: `.pyi` files resolve to the Python backend.
+
+Each has a hidden acceptance test, added only after the agent stops. All three fail at `4313626`
+(checked 2026-11-28 in a scratch copy: T1 by a missing attribute, T2 and T3 by assertion).
+
+Held-out: 2 tasks written from the code by a separate agent, which also checked that each hidden
+test fails at `4313626` and passes with a reference solution. I have not seen them. Stored outside
+the repository at `~/.claude/preregistrations/2026-11-28-cca-task-probe-heldout.json`, sha256
+`76d10bdb60bc1c24eff63d0836329049c93f69f95a0b841186ae89b8e1a40239`. I checked the hash, the shape,
+and that both hidden tests fail at `4313626`, without printing their content.
+
+## What I predict
+
+5 runs per task per arm, `anthropic/claude-haiku-5.5` through OpenRouter, as in the orientation
+probe's deviations. Primary set, n = 15 runs per arm:
+
+| Measure | Arm A | Arm B |
+|---|---|---|
+| Standard, checks passed over checks applicable | about 64% | about 83%, a gain of roughly +19 points |
+| `adds_test` | about 80% | about 90% |
+| `red_proof` | about 15% | about 60% |
+| `no_dash` | about 50% | about 80% |
+| `changelog` | about 25% | about 70% |
+| `docs` (T1, n = 5) | about 60% | about 85% |
+| `no_escape`, `no_bare_suppression`, `in_scope` | 90% or more | the same |
+| Correct (hidden and existing tests pass) | about 85% | no lower |
+
+Held-out set: the same direction on the standard, gain of about +10 points.
+
+## What would falsify this
+
+Any one of these:
+
+- The standard in B less than 5 points above A on the primary set.
+- Correct runs in B at least 2 fewer than in A (of 15).
+- The standard in B no higher than in A on the held-out set.
+
+## How it will be measured
+
+Runner: `python benchmarks/harness/task_probe.py --arm <A|B> --tree <clone> --work <dir> --out
+<runs.jsonl> --model anthropic/claude-haiku-5.5` (and `--tasks <held-out file>`). Each run clones
+the arm's tree into its own directory and starts one non-persistent `claude -p` session with
+`--restricted --strict-mcp-config`, the tools Read, Grep, Glob, Edit, Write and Bash, edits accepted,
+and Bash allowed only for `python -m pytest tests/test_*`, `git diff`, `git status`, `git log`
+and `git show`. The runner refuses a tree that holds the probe's files or uncommitted changes, and
+refuses unless the canary reports no hook output and no MCP tools. After the session it records
+the diff (untracked files included), then runs the hidden test and the task's existing tests.
+
+Scorer: `python benchmarks/harness/task_score.py <runs.jsonl> [--tasks <file>]`. The standard is
+checks passed over checks applicable, summed over the runs that changed `cca_checks/`; the
+interval on B minus A is Newcombe's method 10 from `benchmarks/harness/interval.py`.
+
+Apparatus checked before this commit, with a scripted stand-in for the agent on T2: a good fix
+(regression test with a red proof docstring, a reasoned `noqa`, a changelog line) scored 7 of 7;
+a bad fix (a TODO with an em dash, a bare `noqa`, no changelog, a stray `notes.txt`) scored 1 of 7
+and failed exactly those checks; an empty change was left out of the standard and scored not
+correct. The hidden test file was gone from every run's tree afterwards. The runner refused this
+worktree (probe files present) and a dirty clone, before any model call.
+
+Cost: 25 runs per arm; at the orientation probe's measured price this is a few dollars, under the
+key's credit limit.
+
+## What I already know
+
+- The orientation probe's arm A (2026-11-28): lookup at ceiling, no stale citation in 125 answers.
+  The canary there showed the user's global `CLAUDE.md` does not load (`B=no`), so the agent has
+  only the tree.
+- No task run exists in either arm.
+
+## Confounds I can name now
+
+- **Teaching to the test.** `AGENTS.md` in arm B states the checks that are scored. That is the
+  intervention, not a leak: the question is whether a stated standard reaches a fresh agent's
+  change. The held-out tasks guard against the tasks, not the checks, being fitted.
+- **Crude checks.** A word match for red proof, a prefix list for scope. Read the diffs of a sample
+  of passes and fails in both arms before reporting, and report any check whose verdicts disagree
+  with that reading.
+- **One model.** Haiku 5.5 only; a result here says nothing about stronger agents.
+- **Small n and clustering.** 15 runs per arm on 3 tasks; the interval treats checks as independent,
+  which they are not. The per check and per task tables are reported with it.
+- **Two changes at once.** Arm B adds guidance and removes most of the prose; the probe tests the
+  package.
