@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import pathlib
+import shutil
 import subprocess
 
 QUESTIONS = pathlib.Path(__file__).with_name("orientation_questions.json")
@@ -38,14 +39,19 @@ CANARY = (
 
 
 def ask(tree: pathlib.Path, prompt: str, model: str, budget: float) -> dict:
+    # On Windows `claude` is a .CMD shim, which a bare name does not launch, and cmd.exe
+    # would read `|` in a prompt as a pipe. So the shim is resolved and the prompt goes
+    # on stdin, leaving only plain flags on the command line.
+    exe = shutil.which("claude")
+    if exe is None:
+        raise SystemExit("refused: no claude executable on PATH")
     cmd = [
-        "claude", "-p", "--restricted", "--strict-mcp-config",
+        exe, "-p", "--restricted", "--strict-mcp-config",
         "--tools", "Read,Grep,Glob", "--no-session-persistence",
         "--model", model, "--max-budget-usd", str(budget), "--output-format", "json",
-        prompt,
     ]
-    out = subprocess.run(cmd, cwd=tree, capture_output=True, text=True, encoding="utf-8",
-                         timeout=900, check=False)
+    out = subprocess.run(cmd, cwd=tree, input=prompt, capture_output=True, text=True,
+                         encoding="utf-8", timeout=900, check=False)
     data = json.loads(out.stdout)
     return {k: data.get(k) for k in ("result", "is_error", "num_turns", "total_cost_usd",
                                      "duration_ms", "usage")}
