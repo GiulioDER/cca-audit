@@ -212,3 +212,35 @@ the deviation above holds here too. Every run changed `cca_checks/`. 0 errors, m
 The pattern matches the primary set: what fails is the red proof, the changelog and the document,
 never the "adds nothing bad" checks. I have not read these diffs; I will read a sample once arm B
 is committed, so the held-out tasks cannot shape it.
+
+## Arm B as built, before any arm B run (2026-11-28)
+
+The predictions above are unchanged. Arm B is commit `9c42f89` on branch `docs/doc-contract`, one
+commit on `4313626`, built after both arm A sets were scored and before I read any held-out diff.
+It changes 48 files (623 lines added, 18,051 removed) and no file under `cca_checks/`:
+
+- `AGENTS.md` with the standard as seven numbered rules, naming `tests/test_feature_map.py` and
+  `tests/test_bugs_backfill.py` as red proof exemplars and `cca_checks/pipeline_cli.py` for a
+  reasoned suppression; `CLAUDE.md` is the one line `@AGENTS.md`.
+- 24 of the 28 dated plans and specs removed and listed in `docs/retired-records.md`; the 4 that
+  code, tests or evidence cite stay with a banner, as do `CHANGELOG.md` and the 3 articles.
+- `docs/feature-map.md`, 47 rows, checked against the code's inventory by
+  `tests/test_feature_map.py`.
+- `scripts/check_docs.py` as a gate with a per-file dash baseline, run by
+  `tests/test_check_docs.py`. On arm B: 0 broken links, 0 missing paths, 0 records without the
+  banner, 290 dashes in live prose (307 at `4313626`).
+- `CONTRIBUTING.md` and the PR template take red proof by running the test before the fix or
+  against the line reverted by hand, not with `git stash`.
+
+Where it falls short of the definition registered in the orientation probe, item 2: I did not audit
+the 24 retired records for statements still true and absent from the live documents. One was moved
+(the `definedness` alias, now a feature map row); the rest are reachable only through the index.
+Dashes were removed only in the four live files edited for other reasons (`CONTRIBUTING.md`, the PR
+template, `docs/configuration.md`, `docs/extending.md`); `docs/v3-design.md` was edited for its
+links and keeps its 45. In the feature map, the document named for an auditor describes it by its
+scope column or its layer, not by its file name.
+
+Checked before this section: the two new tests green and red under the mutations their docstrings
+record, `ruff` and `pyright` clean on the new files, and the existing tests that read the edited
+documents (`test_bench_headline_is_qualified.py`, `test_fixaudit_prose.py`,
+`test_readme_urls_are_absolute.py`) passing on arm B. The full suite has not been run on arm B.
