@@ -160,3 +160,16 @@ table, which may not price an OpenRouter slug, so the hard cost cap is a credit 
 OpenRouter key (100 USD for both arms), not the per answer flag. And `total_cost_usd` may then
 read zero or be wrong, so mean cost is reported from OpenRouter's usage page per arm, not from the
 session JSON, if the two disagree.
+
+## Second deviation before any probe answer (2026-11-28)
+
+The predictions above are unchanged. The model is not: on the owner's request to cut cost, both arms
+run `--model anthropic/claude-haiku-5.5` instead of `anthropic/claude-sonnet-5.5`. OpenRouter lists
+it at 0.10 and 0.50 USD per million input and output tokens against 2.00 and 10.00 for Sonnet 5.5,
+read on 2026-11-28 from openrouter.ai/anthropic/claude-haiku-5.5. The credit limit on the key for
+both arms becomes 10 USD.
+
+What this changes, stated before measuring: a weaker model is the agent most likely to lean on the
+documentation, so an effect may be larger here than for the stronger models that usually work in
+this repo, and a result on Haiku says nothing about them. The predicted numbers were made for
+Sonnet and are kept as written; the gap will be read with this in mind.
