@@ -12,7 +12,7 @@ start exactly one program, `cca-analyzer-runner`, whatever the client asks; the 
 anything but a version check or one rules file plus one `.py` or `.rs` file under 5 MB, scans it
 in a private temporary folder under a memory and CPU cap, and deletes the folder.
 
-Design: [`superpowers/specs/2026-10-11-remote-semgrep-design.md`](superpowers/specs/2026-10-11-remote-semgrep-design.md).
+Its design is in the [retired records](retired-records.md).
 
 ## 1. A key for this purpose only (workstation)
 

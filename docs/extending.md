@@ -20,7 +20,7 @@ model: inherit
 
 ## Return Value (Required)
 
-Return a JSON array as the FIRST thing in your response — this is the **authoritative** output the
+Return a JSON array as the FIRST thing in your response: this is the **authoritative** output the
 orchestrator consumes. Use the canonical Findings Schema from `audit-fix.md`:
 
 \```json
@@ -90,7 +90,7 @@ If you keep an optional human-readable trail, you may append to `.claude/audits/
 
 Before completing:
 1. Verify the JSON array is the first thing in your response and parses
-2. If no issues found, return an empty array `[]` — never omit the return value
+2. If no issues found, return an empty array `[]`; never omit the return value
 3. If you wrote the optional `.claude/audits/AUDIT_MY.md` trail, verify it has content beyond
    headers, writing "No issues detected" rather than leaving it empty
 ```
@@ -102,13 +102,13 @@ Edit `.claude/commands/audit-fix.md`, Step 1.
 A **generic** auditor (always applicable) gets a row in the "Generic auditors" table:
 
 ```
-| N | My Auditor | `my-auditor` | `MY-` | [scope — what it exclusively checks]. *(STANDARD/DEEP)* |
+| N | My Auditor | `my-auditor` | `MY-` | [scope: what it exclusively checks]. *(STANDARD/DEEP)* |
 ```
 
 A **conditional** domain auditor gets its own block under "Domain & infra auditors (conditional)":
 
 ```
-#### Agent N — My Domain (run if RUN_MY)
+#### Agent N: My Domain (run if RUN_MY)
 \```
 subagent_type: my-auditor   |   Prefix: MY-
 Scope: [description]
@@ -125,7 +125,7 @@ Add your auditor's scope to `docs/auditor-scopes.md` and ensure no overlap with 
 > For a **conditional** domain auditor, also add a detection flag in Step 0.5 of `audit-fix.md`
 > (e.g. a `*_PATHS` list), gate the agent's launch on that flag in the Step 1 tier table, and decide
 > which tiers run it. Auditors should return findings as the canonical JSON schema (see the Findings
-> Schema section of `audit-fix.md`) — that return value is what the orchestrator consumes.
+> Schema section of `audit-fix.md`); that return value is what the orchestrator consumes.
 
 ## Adding a Language Backend
 
@@ -136,7 +136,7 @@ what licenses a `FALSE_POSITIVE`, so it may only ever be pointed at a language i
 ### 1. Write the backend
 
 Create `cca_checks/languages/<lang>.py` satisfying the `LanguageBackend` protocol in
-`languages/base.py`:
+`cca_checks/languages/base.py`:
 
 ```python
 class GoBackend:
@@ -153,7 +153,7 @@ class GoBackend:
 ```
 
 `claim_types` is a **positive list**. A claim type is unsupported by your backend until you opt in,
-which is the safe default — a backend that forgot one escalates rather than routing the claim to a
+which is the safe default: a backend that forgot one escalates rather than routing the claim to a
 checker built for another language.
 
 ### 2. Register it
@@ -174,7 +174,7 @@ vocabulary while settling nothing new. Ask instead what a verdict can carry info
 The asymmetry is per claim type, and it follows one rule: **does the tool see the defect, or a
 possibility?** A clippy `let_underscore_must_use` fires on the defect itself, so `error_swallow` may
 confirm. A `clippy::unwrap_used` fires on a construct that may or may not be reachable, so
-`panic_path` may only refute — mirroring `taint`, where semgrep flags safely-parameterized calls.
+`panic_path` may only refute, mirroring `taint`, where semgrep flags safely-parameterized calls.
 Confirmations for those come from a repro that actually reproduces.
 
 ### 5. State what your tool cannot see, and make it block refutation
@@ -185,7 +185,7 @@ could be hiding something must **escalate**, never pass silently. The Rust backe
 tree-sitter cannot expand macros. If your tool needs the project to build, an un-buildable project
 is `UNCERTAIN` everywhere.
 
-If the audited project controls a suppression mechanism your tool honours, **disable it** —
+If the audited project controls a suppression mechanism your tool honours, **disable it**:
 `--force-warn` for clippy, `enableTypeIgnoreComments: false` for pyright, `--disable-nosem` for
 semgrep. The auditor must control the configuration its refutations rest on; the audited repo must
 not.
@@ -200,7 +200,7 @@ If your tests gate on an external binary via `shutil.which(...)`, **ci.yml must 
 `tests/test_ci_contract.py` asserts that invariant: a test that skips on every CI run is worse than
 no test, because it looks like coverage.
 
-Then add the honest limits to `docs/limits.md` — and, per this repo's convention, a test for each.
+Then add the honest limits to `docs/limits.md` and, per this repo's convention, a test for each.
 
 ## Design Principles
 
@@ -208,7 +208,7 @@ Then add the honest limits to `docs/limits.md` — and, per this repo's conventi
 2. **JSON first**: Every auditor response starts with the canonical JSON array
 3. **Finding IDs**: Unique prefix per auditor (CODE-, BUG-, SEC-, etc.)
 4. **Severity levels**: Critical, High, Medium, Low
-5. **Structured return**: Every auditor returns its findings as the canonical JSON array — that
+5. **Structured return**: Every auditor returns its findings as the canonical JSON array; that
    return value is authoritative; the `.claude/audits/*.md` trail is optional
 6. **Language agnostic**: Checks adapt to detected languages
 

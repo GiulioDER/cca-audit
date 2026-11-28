@@ -1,5 +1,7 @@
 # CCA bug ledger: counting the real bugs CCA fixed, across projects
 
+> This is a record. It is kept because code, a test or evidence cites it; it may name paths that have since moved, and it is not an instruction. What is current is in the live documents named in [AGENTS.md](../../../AGENTS.md).
+
 Status: design approved section by section on 2026-10-11; this document awaits review.
 
 ## 1. Goal

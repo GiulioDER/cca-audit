@@ -1,5 +1,7 @@
 # Fix audit loop: a run does not finish with bugs in its own fixes
 
+> This is a record. It is kept because code, a test or evidence cites it; it may name paths that have since moved, and it is not an instruction. What is current is in the live documents named in [AGENTS.md](../../../AGENTS.md).
+
 Date: 2026-11-22. Status: design, awaiting the owner's approval.
 
 ## Intent

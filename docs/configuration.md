@@ -30,11 +30,11 @@ P3 Nice-to-have: [your criteria]
 ### Tiers and domain dispatch
 
 `/audit-fix` is tiered (FAST / STANDARD / DEEP), auto-selected in Step 0.6. To tune it:
-- **Tier thresholds** — edit Step 0.6 (the FAST size/file limits), or force a tier per run with the
+- **Tier thresholds**: edit Step 0.6 (the FAST size/file limits), or force a tier per run with the
   `fast` / `deep` argument.
-- **Which diffs trigger the conditional auditors** — edit the `*_PATHS` lists
+- **Which diffs trigger the conditional auditors**: edit the `*_PATHS` lists
   (`HIGH_STAKES_PATHS` / `NUMERIC_PATHS` / `DATA_PATHS` / `DEP_PATHS` / `DEPLOY_PATHS`) in Step 0.5.
-- **Project invariants** — add your hard rules to the High-Stakes / Data-Integrity / Deployability
+- **Project invariants**: add your hard rules to the High-Stakes / Data-Integrity / Deployability
   auditor scopes (look for `CUSTOMIZE:`), and replace the `{PROJECT_CONTEXT}` placeholder in the
   Step 1 prompt template with your project's description.
 
@@ -54,7 +54,7 @@ python -m cca_checks capabilities --file src/engine.rs
 ```
 
 `"language": null` means no backend covers that extension and every finding in the file rides LLM
-adjudication. A claim type under `unavailable` is one whose tool is missing *here* — install it, or
+adjudication. A claim type under `unavailable` is one whose tool is missing *here*: install it, or
 expect those findings to escalate. Adding a language is documented in [extending.md](extending.md).
 
 ### Installing the tools
@@ -90,12 +90,12 @@ affected claim types; it never silently passes them.
 | variable | default | what it bounds |
 |---|---|---|
 | `CCA_TIMEOUT_S` | 120 | each pyright / semgrep / pytest invocation |
-| `CCA_RUST_TIMEOUT_S` | 600 | each `cargo clippy` invocation — a **cold** build of a crate and all its dependencies, which routinely exceeds the 120s above |
+| `CCA_RUST_TIMEOUT_S` | 600 | each `cargo clippy` invocation, a **cold** build of a crate and all its dependencies, which routinely exceeds the 120s above |
 | `CCA_TS_TIMEOUT_S` | 600 | each TypeScript compiler run, which type checks the whole project and exceeds the 120s above on a large one |
 | `CCA_MAX_EXAMPLES` | 200 | Hypothesis examples per property |
 | `CCA_SUBSTRATE_TOL` | 1e-9 | relative divergence that confirms a numeric finding (bounded to [1e-15, 1.0]) |
 | `CCA_SUBSTRATE_DPS` | 50 | decimal digits of the reference substrate |
-| `CCA_CLOCK_STRONG_PARAMS` | `now,as_of,clock,…` | parameter names whose *dead* presence can confirm a clock leak — shared by the Python and Rust checkers |
+| `CCA_CLOCK_STRONG_PARAMS` | `now,as_of,clock,…` | parameter names whose *dead* presence can confirm a clock leak, shared by the Python and Rust checkers |
 | `CCA_CLOCK_WEAK_PARAMS` | `ts,timestamp,at,…` | names that only raise the question |
 | `CCA_REMOTE_SEMGREP` | unset | an ssh destination (alias or `user@host`) where semgrep runs when it cannot run locally; see [remote-semgrep.md](remote-semgrep.md). Read from the environment only, never from the audited repository |
 
@@ -190,7 +190,7 @@ Add `--single-file` to also anchor a fix that changed exactly one production fil
 gets a file-level anchor with no symbol and the provenance method `git-single-production-file`.
 Test, documentation and configuration paths do not count as production: `tests/`, `test/`,
 `fixtures/`, `docs/` and `.github/` count only as the first path component (a nested
-`src/pkg/fixtures/x.py` is a production file), while `test_*`, `*_test.*` and `CHANGELOG*` names
+`src/pkg/fixtures/<name>.py` is a production file), while `test_*`, `*_test.*` and `CHANGELOG*` names
 and the extensions `.md .txt .json .jsonl .yaml .yml .toml .cfg .ini .lock` count at any depth.
 Findings with the prefixes `ENV`, `DEP`, `DEPLOY` and `DOC` are refused, as are fixes with more than
 one parent, more than one production file, or a production file the row does not list. The
@@ -203,8 +203,8 @@ exits 1. The plan was sized on 213 rows on
 unmeasured until the dry run.
 
 Add `--leading-stem` to also anchor a fix that changed two or more production files when the
-row's summary opens with the name stem of exactly one changed source file: "crypto_payment
-TOCTOU race" anchors `polymarket_bot/sales_bot/crypto_payment.py`. An id prefix such as `F-07:`
+row's summary opens with the name stem of exactly one changed source file: "ledger_writer
+TOCTOU race" anchors `<package>/ledger_writer.py`. An id prefix such as `F-07:`
 or `BUG-001:` and an opening backtick are skipped. The word must have four or more characters
 and not be a generic stem (`main`, `utils`, `config`, `core`, `store`, `cli`, `api` and the like),
 the file must have a source extension (`.py .js .ts .tsx .jsx .rs .go .sh .ps1 .sql`) and be in the

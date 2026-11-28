@@ -1,5 +1,7 @@
 # Auditor memory attribution: each finding says whether memory led to it
 
+> This is a record. It is kept because code, a test or evidence cites it; it may name paths that have since moved, and it is not an instruction. What is current is in the live documents named in [AGENTS.md](../../../AGENTS.md).
+
 **Date:** 2026-10-28   **Status:** design, approved in conversation; build waits (see Rollout)
 
 ## Intent

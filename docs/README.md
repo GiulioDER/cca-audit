@@ -18,19 +18,17 @@ design evidence behind the deterministic verifiers.
 
 ## Design Evidence
 
-The design of record is [v3-design.md](v3-design.md). The dated specs and plans under
-[`docs/superpowers/`](superpowers/) are intentionally retained because they record rejected
-approaches, tradeoffs, and verification evidence. Do not treat them as install docs; treat them as
-the engineering log behind the current behavior.
+The design of record is [v3-design.md](v3-design.md). The [feature map](feature-map.md) names the
+document and the test for every command, claim type, auditor and pipeline layer.
 
-| Area | Spec | Plan |
-|---|---|---|
-| v3 deterministic verification | [Design of record](v3-design.md) | [Initial plan](superpowers/plans/2026-07-09-v3-deterministic-verification.md) |
-| Type and nullability | [Spec](superpowers/specs/2026-07-10-v3.1-type-nullability-design.md) | [Plan](superpowers/plans/2026-07-10-v3.1-type-nullability.md) |
-| Taint via Semgrep | [Spec](superpowers/specs/2026-07-10-v3.2-taint-semgrep-design.md) | [Plan](superpowers/plans/2026-07-10-v3.2-taint-semgrep.md) |
-| Numeric properties | [Spec](superpowers/specs/2026-07-21-numeric-differential-oracle-design.md) | [Plan](superpowers/plans/2026-07-21-numeric-differential-oracle.md) |
-| Substrate differential checks | [Spec](superpowers/specs/2026-07-21-substrate-differential-design.md) | [Plan](superpowers/plans/2026-07-21-substrate-differential.md) |
-| Fresh corpus benchmark | [Spec](specs/2026-07-24-fresh-corpus-scale-design.md) | [Benchmark README](../benchmarks/README.md) |
+The dated plans and specs that once sat under `docs/superpowers/` were retired from the tree on
+2026-11-28; the [retired records](retired-records.md) index prints each from git history. The four
+still in the tree carry a banner and are kept because code, a test or evidence cites them. The
+[fresh corpus benchmark](specs/2026-07-24-fresh-corpus-scale-design.md) is one; its results are in
+the [benchmark README](../benchmarks/README.md).
+
+Pre-registrations under [`preregistrations/`](preregistrations/) and reports under
+[`reports/`](reports/) are evidence: frozen as written, results appended, never edited.
 
 ## Articles
 
