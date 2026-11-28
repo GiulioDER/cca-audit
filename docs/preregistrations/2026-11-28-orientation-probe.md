@@ -173,3 +173,33 @@ What this changes, stated before measuring: a weaker model is the agent most lik
 documentation, so an effect may be larger here than for the stronger models that usually work in
 this repo, and a result on Haiku says nothing about them. The predicted numbers were made for
 Sonnet and are kept as written; the gap will be read with this in mind.
+
+## Result, arm A (2026-11-28)
+
+**Status:** arm A measured; arm B not built.
+
+Both runs: `anthropic/claude-haiku-5.5` through `https://openrouter.ai/api`, canary
+`A=no B=no C=no`, no session errors. Held-out file sha256 checked against the value above before
+scoring. Scored with `benchmarks/harness/orientation_score.py` as committed.
+
+| Metric | Predicted, arm A | Measured, primary (n = 75) | Measured, held-out (n = 50) |
+|---|---|---|---|
+| Correct answers | about 80% | 73/75, 97% (95% CI 91% to 99%) | 50/50, 100% (95% CI 93% to 100%) |
+| Answers citing a missing path | about 8% | 0/75 | 0/50 |
+| Median turns | about 6 | 4 | 4 |
+| Cost, session JSON | | 0.079 USD | 0.051 USD |
+
+**Gap.** Correct rate was 17 points above the prediction on the primary set, and the stale
+citation rate 8 points below it. I predicted that the stale records would mislead a fresh agent on
+Q02, Q04 and Q14; each was correct in 5 of 5 runs, so on direct "where is X" questions this agent
+reads the code and is not misled by the dated plans. That belief was wrong.
+
+The 2 misses were both Q11, and both named `tests/test_fixaudit_prose.py`, which also checks the
+`audit-fix.md` contract table. The question had two defensible answers; that is a defect of the
+question, left unscored as written.
+
+**Consequence for the comparison.** With arm A at 97% and 100%, arm B can gain at most 3 points on
+the primary set and none on the held-out set, so the predicted +10 and +5 cannot occur, and the
+correct rate cannot test the claim. The stale citation rate cannot fall below zero. Of the
+registered metrics, only turns and cost can still move. The probe as designed measures lookup,
+which this repository's code already answers; it does not measure what documentation adds.
