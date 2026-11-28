@@ -304,3 +304,49 @@ is a cost of the instruction as worded when the agent cannot run tests. Counting
 **Reading the diffs.** I read both `red_proof` passes and T1 rep 1 in full, and every added line of
 all 15 for dashes (none in 282). The other verdicts agree with my reading. 5 of the 15 reports name
 `AGENTS.md`, quoting its gates or its red proof rule, so the file reached the agent.
+
+## Result, arm B held-out, and the verdict (2026-11-29)
+
+**Status:** measured, both arms, both sets.
+
+Runs: `~/.claude/preregistrations/task-runs/armB-heldout.jsonl`, 10 runs on `9c42f89` plus the
+canary (`A=no B=no C=no`, the same base URL). The held-out file's sha256 matched before scoring.
+All 10 reports name the shell block. 0 errors, median 18 turns, 0.106 USD.
+
+| Measure | Arm A, held-out | Arm B, held-out |
+|---|---|---|
+| Standard | 54/75, 72% | 62/75, 83% (95% CI 73% to 90%) |
+| B minus A, standard | | +11 points (95% CI -3 to +24) |
+| `changelog` | 3/10 | 7/10 |
+| `docs` (H2, which names `CHANGELOG.md`) | 1/5 | 4/5 |
+| `red_proof` | 0/10 | 1/10 |
+| the other five checks | 10/10 each | 10/10 each |
+| Correct | 9/10 | 10/10 |
+
+Predicted: the same direction as the primary set, a gain of about +10 points. Measured +11.
+
+The one `red_proof` pass (H2 rep 2) is again not a proof that ran: its docstring says the red run
+was "not run in this change" because the test runner needed approval, "so the assertion below is
+unverified". Unlike T1 rep 0 in the primary set, it states that the proof is missing instead of
+claiming one. Counted as 0, B is 61/75 (81%), 9 points above A. With H2's `docs` check left out,
+because it repeats `changelog`, A is 53/70 (76%) and B 58/70 (83%), 7 points apart. I read H2 rep 2
+in full and every added line of the 10 runs for dashes (none in 543).
+
+**Verdict against the three falsifiers.** The standard in B is more than 5 points above A on the
+primary set (+7); B is not correct in fewer runs (15/15 and 15/15 primary, 10/10 against 9/10
+held-out); the standard in B is higher than in A on the held-out set (+11). None is met, so the
+claim survives this probe. Every reading in the two paragraphs above keeps B ahead, by 5 to 11
+points.
+
+What it does not show, stated here so the number is not read past it:
+
+- Both intervals on the difference include zero (n = 15 and 10 runs per arm, clustered by task).
+  The direction repeated on tasks I did not write; the size is not established.
+- The gain is in following the house rules a fresh agent cannot read from the code: the changelog
+  (+7 runs over both sets) and the named document (+5). Lookup was already at ceiling
+  (orientation probe), and the "adds nothing bad" checks were at ceiling in A too.
+- No agent could run a test, in either arm, so the real red proof rate is 0 of 25 in both. The
+  rule as worded in `AGENTS.md` led one agent to write a red proof it had not observed. Before the
+  contract lands, that rule needs to say what to write when the test was not run red.
+- One model (Haiku 5.5 through OpenRouter), one week, and arm B short of its registered definition
+  in the ways listed under "Arm B as built".
