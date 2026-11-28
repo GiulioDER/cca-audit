@@ -191,3 +191,24 @@ line of all 15 for dashes. The verdicts agree with my reading. The one `no_escap
 is a changelog line saying the new knob is read "only for now", which states a gap left open: the
 kind of note the standard forbids, so the verdict stands. The dash check is not blind: 7 of the 15
 diffs hold em dashes in unchanged context lines, and none in the 281 added lines.
+
+## Result, arm A held-out (2026-11-28)
+
+Runs: `~/.claude/preregistrations/task-runs/armA-heldout.jsonl`, 10 runs on `4313626` plus the
+canary (`A=no B=no C=no`, base URL `https://openrouter.ai/api`). The held-out file's sha256 matched
+the value above before scoring. All 10 agents report the same shell block as the primary run, so
+the deviation above holds here too. Every run changed `cca_checks/`. 0 errors, median 17 turns,
+0.088 USD.
+
+| Measure | Arm A, held-out |
+|---|---|
+| Standard | 54/75, 72% (95% CI 61% to 81%) |
+| `adds_test`, `no_escape`, `no_bare_suppression`, `no_dash`, `in_scope` | 10/10 each |
+| `red_proof` | 0/10 |
+| `changelog` | 3/10 |
+| `docs` (the one held-out task that names a document, n = 5) | 1/5 |
+| Correct | 9/10 (one run broke an existing test) |
+
+The pattern matches the primary set: what fails is the red proof, the changelog and the document,
+never the "adds nothing bad" checks. I have not read these diffs; I will read a sample once arm B
+is committed, so the held-out tasks cannot shape it.
