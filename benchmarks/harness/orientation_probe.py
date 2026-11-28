@@ -75,7 +75,9 @@ def main() -> None:
 
     canary = ask(args.tree, CANARY, args.model, 0.10)
     answer = (canary["result"] or "").replace(" ", "")
-    if canary["is_error"] or "A=no" not in answer or "C=no" not in answer:
+    if canary["is_error"]:
+        raise SystemExit(f"refused: the canary session failed: {canary['result']!r}")
+    if "A=no" not in answer or "C=no" not in answer:
         raise SystemExit(f"refused: the canary saw hook output or MCP tools: {canary['result']!r}")
 
     spec = json.loads(args.questions.read_text(encoding="utf-8"))
