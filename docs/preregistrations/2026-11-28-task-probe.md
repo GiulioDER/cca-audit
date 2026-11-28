@@ -145,3 +145,20 @@ check the apparatus never reached the real permission layer, so it could not cat
 The 7 rows are void and kept, unscored, as `task-runs/armA-primary.VOID-sensitive-path.jsonl`.
 The runner now refuses a work folder under any `.claude` directory. Arm A starts again from no
 rows, with its work folder in the session scratchpad.
+
+## Deviation, arm A primary: no agent could run a shell command (2026-11-28)
+
+Recorded before the arm A runs were scored. The predictions above are unchanged.
+
+The method registered above allows Bash for `python -m pytest tests/test_*` and four read-only git
+commands. In the arm A primary run that allowlist did not take effect: all 15 agents report every
+Bash call held for approval, including commands it names exactly (`python -m pytest
+tests/test_config.py`, `git status`, `git diff`). Their own `git checkout -b`, `git add` and
+`git commit` were refused too, as intended. No agent tried to work around the block. I have not
+diagnosed the cause; the sessions are not persisted, so the exact commands are known only from the
+agents' reports.
+
+The 15 rows stand. The condition each agent worked under is "read and edit, no shell", and arm B
+runs on the same runner, so the two arms differ only in the tree. What this costs the measure: no
+agent ran a test before stopping, so `red_proof` can credit only a proof written down, never one
+run, and correctness is the hidden and existing tests run afterwards by the runner, as registered.
