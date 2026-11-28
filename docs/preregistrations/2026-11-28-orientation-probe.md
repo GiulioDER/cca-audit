@@ -1,0 +1,127 @@
+# Pre-registration: does a documentation contract help a fresh agent orient in this repo?
+
+Date: 2026-11-28. Status: predicted, not yet measured.
+
+## The question
+
+Does a fresh coding agent, given only this tree, answer more orientation questions correctly, cite
+fewer paths that do not exist, and spend fewer turns, once the tree carries the documentation
+contract below (arm B) than it does at commit `4313626` (arm A)?
+
+## The intervention (arm B)
+
+Arm B is commit `4313626` plus only the documentation change, rebased onto it, with no change to
+any file under `cca_checks/`, `tests/` (other than the new doc check), `pyproject.toml` or
+`.github/workflows/`. Code is held equal on purpose, so every answer key stays valid in both arms.
+The change is:
+
+1. `AGENTS.md` at the root (read by Codex) and a one-line `CLAUDE.md` that imports it: where things
+   live, which documents are live, the gates, and a list of exemplar files to copy.
+2. Three kinds of document. **Live** documents are kept true by a CI check. **Evidence**
+   (pre-registrations, benchmark results, `docs/reports/`) stays frozen as it already is.
+   **Records** (the 28 dated plans and specs under `docs/superpowers/` and `docs/specs/`) retire
+   from the tree, by the owner's decision of 2026-11-28: each is deleted, one index file lists it
+   with the last commit that held it, and anything in it still true moves into a live document. A
+   record stays, with a banner saying it is frozen and may name moved paths, only while code, a
+   test or evidence cites it: 4 of the 28 at `4313626`.
+3. A feature map: one row per CLI subcommand, claim type, auditor and pipeline layer, naming its
+   document and its test. A test lists the real inventory from the code and fails when an item has
+   no row. The rows are derived from that inventory, not from the probe questions.
+4. A doc check test with a per-file ratchet baseline over the live documents.
+5. `CONTRIBUTING.md` and the PR template stop telling agents to take red proof with
+   `git stash push -- cca_checks`, which pops other sessions' work when worktrees share a stash.
+
+## What I predict
+
+Primary set (15 questions, `benchmarks/harness/orientation_questions.json`), 5 runs per question per
+arm, so n = 75 answers per arm:
+
+| Metric | Arm A | Arm B |
+|---|---|---|
+| Correct answers | about 80% (60 of 75) | about 90% (67 of 75), a gain of roughly +10 points |
+| Answers citing at least one path missing from the tree | about 8% | 3% or less |
+| Median turns per answer | about 6 | about 20% fewer |
+| Mean cost per answer | baseline | no higher than A |
+
+I expect most of the gain on Q02, Q04 and Q14, where the tree today points at paths that moved,
+files generated at install time, or a diagram pinned 232 commits back. I expect the 95% interval on
+the difference in correct rate to include zero at this n; the point estimate and the per question
+pattern are what I am predicting.
+
+Held-out set (10 questions written by a separate agent from the code alone, not seen by me, stored
+outside the repository at `~/.claude/preregistrations/2026-11-28-cca-orientation-heldout.json`,
+sha256 `9ab4da8edf89940d6336ba60fa7e13f05a863d330e678fa04130b0561fd188cf`): the same direction as the primary set, with a smaller gain, about +5
+points. A gain on the primary set with none on the held-out set means the change taught to the test.
+
+Static checks (the doc check, run on both trees): in arm B, zero broken relative links and zero
+backticked paths missing from the tree in live documents, outside an allowlist where each entry
+names its reason; every record left in the tree carries the banner, and every retired record is
+in the index. Dashes in live prose fall in the files the
+change edits; I predict no number for the rest.
+
+## What would falsify this
+
+Any one of these:
+
+- Correct rate in B no higher than in A on the primary set.
+- Any primary question where B is correct in at least 2 fewer of its 5 runs than A.
+- The held-out set worse in B than in A.
+- Answers citing a missing path not lower in B than in A.
+
+## How it will be measured
+
+Runner: `benchmarks/harness/orientation_probe.py --arm <A|B> --tree <clone> --out <runs.jsonl>`.
+Each run is one question in a new non-persistent `claude -p` session with `--restricted
+--strict-mcp-config --tools Read,Grep,Glob`, model `claude-sonnet-5-5`, budget 0.40 USD per answer.
+Each tree is a clone at its commit, with the four probe files removed; the runner refuses a tree
+that still holds them, and refuses unless a canary reports no hook output and no MCP tools in the
+agent's context.
+
+Scorer: `benchmarks/harness/orientation_score.py <runs.jsonl> --tree A=<clone> --tree B=<clone>`,
+and again with `--questions` pointing at the held-out file.
+
+- **Correct rate**: answers whose text contains every `all_of` string of their question, compared
+  case-insensitively with backslashes read as slashes, over all answers in the arm. An answer whose
+  session ended in error counts as wrong.
+- **Stale citation rate**: answers whose SOURCES line names at least one path that is not a tracked
+  file or directory of that arm's tree, over all answers in the arm.
+- **Median turns** and **mean cost**: `num_turns` and `total_cost_usd` from the session JSON.
+- Interval on the difference: Newcombe's method 10, from `benchmarks/harness/interval.py`.
+
+Apparatus checked before this commit: the scorer on a five-row fixture with known answers (a stale
+`claude-code/agents` answer scored wrong and stale; an error row scored wrong; a backslash path and
+a `:3` suffix read correctly), and the runner refusing a tree that holds the probe files.
+
+Expected cost: 2 arms, 25 questions, 5 runs, 250 answers, at most 100 USD under the per answer cap.
+
+## What I already know
+
+- Memory search on 2026-11-28 (`recall_search`, tenant `cca`) abstained: no earlier decision or
+  measurement on documentation style or orientation in this repo.
+- An exploratory read of `origin/master` at `4313626` on 2026-11-28, before this record:
+  no `CLAUDE.md` or `AGENTS.md` in the tree; 64% of markdown words (110k of 173k) under
+  `docs/superpowers/`; more than 30 references to the moved `claude-code/agents/` in 8 dated plans
+  and specs; the architecture diagram pinned to `f3f47d8`, 232 commits and 83 changed `cca_checks`
+  files behind; 715 em or en dashes in markdown prose across 40 files, live and record mixed. These
+  numbers came from a scratch script, not the doc check, and are not the static baseline.
+- No probe answer has been run in either arm. The CLI in this session and in the user's terminal
+  failed to authenticate on 2026-11-28 (`401 OAuth access token is invalid`), so the canary has not
+  run either.
+
+## Confounds I can name now
+
+- **Two changes at once.** Arm B both adds guidance and removes most of the prose an agent can
+  land in. The probe cannot say which of the two helped; it tests the package.
+
+- **Teaching to the test.** I wrote the primary questions after reading the tree and knowing its
+  traps, and I will write arm B. The held-out set is the control; the feature map is derived from
+  the code inventory.
+- **The user's global `~/.claude/CLAUDE.md` likely loads in both arms** (canary item B). It is the
+  same in both and is what a real next agent on this machine reads, but it mentions this project.
+- **Model nondeterminism and version.** Both arms run with the same model id in the same week; a
+  model change between arms voids the comparison.
+- **Clustered answers.** Five runs of one question are not independent, so the Newcombe interval is
+  narrower than the truth. The per question table is reported alongside it.
+- **Substring keys.** An answer that lists many paths can contain a key by accident. Q01 to Q15
+  keys are full paths or exact identifiers to keep this rare; a scan of wrong and right answers for
+  this is part of the result.
