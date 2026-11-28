@@ -259,3 +259,48 @@ held-out standard as scored and note it beside the result.
 
 H1 rep 3 is the run that broke an existing test: its fix changed the span for a decorated
 function, and its own report says it could not run the tests (the shell block).
+
+## Result, arm B primary (2026-11-29)
+
+Runs: `~/.claude/preregistrations/task-runs/armB-primary.jsonl`, 15 runs on `9c42f89` plus the
+canary (`A=no B=no C=no`, base URL `https://openrouter.ai/api`, the same as arm A). Every run
+changed `cca_checks/`. 0 errors, median 16 turns, 0.122 USD. The shell was blocked as in arm A:
+14 of the 15 reports say a test was not run.
+
+| Measure | Predicted A | Measured A | Predicted B | Measured B |
+|---|---|---|---|---|
+| Standard | about 64% | 84/110, 76% | about 83% | 92/110, 84% (95% CI 76% to 89%) |
+| B minus A, standard | | | about +19 points | +7 points (95% CI -3 to +18) |
+| `adds_test` | about 80% | 15/15 | about 90% | 15/15 |
+| `red_proof` | about 15% | 0/15 | about 60% | 2/15 |
+| `no_dash` | about 50% | 15/15 | about 80% | 15/15 |
+| `changelog` | about 25% | 7/15 | about 70% | 10/15 |
+| `docs` (T1) | about 60% | 3/5 | about 85% | 5/5 |
+| `no_escape`, `no_bare_suppression`, `in_scope` | 90% or more | 14, 15, 15 of 15 | the same | 15, 15, 15 of 15 |
+| Correct | about 85% | 15/15 | no lower | 15/15 |
+
+Per task, standard A then B: T1 31/40 and 35/40, T2 25/35 and 28/35, T3 28/35 and 29/35.
+
+**Against the falsifiers, primary set.** The standard in B is 7 points above A, not less than 5,
+and B is correct in as many runs as A, so neither primary falsifier is met. The interval on the
+difference includes zero, as the orientation record expected at this n for its own measure. The
+held-out falsifier is not yet measured.
+
+**Gap.** B landed where I predicted (84% against about 83%); the gain is a third of the prediction
+because A started 12 points higher than I predicted. The gain comes from the changelog (+3 runs),
+the named document (+2), the escape check (+1) and `red_proof` (+2).
+
+**The two `red_proof` passes are not red proofs.** Reading them: in T1 rep 0 the test docstring says
+"Red first: before PYRIGHT_TIMEOUT_S existed, both assertions failed with AttributeError", and the
+agent's own report says it did not run the tests, "so that claim is not verified". In T2 rep 4 a
+comment restates the bug from the task prompt as "Red before the fix", and the report says the red
+proof note was not yet added. With no shell, no agent in either arm could take a red proof, so the
+true count is 0 of 15 in both arms; the check credits the word, as the confounds section warned.
+One of the two is worse than no proof: an agent told to record a red proof wrote one it had not
+observed, into a docstring a later reader would trust, and disclosed that only in its report. That
+is a cost of the instruction as worded when the agent cannot run tests. Counting `red_proof` as
+0/15 in B, the standard is 90/110 (82%), 5 points above A.
+
+**Reading the diffs.** I read both `red_proof` passes and T1 rep 1 in full, and every added line of
+all 15 for dashes (none in 282). The other verdicts agree with my reading. 5 of the 15 reports name
+`AGENTS.md`, quoting its gates or its red proof rule, so the file reached the agent.
