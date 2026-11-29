@@ -211,3 +211,24 @@ stored on the machine that ran the probe had expired, and no Anthropic API key w
 the probe. That describes the setup on that day and is recorded only because it explains the
 switch to OpenRouter. It says nothing about the project's current access, and it is left as
 written because this record is frozen.
+
+## Arm B as run, before any arm B answer (2026-11-29)
+
+The predictions above are unchanged. Arm B is commit `9c42f89`, the tree measured as arm B of the
+task probe (`docs/preregistrations/2026-11-28-task-probe.md`, section "Arm B as built"), which
+lists where it falls short of the intervention defined here: the retired records were not audited
+for statements still true, and `docs/v3-design.md` keeps its dashes. It does not hold the later
+rewording of the red proof rule, which no question here asks about. It was built after arm A of this
+probe was scored; I had read arm A's primary answers (the Q11 misses) and never the held-out
+questions. The feature map was derived from the code's inventory, as registered.
+
+The clone is at `9c42f89` with no uncommitted change and none of this probe's files. The runner and
+scorer are those of arm A, unchanged except that the tool list became a default argument; the
+command line an answer runs with is identical. Model and endpoint are arm A's:
+`anthropic/claude-haiku-5.5` through `https://openrouter.ai/api`, budget 0.40 USD per answer.
+
+What this run can show, stated now because arm A is at ceiling (73/75 and 50/50): not a gain in
+correct rate, which has at most 2 answers of room. It can show a loss, which is what the
+falsifiers about a question correct in at least 2 fewer runs, and about the held-out set, are for:
+whether retiring 24 records and adding `AGENTS.md` and the feature map made lookup worse. It can
+also move turns, cost and stale citations.
