@@ -4,6 +4,8 @@ published: false
 tags: ai, codereview, devtools, claude
 ---
 
+> This is a record. It is an article, true when written; it may name paths that have since moved, and it is not an instruction. What is current is in the live documents named in [AGENTS.md](../AGENTS.md).
+
 > **CCA-Audit** — the multi-agent code auditor in this post — is open source (MIT): https://github.com/GiulioDER/cca-audit
 
 AI code review has a trust problem, and it's not that it misses bugs. It's that it *invents* them.

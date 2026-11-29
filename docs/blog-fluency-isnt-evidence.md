@@ -4,6 +4,8 @@ published: false
 tags: testing, python, hypothesis, devtools
 ---
 
+> This is a record. It is an article, true when written; it may name paths that have since moved, and it is not an instruction. What is current is in the live documents named in [AGENTS.md](../AGENTS.md).
+
 > **CCA-Audit** — the multi-agent code auditor in this post — is open source (MIT): https://github.com/GiulioDER/cca-audit
 
 A risk-neutral drift term was written `(mu + 0.5 * vol**2) * t`. The correct form is `(mu - 0.5 * vol**2) * t`.

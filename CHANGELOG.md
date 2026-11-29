@@ -1,5 +1,7 @@
 # Changelog
 
+> This is a record. Each entry is a record of its release; add new entries under Unreleased and leave released ones as they stand. What is current is in the live documents named in [AGENTS.md](AGENTS.md).
+
 All notable changes to `cca_checks` — the deterministic verification layer behind CCA-Audit's
 `fp-check` gate — are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions are the `cca_checks` package

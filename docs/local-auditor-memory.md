@@ -31,7 +31,7 @@ remains a refusal and is not rewritten as a successful local envelope. Local rec
 `local-prior.json`; hosted replies keep their separate `prior-records.json` contract and
 measurement counters. No local record authorizes false-positive suppression.
 
-For standalone auditors, copy the same packaged `codex/auditor-memory/SKILL.md` to both
+For standalone auditors, copy the same packaged `cca_checks/plugin/codex/auditor-memory/SKILL.md` to both
 `~/.codex/skills/auditor-memory/SKILL.md` and `~/.claude/skills/auditor-memory/SKILL.md`.
 This is one portable skill resource despite its package directory name. Reference it in
 each client's auditor dispatch guidance. CCA's regular installer continues to install its own CCA skill.
