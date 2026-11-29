@@ -203,3 +203,11 @@ the primary set and none on the held-out set, so the predicted +10 and +5 cannot
 correct rate cannot test the claim. The stale citation rate cannot fall below zero. Of the
 registered metrics, only turns and cost can still move. The probe as designed measures lookup,
 which this repository's code already answers; it does not measure what documentation adds.
+
+## Note on the first deviation (2026-11-29)
+
+The first deviation above says why the provider changed: on 2026-11-28 the Claude Code login
+stored on the machine that ran the probe had expired, and no Anthropic API key was available to
+the probe. That describes the setup on that day and is recorded only because it explains the
+switch to OpenRouter. It says nothing about the project's current access, and it is left as
+written because this record is frozen.
