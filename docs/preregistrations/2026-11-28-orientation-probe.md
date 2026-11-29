@@ -211,3 +211,66 @@ stored on the machine that ran the probe had expired, and no Anthropic API key w
 the probe. That describes the setup on that day and is recorded only because it explains the
 switch to OpenRouter. It says nothing about the project's current access, and it is left as
 written because this record is frozen.
+
+## Arm B as run, before any arm B answer (2026-11-29)
+
+The predictions above are unchanged. Arm B is commit `9c42f89`, the tree measured as arm B of the
+task probe (`docs/preregistrations/2026-11-28-task-probe.md`, section "Arm B as built"), which
+lists where it falls short of the intervention defined here: the retired records were not audited
+for statements still true, and `docs/v3-design.md` keeps its dashes. It does not hold the later
+rewording of the red proof rule, which no question here asks about. It was built after arm A of this
+probe was scored; I had read arm A's primary answers (the Q11 misses) and never the held-out
+questions. The feature map was derived from the code's inventory, as registered.
+
+The clone is at `9c42f89` with no uncommitted change and none of this probe's files. The runner and
+scorer are those of arm A, unchanged except that the tool list became a default argument; the
+command line an answer runs with is identical. Model and endpoint are arm A's:
+`anthropic/claude-haiku-5.5` through `https://openrouter.ai/api`, budget 0.40 USD per answer.
+
+What this run can show, stated now because arm A is at ceiling (73/75 and 50/50): not a gain in
+correct rate, which has at most 2 answers of room. It can show a loss, which is what the
+falsifiers about a question correct in at least 2 fewer runs, and about the held-out set, are for:
+whether retiring 24 records and adding `AGENTS.md` and the feature map made lookup worse. It can
+also move turns, cost and stale citations.
+
+## Result, arm B, and the verdict (2026-11-29)
+
+**Status:** measured, both arms, both sets.
+
+Both runs: `9c42f89`, `anthropic/claude-haiku-5.5` through `https://openrouter.ai/api`, canary
+`A=no B=no C=no`, no session errors. Held-out file sha256 checked against the value above before
+scoring. Scored with `benchmarks/harness/orientation_score.py` against a clone of each arm.
+
+| Metric | Predicted, B | A, primary | B, primary | A, held-out | B, held-out |
+|---|---|---|---|---|---|
+| Correct answers | about 90% | 73/75 | 75/75 (95% CI 95% to 100%) | 50/50 | 50/50 |
+| B minus A, correct rate | about +10 points | | 95% CI -3% to +9% | | 95% CI -7% to +7% |
+| Answers citing a missing path | 3% or less | 0/75 | 0/75 | 0/50 | 0/50 |
+| Median turns | about 20% fewer than A | 4 | 4 | 4 | 4 |
+| Cost, session JSON | no higher than A | 0.079 USD | 0.088 USD | 0.051 USD | 0.055 USD |
+
+Per question, every primary question was 5/5 in B; in A all were 5/5 except Q11 (3/5). Every
+held-out question was 5/5 in both arms.
+
+**Against the falsifiers.**
+
+- Correct rate in B no higher than in A, primary: not met, B is 2 answers higher. Both are Q11,
+  which this record already called a question with two defensible answers, so I read it as noise
+  in a defective question, not as a gain.
+- A primary question correct in at least 2 fewer runs in B: not met; none lost a run.
+- The held-out set worse in B: not met; 50/50 in both.
+- Answers citing a missing path not lower in B than in A: **met**, as registered. Both arms are at
+  0, so B cannot be lower. By the rule as written the claim is falsified on this criterion. What
+  it means is that arm A was already at the floor: the stale records did not mislead this agent
+  into citing a path that is gone, so there was nothing for the contract to remove.
+
+**Gap.** I predicted a lookup gain of about 10 points, fewer stale citations, fewer turns, and no
+added cost. Measured: no gain the probe can show, no stale citations in either arm, the same
+median turns, and a cost about 8% to 11% higher in B (about 0.013 USD over both sets). The belief
+that was wrong is the one recorded under arm A: on "where is X" questions this agent reads the code
+and is not misled by dated plans. What the contract did not do is harm lookup; retiring 24 records
+cost no answer. Answers cited the new documents rarely: the feature map in 3 of 125, `AGENTS.md`
+in 2 of 125.
+
+Where the contract did measurably help is in the agents' changes, not their lookups: see the task
+probe (`2026-11-28-task-probe.md`), whose falsifiers were not met.
