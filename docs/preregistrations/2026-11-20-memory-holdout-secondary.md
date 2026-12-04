@@ -109,3 +109,11 @@ finds no dispatch file, so under the registered definition that run has no S4 (i
 in `s4_untimed`). The other three wall times and the known case (`20261028T133834Z`: S1 0, S3 1,
 S4 76.9) are reproduced by `benchmarks/harness/memory_secondary.py --run`. No prediction depends on
 the 36.8 figure.
+
+## Deviation (2026-12-05), appended before the first look; the text above is unchanged
+
+The parent record's deviation of 2026-12-05 replaces its two roots with five (`~/Documents`,
+`~/.codex/worktrees`, `~/.claude`, `F:/Work`, `F:/Worktrees`, in that order), because checkouts
+moved to a second drive and the two roots held 19 of 51 included runs. "Exactly the parent
+record's included set" above means the set read from those five roots. No metric, look or
+prediction changes.

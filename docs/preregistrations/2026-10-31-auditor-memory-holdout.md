@@ -106,3 +106,36 @@ off.
 - **Citation inflation.** The auditor text asks auditors to check each record's bug class, so a
   finding near a record has a ready "led to" claim. Prediction 3 and 4 are about attribution as
   reported, not about causation.
+
+## Deviation (2026-12-05), appended before the first look; the text above is unchanged
+
+**The registered roots no longer hold every run.** "How it will be measured" reads runs from
+`--root ~/Documents` and `--root ~/.codex/worktrees`. When this record was written every CCA
+checkout on the maintainer's machine sat under one of those two roots. From 2026-11-23 the
+maintainer moved checkouts to a second drive (`F:`); most now sit there behind a junction at the
+old path, which `memory_gap.runs` walks, but RE-call's newer worktrees live in a separate clone at
+`F:/Work/recall`, and a few runs live under `~/.claude` and `F:/Worktrees`, with no path into them
+from either registered root.
+
+Measured 2026-12-05 over the window `--since 2026-11-04T12:58:53Z`, counting runs per assigned arm
+only (no confirmed count, false positive count or other outcome was read by arm):
+
+| Roots | Included holdout runs | Included brief runs |
+|---|---|---|
+| the two registered roots | 3 | 16 |
+| the five roots below | 13 | 38 |
+
+A walk of every directory on both drives found no in-window run the five roots miss. In the same
+check every included run's recorded arm equalled its hash, and no holdout run's summary showed a
+non-empty brief.
+
+**Change.** Every look reads the five roots, in this order, rows merged by `run_id` with the first
+seen kept, as before:
+
+    python benchmarks/harness/memory_gap.py --root ~/Documents --root ~/.codex/worktrees \
+        --root ~/.claude --root F:/Work --root F:/Worktrees --since 2026-11-04T12:58:53Z
+
+Nothing else changes: the arms, the metrics, the window, the exclusions and the looks at 15 and 30
+holdout runs stand as registered. The change was decided from arm counts alone, so it cannot have
+been chosen for its effect on the gap. No prediction is edited. The companion record
+`2026-11-20-memory-holdout-secondary.md` reads the same runs and so takes the same roots.
