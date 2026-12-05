@@ -17,6 +17,13 @@ names a fix but no finding (`{"fix_id": "TESTS", "finding_id": null}`) is now re
 the bugs ledger as one row keyed by the fix id, with no description, and the findings the fix
 answered got no row: 24 such rows were found on 2026-12-05.
 
+**A Codex dispatch receipt names the thread that checked it.** `pipeline check-dispatch` now
+records `CODEX_THREAD_ID` as `session` in `dispatch-<role>.json` when Codex sets it. A
+SubagentStart hook receives the same thread as `session_id`, so it can tell which open run
+launched an auditor; RE-call's auditor-brief hook uses it to apply the memory holdout to that
+run alone, where it used to vote across every open run in every worktree. L1's receipt check is
+unchanged: it compares the fields it always did.
+
 ## [0.17.2] - 2026-11-26
 
 **Upgrade note: `pip install -U cca-audit` is enough.** No installed skill, hook or tool file
