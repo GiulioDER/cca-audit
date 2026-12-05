@@ -65,3 +65,37 @@ def test_record_l4_refuses_a_file_the_ledger_cannot_read(git_repo):
                   root=git_repo)
     assert "L4" in str(refused.value)
     assert "L4" not in ps.load(git_repo).layers
+
+
+def test_finding_ids_build_one_ledger_row_per_finding(tmp_path):
+    """Invariant: an L4 entry listing its findings under `finding_ids` builds one ledger row per
+    finding, each with the finding's own claim, not one row keyed by the fix id.
+
+    Seen 2026-12-05: runs from 2026-10-28 to 2026-11-18 wrote `{"fix_id": "FIX-005",
+    "finding_ids": [...]}`; the ledger held one bug `FIX-005` with no description and no row for
+    the findings it fixed.
+
+    Red 2026-12-05: baseline origin/master 4069afb (`l4_fixes` before this change); failed at
+    `assert [r.finding_id for r in rows] == ["BUG-001", "DOC-001"]` (['FIX-001']).
+    """
+    rec = make_record(tmp_path)
+    (rec / "L4.json").write_text(json.dumps([
+        {"fix_id": "FIX-001", "finding_ids": ["BUG-001", "DOC-001"], "files": ["a.py"]}]))
+    rows = rows_for(rec, MERGE)
+    assert [r.finding_id for r in rows] == ["BUG-001", "DOC-001"]
+    assert rows[0].summary == "dry run creates the file"
+
+
+@pytest.mark.parametrize("entry", [
+    {"fix_id": "TESTS", "finding_id": None, "files": ["tests/test_a.py"]},
+    {"fix_id": "SUPPORT", "files": ["a.py"]},
+])
+def test_an_entry_naming_only_its_fix_id_is_a_shape_error(entry):
+    """Invariant: the fix id is never read as the finding; an entry that names a fix but no
+    finding is refused, so `pipeline record L4` refuses it while the run is open.
+
+    Red 2026-12-05: baseline origin/master 4069afb, where the fix id stood in for a missing
+    finding; both cases failed at `pytest.raises(layer_outputs.ShapeError)` (DID NOT RAISE).
+    """
+    with pytest.raises(layer_outputs.ShapeError):
+        layer_outputs.l4_fixes([entry])
