@@ -136,3 +136,20 @@ def test_external_prompt_is_refused(git_repo):
     prompt.write_text(BLOCK, encoding="utf-8")
     with pytest.raises(ValueError, match="prompt-file must stay"):
         dr.check("bug_auditor", str(prompt), git_repo)
+
+
+def test_receipt_names_the_codex_thread_that_checked_it(git_repo, monkeypatch):
+    """Red 2026-12-05: replace `receipt["session"] = session` in dispatch_receipts.check with pass.
+
+    Intended failure: assert None == 'thread-1'. A SubagentStart hook matches its `session_id`
+    (the parent Codex thread) to this field to find the run that launched the auditor.
+    """
+    _, run, prompt = prepared(git_repo)
+    monkeypatch.setenv(dr.SESSION_ENV, "thread-1")
+    dr.check("bug_auditor", str(prompt), git_repo)
+    receipt = json.loads((run / "dispatch-bug-auditor.json").read_text(encoding="utf-8"))
+    assert receipt.get("session") == "thread-1"
+    monkeypatch.delenv(dr.SESSION_ENV)
+    dr.check("code_auditor", str(prompt), git_repo)
+    receipt = json.loads((run / "dispatch-code-auditor.json").read_text(encoding="utf-8"))
+    assert "session" not in receipt, "a receipt without a Codex thread must not invent one"

@@ -4,15 +4,22 @@ Some Codex spawn paths expose an encrypted message to PreToolUse. Check the
 plaintext prompt before dispatch and bind L1 to those bytes, the brief and tree.
 The same orchestrator controls the files and dispatch, so this is a workflow
 gate, not an independent attestation that an auditor saw the checked prompt.
+
+A receipt also names the Codex thread that ran the check (`CODEX_THREAD_ID`, which Codex sets
+for every command). A SubagentStart hook receives that thread as `session_id`, so it can tell
+which open run launched an auditor when several worktrees hold runs at once.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 
 from . import deferred
+
+SESSION_ENV = "CODEX_THREAD_ID"
 
 
 def role_name(role: str) -> str:
@@ -92,6 +99,9 @@ def check(role: str, prompt_file: str, root=".") -> dict:
                "prompt_file": path.resolve().relative_to(root).as_posix(),
                "prompt_sha256": hashlib.sha256(prompt).hexdigest(),
                "brief_sha256": brief_hash, "tree": tree, "checked_utc": core.now()}
+    session = os.environ.get(SESSION_ENV, "").strip()
+    if session:
+        receipt["session"] = session
     _store_run_file(state, f"dispatch-{role}.json", receipt, root)
     return receipt
 
