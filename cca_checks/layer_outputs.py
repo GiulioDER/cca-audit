@@ -149,6 +149,11 @@ def l4_fixes(data) -> list[dict]:
     The ledger reader iterated that object as a list, found no entries, and every such run's
     fixes were lost as "no ledger rows could be built". Both shapes are read here, the second
     expanded to one entry per finding; anything else is refused, so it is refused at record time.
+
+    A list of findings may also be spelt `finding_ids`. The fix id is never read as the finding:
+    until 2026-12-05 an entry naming no finding was, and 24 ledger rows from runs of 2026-10-28 to
+    2026-11-18 recorded a fix group (`FIX-005`) or a tests-only entry (`TESTS`) as a bug in place
+    of the findings it fixed.
     """
     entries = data.get("fixes") if isinstance(data, dict) else data
     if not isinstance(entries, list):
@@ -160,16 +165,18 @@ def l4_fixes(data) -> list[dict]:
         if not isinstance(entry, dict):
             raise ShapeError(f"L4 entry {n} is not an object")
         fix_id = entry.get("fix_id") or entry.get("id")
-        findings = entry.get("findings")
-        if isinstance(findings, list) and "finding" not in entry and "finding_id" not in entry:
-            if not findings or not all(isinstance(f, str) and f for f in findings):
+        finding = entry.get("finding") or entry.get("finding_id")
+        listed = entry.get("findings", entry.get("finding_ids"))
+        if isinstance(listed, list) and not finding:
+            if not listed or not all(isinstance(f, str) and f for f in listed):
                 raise ShapeError(f'L4 entry {n} needs "findings" to list finding id strings')
-            base = {k: v for k, v in entry.items() if k not in ("id", "findings")}
-            out.extend({**base, "fix_id": fix_id, "finding": f} for f in findings)
+            base = {k: v for k, v in entry.items()
+                    if k not in ("id", "findings", "finding_ids", "finding", "finding_id")}
+            out.extend({**base, "fix_id": fix_id, "finding": f} for f in listed)
             continue
-        finding = entry.get("finding") or entry.get("finding_id") or fix_id
         if not isinstance(finding, str) or not finding:
-            raise ShapeError(f'L4 entry {n} names no finding ("finding" or "finding_id")')
+            raise ShapeError(f'L4 entry {n} names no finding ("finding", "finding_id", '
+                             '"findings" or "finding_ids")')
         out.append({**entry, "fix_id": fix_id} if fix_id is not None else entry)
     return out
 

@@ -10,6 +10,13 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**An L4 entry is read by its findings, never by its fix id.** An entry that lists its findings as
+`finding_ids` now builds one ledger row per finding, as `findings` already did. An entry that
+names a fix but no finding (`{"fix_id": "TESTS", "finding_id": null}`) is now refused by
+`pipeline record L4` instead of being read with its fix id as the finding. Before, both reached
+the bugs ledger as one row keyed by the fix id, with no description, and the findings the fix
+answered got no row: 24 such rows were found on 2026-12-05.
+
 ## [0.17.2] - 2026-11-26
 
 **Upgrade note: `pip install -U cca-audit` is enough.** No installed skill, hook or tool file
