@@ -8,7 +8,7 @@
  "cca_checks/plugin/agents/cca-differential-review.md": 6,
  "cca_checks/plugin/agents/cca-env-validator.md": 1,
  "cca_checks/plugin/agents/cca-fix-planner.md": 16,
- "cca_checks/plugin/agents/cca-fp-check.md": 58,
+ "cca_checks/plugin/agents/cca-fp-check.md": 57,
  "cca_checks/plugin/agents/cca-numeric-auditor.md": 23,
  "cca_checks/plugin/agents/cca-security-auditor.md": 5,
  "cca_checks/plugin/commands/audit-fix-v2.md": 5,

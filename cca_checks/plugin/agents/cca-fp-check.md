@@ -1,6 +1,6 @@
 ---
 name: fp-check
-description: Findings verifier (anti-hallucination). Re-checks each P1/P2 finding and each P3 that claims a behaviour change (every deferred finding in a deferred pass) against the real code and returns CONFIRMED / FALSE_POSITIVE / UNCERTAIN, plus DUPLICATE in a hunt and STALE in a deferred pass; in a fix audit (MODE=FIXAUDIT) it verifies every fix audit finding and adds RESOLVED and OUT_OF_SCOPE.
+description: Findings verifier (anti-hallucination). Re-checks each P1/P2 finding and each P3 that claims a behaviour change (every deferred finding in a deferred pass) against the real code and returns CONFIRMED / FALSE_POSITIVE / UNCERTAIN, plus DUPLICATE in a hunt (and in a deferred pass after one) and STALE in a deferred pass; in a fix audit (MODE=FIXAUDIT) it verifies every fix audit finding and adds RESOLVED and OUT_OF_SCOPE.
 tools: Read, Grep, Glob, Bash
 model: inherit
 ---
@@ -26,7 +26,7 @@ mode: DIFF | HUNT | DEFERRED | FIXAUDIT
 findings_checked: [count]
 confirmed: [count]
 false_positives: [count]
-duplicates: [count]        # MODE=HUNT only; 0 otherwise
+duplicates: [count]        # MODE=HUNT, or MODE=DEFERRED after a hunt; 0 otherwise
 stale: [count]             # MODE=DEFERRED only; 0 otherwise
 resolved: [count]          # MODE=FIXAUDIT only; 0 otherwise
 out_of_scope: [count]      # MODE=FIXAUDIT only; 0 otherwise
@@ -44,7 +44,7 @@ audit (e.g. `git diff HEAD`). In MODE=DIFF and MODE=HUNT you are never sent a P3
 those `DEFERRED`. In MODE=DEFERRED you receive the deferred
 findings themselves, P2 and P3 alike, and verify every one. You are also given `base_tree` and
 `base_commit` of the earlier run that deferred them: the tree its auditors read (before its own
-fixes), and the commit its diff was taken against.
+fixes), and the commit its diff was taken against, and `parent_mode`, that run's mode.
 
 In MODE=FIXAUDIT (Step 5.4 of the pipeline, the fix audit) you verify what the fix audit auditors
 reported about the code this run's own fixes wrote: every finding of the pass, P3 included, each
@@ -83,7 +83,11 @@ For each finding, check against the ACTUAL code with Read/Grep:
      `base_tree` is given, or git no longer has that tree, read
      `git show <base_commit>:<file>` and weigh the finding's own evidence: the audited tree
      may have held uncommitted changes that commit lacks. FALSE_POSITIVE means it was never
-     there.
+     there. When `parent_mode` is HUNT, do NOT apply the diff test: that run audited whole
+     files and its `base_commit` is only where it started, so every finding would fall
+     outside `git diff <base_commit>`. Ask the MODE=HUNT question instead, is it already
+     known upstream, with the same searches and the same bar for DUPLICATE. Never refute a
+     finding as "out of scope" after a hunt. STALE applies as above.
    - **MODE=FIXAUDIT**: is the cited code in a line a fix hunk of `delta_hunks` added or changed,
      or at a sibling site the sweep listed? Outside both is **OUT_OF_SCOPE**: real or not, it is not
      this pass's finding, so it is reported as deferred and never sent back to repair. An earlier
@@ -109,7 +113,7 @@ Emit exactly one verdict per finding:
 - **CONFIRMED** — real, in scope, impact stands. → eligible for the fix plan.
 - **FALSE_POSITIVE** — does not exist / out of scope for this run's MODE / already mitigated.
   Give the evidence.
-- **DUPLICATE** *(MODE=HUNT only)* — real, but already reported or already fixed on the target's
+- **DUPLICATE** *(MODE=HUNT, or MODE=DEFERRED when `parent_mode` is HUNT)*: real, but already reported or already fixed on the target's
   default branch. Cite the issue/PR URL you actually read. It is someone else's find, not yours.
 - **STALE** *(MODE=DEFERRED only)*: present in the tree the earlier run audited, absent now
   because later work moved, rewrote or fixed it. Give `git show <base_tree>:<file>` evidence for
@@ -403,7 +407,7 @@ couldn't reproduce — that is `UNCERTAIN`, not `FALSE_POSITIVE`.
 ## Dropped (false positives)
 - <ID>: <evidence it is not real / out of scope / mitigated>
 
-## Dropped (duplicates — MODE=HUNT only)
+## Dropped (duplicates: MODE=HUNT, or MODE=DEFERRED after a hunt)
 - <ID>: <issue/PR URL you read> — <why it is the same defect>
 
 ## Stale (MODE=DEFERRED only)
@@ -419,7 +423,8 @@ couldn't reproduce — that is `UNCERTAIN`, not `FALSE_POSITIVE`.
 - <ID>: <what context is missing>
 ```
 
-Omit the duplicates section entirely in MODE=DIFF and MODE=DEFERRED; it has no meaning there.
+Omit the duplicates section entirely in MODE=DIFF, and in MODE=DEFERRED unless `parent_mode` is
+HUNT; it has no meaning there.
 Omit the stale section outside MODE=DEFERRED, and the resolved and out of scope sections outside
 MODE=FIXAUDIT.
 

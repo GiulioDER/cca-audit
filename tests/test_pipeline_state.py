@@ -1358,6 +1358,59 @@ def test_a_deferred_run_follows_a_closed_hunt_and_takes_its_pool(git_repo):
         ps.start("STANDARD", mode="DEFERRED", parent="parent", run_id="again", root=git_repo)
 
 
+def _child_l25_with_an_out_of_scope_fp(repo):
+    """Open a DEFERRED child of `parent`, record its L2, and record an L2.5 that confirms every
+    pool finding but the last, which is a FALSE_POSITIVE with fp_reason out_of_scope."""
+    from cca_checks.bugs.anchors import anchor_for
+
+    ps.start("STANDARD", mode="DEFERRED", parent="parent", run_id="child", root=repo)
+    ps.record("L1", output=write_output(repo), root=repo)
+    l2, ids = pool_output(repo, "parent")
+    ps.record("L2", counts={"unique": len(ids)}, output=l2, root=repo)
+    last = json.loads(pathlib.Path(l2).read_bytes())[-1]
+    try:
+        where = anchor_for(repo, last["file"], int(last["line"])).to_json()
+    except (OSError, ValueError, TypeError):
+        where = {}
+    append_ledger(repo, "child", len(ids) - 1)
+    row = {"run_id": "child", "finding_id": last["id"], "auditor": "cca-bug-auditor",
+           "category": "x", "priority": last["priority"], "verdict": "FALSE_POSITIVE",
+           "file": last["file"], "line": last["line"], "symbol": where.get("symbol"),
+           "code_sha": where.get("code_sha"), "claim": last["claim"], "evidence_refs": [],
+           "fp_reason": "out_of_scope"}
+    with (repo / ".claude/audits/AUDITOR_SCORECARD.jsonl").open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(row) + "\n")
+    return ps.record("L2.5", counts={"confirmed": len(ids) - 1, "fp": 1, "uncertain": 0,
+                                     "duplicate": 0, "stale": 0},
+                     output=verdicts_output(repo, confirmed=len(ids) - 1, fp=1, ids=ids),
+                     root=repo)
+
+
+def test_a_deferred_run_after_a_diff_run_may_refute_a_finding_as_out_of_scope(git_repo):
+    """Control for the hunt case below: after a DIFF parent, out_of_scope is a valid reason.
+
+    Nonbehavioral control: it pins that the refusal below is keyed on the parent's mode, so it
+    has no red proof of its own; it passes before and after the change.
+    """
+    closed_parent(git_repo)
+    _child_l25_with_an_out_of_scope_fp(git_repo)
+
+
+def test_a_deferred_run_after_a_hunt_refuses_an_out_of_scope_false_positive(git_repo):
+    """A hunt has no diff: its base_commit is HEAD when it started, so the scope check (b″)
+    would refute every finding it deferred. After a HUNT parent, out_of_scope is refused.
+
+    Red 2026-12-07: baseline origin/master a8f4e6f (no check); failed at
+    `pytest.raises(ps.RecordRefused, match="follows a hunt")` (DID NOT RAISE).
+    """
+    closed_parent(git_repo)
+    path = git_repo / ".claude/audits/runs/parent/summary.json"
+    summary = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({**summary, "mode": "HUNT", "tier": "DEEP"}), encoding="utf-8")
+    with pytest.raises(ps.RecordRefused, match="follows a hunt"):
+        _child_l25_with_an_out_of_scope_fp(git_repo)
+
+
 def test_the_commit_fallback_needs_a_commit_that_is_an_ancestor_of_head(git_repo):
     """A commit that is no ancestor of HEAD (or is unknown) cannot be followed.
 
