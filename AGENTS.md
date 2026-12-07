@@ -30,7 +30,7 @@ thing you are changing.
   they name exist, and their dashes may only fall. When the code changes, the live document that
   describes it changes in the same commit.
 - **Records** are true as of their date and are not instructions: `CHANGELOG.md`, the articles
-  `docs/blog-*.md`, and the four specs left under `docs/specs/` and `docs/superpowers/specs/`
+  `docs/blog-*.md`, and the five specs left under `docs/specs/` and `docs/superpowers/specs/`
   because code or evidence cites them. Each opens with a line saying it is a record. Older plans
   and specs were retired; [`docs/retired-records.md`](docs/retired-records.md) prints each from
   git history.

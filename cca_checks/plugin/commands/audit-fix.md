@@ -99,6 +99,9 @@ Step 6 runs the architect gate again.
   L2.5.
 - `fast` = force FAST tier (3 core auditors, no gates) regardless of diff
 - `deep` = force DEEP tier (all domain auditors + adversarial verify) regardless of diff
+- `bugs` (a whole argument) = the bug profile: L1 dispatches only the auditors that raise
+  provable bugs (see § Generic auditors). It does not change the tier, and a hunt stays DEEP.
+  Pass `--profile bugs` to `pipeline start`.
 - `hunt path1 [path2 ...]` = **HUNT MODE** — audit the named paths IN FULL for **pre-existing** bugs,
   with no diff. This is the mode for a codebase you did NOT write: an OSS dependency, a repo you are
   evaluating, a legacy service. Runs the Step 0.4 viability pre-flight first and forces DEEP. Paths
@@ -162,7 +165,7 @@ table. If any REJECT fires, **STOP** — do not audit.
 **Open the run here, before any check**, so the pre-flight is on the record:
 
 ```bash
-python -m cca_checks pipeline start --tier DEEP --mode HUNT [--no-fix]
+python -m cca_checks pipeline start --tier DEEP --mode HUNT [--no-fix] [--profile bugs]
 # ... the five gates above ...
 python -m cca_checks pipeline record L0.4 --detail PASS     # or REJECT, then: pipeline abort --reason "REJECT: <gate>"
 ```
@@ -297,7 +300,7 @@ Whatever the tier, the run summary must state what was NOT verified, e.g. `P2 fi
 DEFERRED, unverified (FAST tier)`. A gate that was skipped and a gate that passed must never render
 the same.
 
-Report: `Tier=<T> | MODE=<DIFF|HUNT> | <N> files (<LANGUAGES>) | domains STAKES=<…> NUM=<…> DAT=<…> DEP=<…> DEPLOY=<…> | size=<SIZE>L`
+Report: `Tier=<T> | MODE=<DIFF|HUNT> | profile=<full|bugs> | <N> files (<LANGUAGES>) | domains STAKES=<…> NUM=<…> DAT=<…> DEP=<…> DEPLOY=<…> | size=<SIZE>L`
 
 **Also report DETERMINISTIC COVERAGE.** Run `python -m cca_checks capabilities --file <F>` on one
 representative file per detected language and report a line per language:
@@ -320,7 +323,7 @@ truncates its own coverage reads as "audited everything" when it did not.
 state file needs:
 
 ```bash
-python -m cca_checks pipeline start --tier <TIER> --base <REV> [--no-fix]   # a hunt already started at Step 0.4
+python -m cca_checks pipeline start --tier <TIER> --base <REV> [--no-fix] [--profile bugs]   # a hunt already started at Step 0.4
 ```
 
 `<REV>` is the revision DIFF_CMD diffs against: `HEAD`, or `HEAD~N` for `commit N` (and `HEAD~1`
@@ -522,6 +525,12 @@ as always, and do not tell the auditors about the holdout or the arm.
 | 6 | Environment | `env-validator` | `ENV-` | Config consistency, hardcoded values that should be configurable, naming consistency of new keys. *(STANDARD/DEEP)* |
 
 FAST tier runs only #1–#3.
+
+**The `bugs` profile** runs #1, #2, #3 and #6 on every tier, plus Agent 7 (STAKES) and Agent 9
+(DAT) when their flags are set. It never runs #4, #5, Agent 8 (NUM), Agent 10 (DEP) or Agent 11
+(DEPLOY). The run's `summary.json` records `"profile": "bugs"`, and the final report names the
+auditors that were not run, so a skipped auditor never reads as a clean one. A Codex run lists
+exactly these roles with `--auditor`; `pipeline start` refuses any other.
 
 ### Domain & infra auditors (conditional)
 

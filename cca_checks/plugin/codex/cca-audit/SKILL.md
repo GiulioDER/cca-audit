@@ -1,6 +1,6 @@
 ---
 name: cca-audit
-description: Run the verified CCA Audit + Fix pipeline inside the current Codex task using parallel subagents, deterministic claim settlers, finding verification, repairs, regression review, and a final architect gate. Use whenever the user says `audit+fix`, `audit and fix`, `cca audit`, `run CCA`, or asks for CCA hunt, fast, deep, no-fix, p1-only, commit, files, or deferred modes.
+description: Run the verified CCA Audit + Fix pipeline inside the current Codex task using parallel subagents, deterministic claim settlers, finding verification, repairs, regression review, and a final architect gate. Use whenever the user says `audit+fix`, `audit and fix`, `cca audit`, `run CCA`, or asks for CCA hunt, fast, deep, bugs, no-fix, p1-only, commit, files, or deferred modes.
 ---
 
 # CCA Audit + Fix
@@ -172,7 +172,10 @@ For paths whose prompt is unavailable to hooks, use the deterministic prompt pre
 1. Add `--client codex` to `pipeline start` and one `--auditor <role>` for every planned L1
    dispatch. Include the tier's core roles and every applicable domain role. Use distinct
    `stakes_auditor` and `data_auditor` roles for the extra bug-auditor scopes. Underscore and
-   hyphen role names are equivalent. A deferred run adds only `--client codex`.
+   hyphen role names are equivalent. A deferred run adds only `--client codex`. With the `bugs`
+   argument also pass `--profile bugs`: the core roles are then `code_auditor`, `bug_auditor`,
+   `security_auditor` and `env_validator` on every tier, with `stakes_auditor` and `data_auditor`
+   when their flags are set, and `pipeline start` refuses any other role.
 2. Save each complete L1 launch prompt under this checkout's `.claude/audits/`, then run
    `python -P -m cca_checks pipeline check-dispatch --role <role> --prompt-file <file>`.
    Dispatch that exact file's text only after this command succeeds. Do this for every role,
