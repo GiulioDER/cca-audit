@@ -96,15 +96,13 @@ def consumed_by(parent: str, summaries) -> str | None:
 def why_not_offered(summary: dict, summaries) -> str | None:
     """Why this run's pool may not be taken by a deferred run; None when it may.
 
-    What the run was (no-fix, deferred, hunt) is checked before its pool: a deferred run's pool
+    What the run was (no-fix, deferred) is checked before its pool: a deferred run's pool
     is always empty, and "nothing was deferred" would hide that it never offers a pass at all.
     """
     if summary.get("no_fix"):
         return "the run was started with no-fix, which forbids editing"
     if summary.get("mode") == "DEFERRED":
         return "a deferred run never offers a third pass"
-    if summary.get("mode") == "HUNT":
-        return "deferred passes over hunt runs are out of scope; the pool is listed, not offered"
     if not summary.get("pool"):
         return "nothing was deferred"
     child = consumed_by(summary["run_id"], summaries)

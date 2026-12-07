@@ -1567,7 +1567,7 @@ one question and nothing after it:
 
 Yes: continue with § Second Pass in this session. No: stop; `/audit-fix deferred` still works
 later, until a completed deferred run takes the pool. The recommendation is advice: SKIP never
-refuses the pass. A `no-fix` run, a deferred run and a hunt are never offered one, and the
+refuses the pass. A `no-fix` run and a deferred run are never offered one, and the
 command says which. If `commit_reachable` is false, repeat that reason too: the pass would verify
 the pool against a history that does not hold the first run's work.
 
@@ -1598,8 +1598,8 @@ given (`/audit-fix-v2 deferred` maps to `/audit-fix deep deferred`), when that r
 `tier` in `.claude/audits/runs/<run_id>/summary.json`), or when any pool finding has
 `high_stakes: true` or sits on a high-stakes path by Step 0.5; otherwise STANDARD. FAST is
 refused, because it verifies P1 only and every deferred finding must be verified. The run takes its
-scope (`base_commit`) from the parent. `start` refuses a parent that is itself a deferred run, a
-hunt or a `no-fix` run, whose pool is empty, or whose pool a completed deferred run already took.
+scope (`base_commit`) from the parent. `start` refuses a parent that is itself a deferred run or
+a `no-fix` run, whose pool is empty, or whose pool a completed deferred run already took.
 An aborted deferred run takes nothing.
 
 **When the first command refuses (exit 2),** read its `reason`:

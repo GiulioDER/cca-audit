@@ -10,6 +10,12 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**A hunt is offered its deferred pass, as any fixing run is.** After a hunt closes,
+`pipeline deferred` now offers the pass over the findings it deferred, and
+`pipeline start --mode DEFERRED --from <hunt run>` takes that pool. Before, a hunt's pool was
+listed and refused with "deferred passes over hunt runs are out of scope". A `no-fix` hunt is
+still never offered one, as a `no-fix` run of any mode is not.
+
 **An L4 entry is read by its findings, never by its fix id.** An entry that lists its findings as
 `finding_ids` now builds one ledger row per finding, as `findings` already did. An entry that
 names a fix but no finding (`{"fix_id": "TESTS", "finding_id": null}`) is now refused by
