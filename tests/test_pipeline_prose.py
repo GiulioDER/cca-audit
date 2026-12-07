@@ -278,6 +278,20 @@ def test_contract_has_the_deferred_run_row():
     assert 0 <= contract.find("| 7 |") < contract.find("| D |") < contract.find("| any |")
 
 
+def test_a_deferred_pass_after_a_hunt_asks_upstream_instead_of_scoping_by_diff():
+    """After a hunt, D.4 and fp-check replace the diff scope check (b″) with the upstream one.
+
+    Red 2026-12-07: baseline origin/master a8f4e6f text; failed at
+    `assert "(b′) parent_mode HUNT, in place of (b″)" in d4`.
+    """
+    d4 = PIPELINE[PIPELINE.find("**D.4 Step 2.5 (L2.5).**"):PIPELINE.find("**D.5 Steps")]
+    assert "(b′) parent_mode HUNT, in place of (b″)" in d4
+    assert "and DUPLICATE after a hunt" in d4
+    fp = FP_CHECK
+    assert "When `parent_mode` is HUNT, do NOT apply the diff test" in fp
+    assert "Never refute a\n     finding as \"out of scope\" after a hunt" in fp
+
+
 def test_step_0_sends_the_deferred_argument_to_the_second_pass():
     """`deferred` replaces Steps 0 to 1, so Step 0 must branch to it first; otherwise the agent
     detects an empty diff and stops with "No changed files to audit".
