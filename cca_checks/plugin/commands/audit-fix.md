@@ -225,7 +225,7 @@ python -m cca_checks domains --diff <REV> <FILES>    # otherwise; REV from DIFF_
 It prints `{"RUN_STAKES", "RUN_NUM", "RUN_DAT", "RUN_DEP", "RUN_DEPLOY", "hits", ...}`: each flag,
 and under `hits` the path pattern or the matched word (with its line) that set it. It applies the
 high-stakes, data, dependency and deploy path lists to every file, and the content patterns
-(money-moving and irreversible verbs for STAKES, quantities and rounding for NUM, DDL, grants,
+(money-moving and irreversible verbs, and tenant, identity and permission words, for STAKES, quantities and rounding for NUM, DDL, grants,
 migrations and database clients for DAT) to the text the run audits. Both are in
 `cca_checks/domains.py`. A printed `error` names what it could not read: fix the arguments and
 run it again, never guess the flags.
@@ -522,6 +522,9 @@ Scope: Correctness of high-stakes / irreversible operations — anything that mo
        - Guards / kill-switches present, reachable, and not bypassable.
        - Side-effecting actions actually wired to the code path, not only calculated.
        - Idempotency / double-execution protection where a repeat would be harmful.
+       - Tenant and identity binding: wherever an object is bound to a tenant, identity or
+         principal (constructor, attach, copy, lookup), the binding is checked there, not only
+         by today's caller.
        CUSTOMIZE: add your project's hard invariants as explicit assertions, e.g.
        "<critical guard> must never be bypassed", "<limit constant> is the enforced cap".
 Output: STAKES- findings per schema, high_stakes=true.

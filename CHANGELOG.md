@@ -10,6 +10,15 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**Tenant and identity code dispatches the STAKES auditor.** `domains` sets `RUN_STAKES` on the
+words tenant, principal, authorize, permission, ACL, RBAC and impersonate (and their
+`_id`-style forms), and Agent 7's scope now checks a tenant or identity binding where it is made.
+In seven seeded hunts of one file a dropped tenant check was raised in all 3 runs that dispatched
+STAKES or DAT and in 2 of 4 that did not, each time by the security auditor alone. "identity"
+alone is left out: it names embedder identities as often as principals. Cost: STAKES now runs on
+most multi-tenant code (on RE-call's `recall/` package, 217 of 329 files against 139 before), and a DIFF run whose diff holds one of these words is
+DEEP, as an `*auth*` path already made it.
+
 **The domain flags come from a command, not the orchestrator's reading.**
 `python -m cca_checks domains <files>` (a hunt) or `domains --diff <REV> <files>` (any other run)
 applies Step 0.5's path lists and content patterns and prints `RUN_STAKES`, `RUN_NUM`,
