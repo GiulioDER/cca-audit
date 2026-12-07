@@ -99,6 +99,23 @@ def test_a_diff_run_reads_an_untracked_file_whole(git_repo):
     assert result["files"] == ["new.py"]
 
 
+def test_a_diff_run_keeps_a_path_with_a_space_whole(git_repo):
+    """A changed file whose path holds a space is scanned under its own name, not as two.
+
+    Red 2026-12-07: baseline dd608ed (`.split()` on `git diff --name-only` and `git ls-files`
+    output in `_texts`); failed at `assert result["files"] == [...]`.
+    """
+    _write(git_repo, "old file.py", "x = 1\n")
+    _commit(git_repo)
+    _write(git_repo, "old file.py", "price = 1\n")
+    result = detect(git_repo, [], diff="HEAD")
+    assert result["files"] == ["old file.py"]
+    _write(git_repo, "third file.py", "x = 1\n")
+    result = detect(git_repo, [], diff="HEAD")
+    assert result["files"] == ["old file.py", "third file.py"]
+    assert _set(result) == {"RUN_NUM"}
+
+
 def test_the_cli_prints_the_flags_and_refuses_no_input(git_repo, capsys, monkeypatch):
     """`python -m cca_checks domains` prints the flags as JSON, and exits 2 with an `error`
     when it is given nothing to scan."""

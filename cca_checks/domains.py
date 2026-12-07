@@ -96,9 +96,10 @@ def _texts(root: pathlib.Path, paths: list[str], diff: str | None) -> dict[str, 
                 raise DomainsError(f"{path} is not a file under {root}")
             texts[path] = (file.read_text(encoding="utf-8", errors="replace"), "file")
         return texts
-    changed = _git(root, "diff", "--name-only", diff, "--", *paths).split()
-    texts = {path: (_git(root, "diff", diff, "--", path), "diff") for path in changed}
-    for path in _git(root, "ls-files", "--others", "--exclude-standard", "--", *paths).split():
+    changed = _git(root, "diff", "--name-only", "-z", diff, "--", *paths).split("\0")
+    texts = {path: (_git(root, "diff", diff, "--", path), "diff") for path in changed if path}
+    untracked = _git(root, "ls-files", "-z", "--others", "--exclude-standard", "--", *paths)
+    for path in filter(None, untracked.split("\0")):
         texts[path] = ((root / path).read_text(encoding="utf-8", errors="replace"), "file")
     return texts
 
