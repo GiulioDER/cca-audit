@@ -10,6 +10,18 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**A P3 that claims a behaviour change is verified, not deferred unverified.** On STANDARD and
+DEEP, L2.5 now sends to `fp-check` every P3 whose `defect_class` is not `performance`,
+`test-weakness`, `doc-drift`, `duplication` or `maintainability`, and `pipeline record L2.5`
+refuses a `DEFERRED` P3 of any other class. A confirmed P3 is deferred at L3, so the deferred
+pass fixes it. FAST is unchanged. `fp-check` now judges a missing check against the code's own
+stated contract rather than only today's callers, and sends a defect that no contract covers and
+no caller reaches to the owner as `UNCERTAIN` with `"lane": "design"`, never `FALSE_POSITIVE`.
+In four seeded hunts of one module (2026-12-07), 11 planted bugs were missed across the runs:
+8 were rated P3 and deferred unverified (7 of them in a class now verified), 2 were refuted
+because the only production caller could not reach them, and 1 was never raised. Whether the
+verifier now confirms them is not yet measured.
+
 **A bug profile runs only the auditors that find provable bugs.** `/audit-fix ... bugs` (and
 `pipeline start --profile bugs`) dispatches the code, bug (with its STAKES and DAT scopes),
 security and env auditors, and skips the performance, documentation, numeric, dependency and

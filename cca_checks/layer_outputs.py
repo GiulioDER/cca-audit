@@ -21,6 +21,11 @@ DEFECT_CLASSES = (
     "resource-leak", "performance", "config-drift", "packaging-deploy", "test-weakness",
     "doc-drift", "duplication", "maintainability", "other",
 )
+#: The classes whose P3 findings claim no behaviour change, so L2.5 may pass them on
+#: unverified on a tier that runs fp-check. A P3 of any other class says the code does the
+#: wrong thing (a wrong default, a missing check) and is verified like a P2.
+DEFERRABLE_P3_CLASSES = ("performance", "test-weakness", "doc-drift", "duplication",
+                         "maintainability")
 #: Verdict in an L2.5 file, and the count flag that tallies it. A finding passed on unverified
 #: is written DEFERRED in the file and counted with `--unverified`.
 COUNT_OF = {
