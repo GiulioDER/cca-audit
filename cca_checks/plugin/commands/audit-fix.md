@@ -95,8 +95,8 @@ Step 6 runs the architect gate again.
 - `no-fix` = audit only (runs L1 to L2.5, plus L2.6 on STANDARD or DEEP, then closes the run and
   reports findings and verdicts; never edits or commits, do NOT implement fixes)
 - `p1-only` = only fix P1 Critical findings. P2 findings are deferred, not skipped: Step 3 records
-  them with `--deferred`, and the deferred pass can take them. P3 findings stay `DEFERRED` from
-  L2.5.
+  them with `--deferred`, and the deferred pass can take them. P3 findings are deferred as
+  Step 2.5 and Step 3 say, as in any run.
 - `fast` = force FAST tier (3 core auditors, no gates) regardless of diff
 - `deep` = force DEEP tier (all domain auditors + adversarial verify) regardless of diff
 - `bugs` (a whole argument) = the bug profile: L1 dispatches only the auditors that raise
@@ -727,10 +727,15 @@ Without the server, skip this step: write no match file, and no finding is `PRIO
 
 ## Step 2.5: Layer 2.5, Findings Verification (ANTI-HALLUCINATION), every tier
 
-Verify P1/P2 are real before any fix. P3 findings are not verified in this run: each is passed on
-unverified, written to the L2.5 file with the verdict `DEFERRED` and counted with `--unverified`,
-and the deferred pass (§ Second Pass) verifies it before it is ever edited. FAST verifies P1 only,
-with a single `fp-check`, so on FAST the P2 findings are `DEFERRED` too. The layer is recorded on
+Verify P1/P2 are real before any fix, and every P3 whose `defect_class` claims a behaviour change:
+a P3 of any class except `performance`, `test-weakness`, `doc-drift`, `duplication` and
+`maintainability` goes to `fp-check` with the P2s. A wrong default or a missing check is a bug
+rated low, not a style note, and a deferred finding is never verified in the run that raised it.
+The P3 findings of those five classes are not verified in this run: each is passed on unverified,
+written to the L2.5 file with the verdict `DEFERRED` and counted with `--unverified`, and the
+deferred pass (§ Second Pass) verifies it before it is ever edited. `record` refuses a `DEFERRED`
+P3 of any other class. FAST verifies P1 only, with a single `fp-check`, so on FAST every P2 and P3
+finding is `DEFERRED`. The layer is recorded on
 every tier. Every finding L2 counted is accounted for at L2.5: either it has a verdict, or it is
 counted with `--unverified`, so `--confirmed + --fp + --uncertain + --duplicate + --unverified`
 `+ --prior-fp` equals L2's `--unique` (a deferred run adds `--stale`). A finding Step 2.4
@@ -743,8 +748,10 @@ an empty list). A layer with nothing to do is recorded, never skipped.
 
 **The L2.5 file** is a JSON array with one object per L2 finding,
 `{"id": "<finding id>", "verdict": "CONFIRMED|FALSE_POSITIVE|UNCERTAIN|DUPLICATE|DEFERRED|STALE|PRIOR_FP"}`,
-plus any evidence keys you keep (a `PRIOR_FP` adds the matcher's `record_id`). `DEFERRED` marks a
-finding counted with `--unverified`. `STALE`
+plus any evidence keys you keep (a `PRIOR_FP` adds the matcher's `record_id`; an `UNCERTAIN` that
+`fp-check` routed to the owner as real but unreachable today keeps its `"lane": "design"`, and the
+report lists it under the owner's decisions). `DEFERRED` marks a finding counted with
+`--unverified`. `STALE`
 belongs to a deferred run (§ Second Pass) and is refused in any other. `record` refuses a file
 whose tally per verdict disagrees with the counts, or that names an id L2 did not record.
 
@@ -938,10 +945,10 @@ Print the checker's `Scorecard: …` summary line in the run output.
 ## Step 3: Layer 3 — Fix Plan
 
 (Reachable only when `no-fix` is absent.) From CONFIRMED findings only: always fix P1; fix P2 unless
-`p1-only`, in which case defer it. Every CONFIRMED finding is either planned or deferred: `record`
+`p1-only`, in which case defer it; defer a CONFIRMED P3, so the deferred pass fixes it. Every CONFIRMED finding is either planned or deferred: `record`
 refuses an L3 whose `--to-fix` and `--deferred` do not add up to L2.5's `--confirmed`. (In a normal
-run, P3 findings never reach this step as CONFIRMED: L2.5 recorded them `DEFERRED`. In a deferred
-run, D.5 plans every CONFIRMED finding.)
+run, the only P3 findings that reach this step as CONFIRMED are those Step 2.5 verified for
+claiming a behaviour change. In a deferred run, D.5 plans every CONFIRMED finding.)
 
 **→ Record.** The file is `{"to_fix": [<ids>], "deferred": [<ids>]}`, every id CONFIRMED at L2.5.
 
@@ -1583,8 +1590,9 @@ the pool against a history that does not hold the first run's work.
 ## Second Pass: the Deferred Run
 
 `/audit-fix deferred` runs this pipeline over the findings the last completed run deferred: every
-`DEFERRED` finding of its L2.5 (its P3 findings, and its P2 findings on FAST) and every id its L3
-deferred (P2 findings under `p1-only`). It is a CCA run like any other: it owes every layer a
+`DEFERRED` finding of its L2.5 (its P3 findings of a class that claims no behaviour change, and
+every P2 and P3 on FAST) and every id its L3 deferred (its CONFIRMED P3 findings, and P2 findings
+under `p1-only`). It is a CCA run like any other: it owes every layer a
 fixing run of its tier owes, and the commit guard and the Stop hook hold it to that. What differs
 is where its findings come from and how they are verified.
 

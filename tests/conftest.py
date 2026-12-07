@@ -133,13 +133,23 @@ def finding_id(i: int) -> str:
     return f"F-{i}"
 
 
-def findings_output(root, n=0, *, priorities=None) -> str:
+def findings_output(root, n=0, *, priorities=None, classes=None) -> str:
     """An L2 file of `n` consolidated findings, F-1 to F-n, each P2 unless `priorities`
-    (a dict of id to P1, P2 or P3) says otherwise."""
+    (a dict of id to P1, P2 or P3) says otherwise. A P3 is `maintainability`, a class L2.5 may
+    defer, and any other finding `logic-error`, unless `classes` (a dict of id to defect class)
+    says otherwise."""
     priorities = priorities or {}
-    rows = [{"id": finding_id(i), "auditor": "cca-bug-auditor", "category": "x",
-             "defect_class": "logic-error", "priority": priorities.get(finding_id(i), "P2"), "file": "app.py", "line": i,
-             "claim": f"claim {i}", "high_stakes": False} for i in range(1, n + 1)]
+    classes = classes or {}
+
+    def row(i: int) -> dict:
+        fid = finding_id(i)
+        priority = priorities.get(fid, "P2")
+        default = "maintainability" if priority == "P3" else "logic-error"
+        return {"id": fid, "auditor": "cca-bug-auditor", "category": "x",
+                "defect_class": classes.get(fid, default), "priority": priority,
+                "file": "app.py", "line": i, "claim": f"claim {i}", "high_stakes": False}
+
+    rows = [row(i) for i in range(1, n + 1)]
     return write_output(root, rows)
 
 

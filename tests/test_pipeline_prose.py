@@ -415,6 +415,8 @@ def test_fp_check_existence_and_input_cover_the_deferred_mode():
     already holds its own fixes. Red: the text before that fix (Existence names the earlier
     run's `commit`, Input gives `base_commit` and `commit`); failed at `assert "`base_tree`" in
     existence`. The Input assertion was also seen False on that same text.
+    Changed 2026-12-07: fp-check is also sent the P3 findings that claim a behaviour change, so
+    the sentence names them.
     """
     existence = " ".join(
         FP_CHECK[FP_CHECK.find("1. **Existence**"):FP_CHECK.find("2. **In scope**")].split()
@@ -424,7 +426,8 @@ def test_fp_check_existence_and_input_cover_the_deferred_mode():
     given = " ".join(FP_CHECK[FP_CHECK.find("## Input"):FP_CHECK.find("## Verdict per Finding")].split())
     assert "given `base_tree` and `base_commit`" in given
     phases = " ".join(FP_CHECK[FP_CHECK.find("## Deterministic-first"):].split())
-    assert "For each finding you are sent (P1/P2, or every deferred finding in MODE=DEFERRED)" in phases
+    assert ("For each finding you are sent (P1/P2 and behavioural P3, or every deferred finding "
+            "in MODE=DEFERRED)") in phases
 
 
 FIX_PLANNER = (ROOT / "cca_checks/plugin/agents/cca-fix-planner.md").read_text(encoding="utf-8")
@@ -960,3 +963,35 @@ def test_a_hunt_that_reads_no_memory_writes_the_receipt():
         assert "bugs brief --skipped" in flat
         assert "<unresolved-root|own-checkout>" in flat
         assert "--out .claude/audits/runs/<run_id>/local-prior.json" in flat
+
+
+def test_step_2_5_names_the_deferrable_p3_classes_the_record_enforces():
+    """Step 2.5 sends a behavioural P3 to fp-check and names exactly the classes `record` lets
+    it defer, so the prompt and `layer_outputs.DEFERRABLE_P3_CLASSES` cannot drift apart.
+
+    Red 2026-12-07: baseline origin/master a6909f7 audit-fix.md (every P3 deferred); failed at
+    `assert sorted(named) == sorted(DEFERRABLE_P3_CLASSES)`.
+    """
+    from cca_checks.layer_outputs import DEFERRABLE_P3_CLASSES
+    section = PIPELINE[PIPELINE.find("## Step 2.5:"):PIPELINE.find("### Step 2.5b")]
+    first = section[:section.find("**The L2.5 file**")]
+    named = re.findall(r"`([a-z-]+)`", first[:first.find("goes to `fp-check`")])
+    assert sorted(named) == sorted(DEFERRABLE_P3_CLASSES)
+    assert "refuses a `DEFERRED`\nP3 of any other class" in first
+
+
+def test_fp_check_judges_a_missing_check_against_the_codes_own_contract():
+    """fp-check may not refute a missing check because no caller reaches it today: a broken
+    stated contract is CONFIRMED, and an unreachable defect with no contract goes to the owner
+    as UNCERTAIN with `"lane": "design"`.
+
+    Invariant: the seeded hunts lost M012 (a constructor check removed) to FALSE_POSITIVE
+    because today's only production caller could not trigger it.
+
+    Red 2026-12-07: baseline origin/master a6909f7 cca-fp-check.md; failed at
+    `assert "own contract" in impact`.
+    """
+    impact = FP_CHECK[FP_CHECK.find("3. **Impact**"):FP_CHECK.find("Emit exactly one verdict")]
+    assert "own contract" in impact
+    assert '"No caller reaches it today" is never by itself evidence for FALSE_POSITIVE' in impact
+    assert '`"lane": "design"`' in impact

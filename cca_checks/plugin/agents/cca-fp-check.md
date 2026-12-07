@@ -1,6 +1,6 @@
 ---
 name: fp-check
-description: Findings verifier (anti-hallucination). Re-checks each P1/P2 finding (every deferred finding, P3 included, in a deferred pass) against the real code and returns CONFIRMED / FALSE_POSITIVE / UNCERTAIN, plus DUPLICATE in a hunt (and in a deferred pass after one) and STALE in a deferred pass; in a fix audit (MODE=FIXAUDIT) it verifies every fix audit finding and adds RESOLVED and OUT_OF_SCOPE.
+description: Findings verifier (anti-hallucination). Re-checks each P1/P2 finding and each P3 that claims a behaviour change (every deferred finding in a deferred pass) against the real code and returns CONFIRMED / FALSE_POSITIVE / UNCERTAIN, plus DUPLICATE in a hunt (and in a deferred pass after one) and STALE in a deferred pass; in a fix audit (MODE=FIXAUDIT) it verifies every fix audit finding and adds RESOLVED and OUT_OF_SCOPE.
 tools: Read, Grep, Glob, Bash
 model: inherit
 ---
@@ -37,9 +37,11 @@ errors: []
 
 ## Input
 
-A consolidated list of P1/P2 findings (ID, description, file:line, claimed impact) plus the
-diff command used by the audit (e.g. `git diff HEAD`). In MODE=DIFF and MODE=HUNT you are never
-sent P3 findings: the run records them `DEFERRED`. In MODE=DEFERRED you receive the deferred
+A consolidated list of P1/P2 findings, and of the P3 findings whose defect class claims a
+behaviour change (ID, description, file:line, claimed impact), plus the diff command used by the
+audit (e.g. `git diff HEAD`). In MODE=DIFF and MODE=HUNT you are never sent a P3 of class
+`performance`, `test-weakness`, `doc-drift`, `duplication` or `maintainability`: the run records
+those `DEFERRED`. In MODE=DEFERRED you receive the deferred
 findings themselves, P2 and P3 alike, and verify every one. You are also given `base_tree` and
 `base_commit` of the earlier run that deferred them: the tree its auditors read (before its own
 fixes), and the commit its diff was taken against, and `parent_mode`, that run's mode.
@@ -93,6 +95,19 @@ For each finding, check against the ACTUAL code with Read/Grep:
 3. **Impact** — Is the stated impact real, or already mitigated elsewhere (config in another
    module, guard upstream, value validated before this point)?
 
+   **A missing check is judged against the code's own contract, not only against today's
+   callers.** When a finding says a constructor, function or parser accepts what it should refuse
+   (a check removed, a bound off by one, a default that disagrees with its stated value), read
+   the contract the code states: its docstring, its field and type declarations, the checks it
+   or its siblings make on the same value, the docs that describe it. If the code breaks that
+   contract on an input its signature accepts, the defect exists even when no current caller
+   passes that input: the verdict is CONFIRMED, because a test that calls it directly can fail.
+   A guard upstream mitigates it only when the contract itself puts the check on the caller.
+   "No caller reaches it today" is never by itself evidence for FALSE_POSITIVE. When the code
+   states no contract the finding can be held to and no caller reaches the input, the verdict is
+   **UNCERTAIN** with `"lane": "design"`: real but unreachable today, a question for the owner
+   about what the code should promise, not a refutation.
+
 Emit exactly one verdict per finding:
 
 - **CONFIRMED** — real, in scope, impact stands. → eligible for the fix plan.
@@ -128,7 +143,7 @@ UNCERTAIN.
 This is *how* you answer Existence / In-scope / Impact: re-derive each against the real code —
 mechanically via `python -m cca_checks` where a tool covers the claim_type, otherwise by
 cited-fact adjudication — rather than by re-reading the finding text. For each finding you are
-sent (P1/P2, or every deferred finding in MODE=DEFERRED), run TWO phases in order:
+sent (P1/P2 and behavioural P3, or every deferred finding in MODE=DEFERRED), run TWO phases in order:
 
 **Phase 0 — ask what can be settled here.** The claim types available depend on the file's
 LANGUAGE and on which tools are installed on THIS machine. Do not infer either from the sections
@@ -429,8 +444,8 @@ After completing, append to `.claude/audits/EXECUTION_LOG.md`:
 Before completing:
 1. Verify `.claude/audits/AUDIT_FPCHECK.md` was created.
 2. Verify every input finding received exactly one verdict.
-3. If there were no findings to check (no P1/P2 findings; in MODE=DEFERRED, no deferred findings),
-   write "No P1/P2 findings to verify" (not an empty file).
+3. If there were no findings to check (no P1/P2 findings and no P3 sent to you; in MODE=DEFERRED,
+   no deferred findings), write "No findings to verify" (not an empty file).
 
 When the evidence is not clear, the verdict is **UNCERTAIN** — not FALSE_POSITIVE.
 

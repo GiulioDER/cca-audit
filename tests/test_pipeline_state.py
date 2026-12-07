@@ -646,11 +646,12 @@ def test_dot_dot_inside_claude_audits_is_accepted_and_escaping_it_is_refused(git
 
 # --- deferred findings are counted, never given a verdict they did not receive ----------
 
-def _to_l2(repo, tier, unique, run_id="r1", priorities=None):
+def _to_l2(repo, tier, unique, run_id="r1", priorities=None, classes=None):
     state = ps.start(tier, run_id=run_id, root=repo)
     ps.record("L1", output=write_output(repo), root=repo)
     ps.record("L2", counts={"unique": unique},
-              output=findings_output(repo, unique, priorities=priorities), root=repo)
+              output=findings_output(repo, unique, priorities=priorities, classes=classes),
+              root=repo)
     return state
 
 
@@ -928,6 +929,54 @@ def test_a_p2_may_be_passed_on_unverified_on_fast(git_repo):
     ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
                               "unverified": 1},
               output=verdicts_output(git_repo, confirmed=1, unverified=1), root=git_repo)
+    assert ps.load(git_repo).layers["L2.5"]["counts"]["unverified"] == 1
+
+
+def test_a_behavioural_p3_cannot_be_passed_on_unverified_on_standard(git_repo):
+    """A P3 that claims a behaviour change (a wrong result, a missing check) is verified, not
+    DEFERRED, on a tier that runs fp-check; a P3 of a style class may still be deferred.
+
+    Invariant: the seeded hunts lost M017 (a wrong default) and M154 (an off-by-one) because
+    each was rated P3 and passed on unverified.
+
+    Red 2026-12-07: baseline origin/master a6909f7 (`allowed = ("P3",)` off FAST in
+    _check_shape); failed at pytest.raises (DID NOT RAISE RecordRefused). Red 2026-12-07:
+    mutation `return (finding["priority"] == "P3" and finding.get("defect_class") in
+    layer_outputs.DEFERRABLE_P3_CLASSES)` became `return finding["priority"] == "P3"` in
+    _deferrable; failed at pytest.raises (DID NOT RAISE RecordRefused).
+    """
+    _to_l2(git_repo, "STANDARD", 3, priorities={"F-2": "P3", "F-3": "P3"},
+           classes={"F-2": "logic-error", "F-3": "maintainability"})
+    append_ledger(git_repo, "r1", 1)
+    counts = {"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0, "unverified": 2}
+    with pytest.raises(ps.RecordRefused, match=r"L2\.5 defers F-2 \(P3 logic-error\)"):
+        ps.record("L2.5", counts=counts,
+                  output=verdicts_output(git_repo, confirmed=1, unverified=2), root=git_repo)
+    verified = write_output(git_repo, [{"id": "F-1", "verdict": "CONFIRMED"},
+                                       {"id": "F-2", "verdict": "CONFIRMED"},
+                                       {"id": "F-3", "verdict": "DEFERRED"}])
+    append_ledger(git_repo, "r1", 1)
+    ps.record("L2.5", counts={**counts, "confirmed": 2, "unverified": 1}, output=verified,
+              root=git_repo)
+    assert ps.load(git_repo).layers["L2.5"]["counts"]["unverified"] == 1
+
+
+def test_a_behavioural_p3_may_be_passed_on_unverified_on_fast(git_repo):
+    """FAST runs fp-check on P1 only, so any P3 may still be DEFERRED there.
+
+    Red 2026-12-07: mutation deleted `if tier == "FAST": return True` in _deferrable; failed
+    at `assert refused is None` (the record refused F-2 (P3 logic-error)).
+    """
+    _to_l2(git_repo, "FAST", 2, priorities={"F-2": "P3"}, classes={"F-2": "logic-error"})
+    try:
+        ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
+                                  "unverified": 1},
+                  output=verdicts_output(git_repo, confirmed=1, unverified=1), root=git_repo)
+    except ps.RecordRefused as exc:
+        refused: str | None = str(exc)
+    else:
+        refused = None
+    assert refused is None
     assert ps.load(git_repo).layers["L2.5"]["counts"]["unverified"] == 1
 
 
