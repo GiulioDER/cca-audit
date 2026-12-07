@@ -152,6 +152,9 @@ class Offer:
     #: states them: what a deferred pass hands fp-check for the STALE and scope checks.
     base_tree: str | None = None
     base_commit: str | None = None
+    #: The run's mode: after a HUNT, a deferred pass asks whether a finding is known upstream,
+    #: since a hunt has no diff to scope it by.
+    mode: str | None = None
 
     def to_json(self) -> dict:
         return asdict(self)
@@ -177,7 +180,8 @@ def assess(summary: dict, summaries, findings: list[dict], *, commit_reachable: 
         return Offer(summary["run_id"], offered, rec, [why, *notes], pool, counts, human,
                      commit_reachable, others, list(unreadable),
                      base_tree=base_tree if isinstance(base_tree, str) else None,
-                     base_commit=base_commit if isinstance(base_commit, str) else None)
+                     base_commit=base_commit if isinstance(base_commit, str) else None,
+                     mode=summary.get("mode") if isinstance(summary.get("mode"), str) else None)
 
     why_not = why_not_offered(summary, summaries)
     if why_not:

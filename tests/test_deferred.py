@@ -65,6 +65,17 @@ def test_a_hunt_is_offered_its_deferred_pass_like_any_fixing_run():
     assert offer.offered and offer.recommendation == "RUN"
 
 
+def test_the_offer_names_the_mode_of_the_run_whose_pool_it_offers():
+    """A deferred pass verifies a hunt's pool by the hunt's scope rule, so it must know the mode.
+
+    Red 2026-12-07: mutation `mode=...` dropped from the Offer built in assess; failed at
+    `assert offer.to_json()["mode"] == "HUNT"` (None).
+    """
+    s = _s(mode="HUNT", tier="DEEP", pool=["F-1"])
+    offer = deferred.assess(s, [s], [_f(1, "P2")], commit_reachable=True)
+    assert offer.to_json()["mode"] == "HUNT"
+
+
 def test_findings_awaiting_a_human_recommend_skip_even_with_a_p2():
     """Red 2026-10-11: mutation the `if human > 0:` branch deleted in assess; failed at
     `assert offer.offered and offer.recommendation == "SKIP"` (got RUN)."""

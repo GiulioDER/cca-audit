@@ -10,6 +10,14 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**A deferred pass after a hunt asks whether a finding is known upstream, not whether it is in
+the diff.** A hunt audits whole files, so its `base_commit` is only where it started, and the
+deferred pass's scope check (b″) refuted every finding it deferred as out of scope. After a hunt,
+D.4 now runs the hunt's upstream check (b′) instead, and a finding already reported upstream is
+DUPLICATE with the URL that was read. `pipeline deferred` prints the parent's `mode`, and
+`pipeline record L2.5` refuses an `out_of_scope` false positive in a deferred run that follows a
+hunt.
+
 **A hunt is offered its deferred pass, as any fixing run is.** After a hunt closes,
 `pipeline deferred` now offers the pass over the findings it deferred, and
 `pipeline start --mode DEFERRED --from <hunt run>` takes that pool. Before, a hunt's pool was

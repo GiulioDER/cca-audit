@@ -814,7 +814,17 @@ def _check_counts(layer: str, state: PipelineState, counts: dict, root) -> None:
                     f"counts ({detail}){note}; each ledger row's verdict must be one of "
                     f"{', '.join(_VERDICT_COUNTS)}"
                 )
-            _check_fp_rows(_verdict_rows(root, state.run_id, "FALSE_POSITIVE"))
+            fp_rows = _verdict_rows(root, state.run_id, "FALSE_POSITIVE")
+            _check_fp_rows(fp_rows)
+            if state.mode == "DEFERRED" and _parent_mode(state, root) == "HUNT":
+                scoped = [r["finding_id"] for r in fp_rows if r["fp_reason"] == "out_of_scope"]
+                if scoped:
+                    raise RecordRefused(
+                        f"FALSE_POSITIVE row(s) {', '.join(map(str, scoped))} give fp_reason "
+                        f"out_of_scope, but this run follows a hunt ({state.parent}), which "
+                        "audited whole files and has no diff to be out of; check whether each "
+                        "is known upstream instead (D.4, criterion b′)"
+                    )
     elif layer == "L3":
         to_fix = _need(counts, "to_fix", layer)
         # `n_deferred`, not `deferred`: that name is kept free for the deferred-pass module
@@ -972,6 +982,12 @@ def _stored_l25(state: PipelineState, root, l2_ids: list) -> dict[str, str]:
         raise layer_outputs.ShapeError(
             f"L2.5's stored file does not have the verdict shape ({exc}); record L2.5 again"
         ) from exc
+
+
+def _parent_mode(state: PipelineState, root) -> str | None:
+    """The mode of the run a DEFERRED run follows, from its summary; None when it left none."""
+    summaries, _ = deferred.load_summaries(root)
+    return next((s.get("mode") for s in summaries if s["run_id"] == state.parent), None)
 
 
 def _held_to_pool(state: PipelineState, findings: list, root) -> None:

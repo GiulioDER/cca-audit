@@ -1639,9 +1639,12 @@ and D.4 gives the later one the verdict `DUPLICATE`. Record as Step 2 says. Afte
 `commit:<sha>` parent left no stored pool, so nothing is compared.
 
 **D.4 Step 2.5 (L2.5).** One `fp-check` over every finding, P2 and P3 alike, in MODE=DEFERRED,
-given the parent's `base_tree` (the tree its auditors read, before its own fixes) and `base_commit`
-(its diff base). `pipeline deferred` prints both; they are also in
-`.claude/audits/runs/<run_id>/summary.json`:
+given the parent's `base_tree` (the tree its auditors read, before its own fixes), `base_commit`
+(its diff base) and `mode` (as `parent_mode`). `pipeline deferred` prints all three; they are also
+in `.claude/audits/runs/<run_id>/summary.json`. When the parent was a HUNT, replace (b″) below with
+the hunt's (b′): a hunt audited whole files, so its `base_commit` is only where it started and
+every pool finding would fall outside `git diff <base_commit>`. `record` refuses an L2.5 after a
+hunt whose ledger gives any false positive `"fp_reason": "out_of_scope"`:
 
 ```
 subagent_type: fp-check
@@ -1650,6 +1653,10 @@ MODE=DEFERRED. For each finding, verify against ACTUAL code via Read/Grep:
   (b″) is the cited code inside `git diff <base_commit>`, the code the first run audited or
        fixed? Outside it ⇒ FALSE_POSITIVE, reason "out of scope". base_commit null ⇒ say this
        check could not run.
+  (b′) parent_mode HUNT, in place of (b″): is it ALREADY KNOWN UPSTREAM? Search the target's
+       open and closed issues and PRs and `git log -- <file>`, as Step 2.5 (b′) does. A hit
+       you opened and read as the same defect in the same place ⇒ DUPLICATE, citing its URL.
+       A failed or unauthenticated search is not a duplicate.
   (c) is the stated impact real, or already mitigated?
   (d) does it contradict an already-SETTLED decision?
 STALE: the issue is present in the tree the first run audited (`git show <base_tree>:<file>`)
@@ -1658,7 +1665,7 @@ If base_tree is null or git no longer has that tree, read `git show <base_commit
 weigh the finding's own evidence, since the audited tree may have held uncommitted changes.
 FALSE_POSITIVE means it was never there. A tool-backed FALSE_POSITIVE on a finding present in
 the audited tree is the "now" half of a STALE verdict, not a refutation.
-Verdict per finding: CONFIRMED | FALSE_POSITIVE | STALE | UNCERTAIN.
+Verdict per finding: CONFIRMED | FALSE_POSITIVE | STALE | UNCERTAIN, and DUPLICATE after a hunt.
 ```
 
 On the commit-message fallback there is no `summary.json`, so there is no `base_tree` either. For
