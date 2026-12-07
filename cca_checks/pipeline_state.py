@@ -957,6 +957,22 @@ def _stored_json(state: PipelineState, layer: str, root) -> object | None:
         return None
 
 
+def _deferrable(tier: str, finding: dict) -> bool:
+    """Whether L2.5 may pass `finding` on unverified on a run of `tier`."""
+    if finding["priority"] == "P1":
+        return False
+    if tier == "FAST":
+        return True
+    return (finding["priority"] == "P3"
+            and finding.get("defect_class") in layer_outputs.DEFERRABLE_P3_CLASSES)
+
+
+def _deferral_label(finding: dict) -> str:
+    if finding["priority"] == "P3":
+        return f'{finding["id"]} (P3 {finding.get("defect_class")})'
+    return f'{finding["id"]} ({finding["priority"]})'
+
+
 def _stored_l2(state: PipelineState, root) -> list:
     """L2's stored findings, held to the shape L2 is now recorded in.
 
@@ -1045,9 +1061,11 @@ def _check_shape(layer: str, state: PipelineState, counts: dict, data: bytes, ro
     and an L4 file the ledger could not read back.
 
     Also the one place a deferral is held to its priority: a P1 is never passed on
-    unverified (L2.5) or left unfixed (L3), and a P2 may only be DEFERRED on FAST, the tier
-    that does not verify its P2s. A DEFERRED run's L2 is held to its parent's pool (see
-    `_held_to_pool`), unless the parent is a `commit:<sha>`, which left no stored pool.
+    unverified (L2.5) or left unfixed (L3), a P2 may only be DEFERRED on FAST, the tier
+    that does not verify its P2s, and off FAST a P3 only when its defect class claims no
+    behaviour change (`layer_outputs.DEFERRABLE_P3_CLASSES`). A DEFERRED run's L2 is held to
+    its parent's pool (see `_held_to_pool`), unless the parent is a `commit:<sha>`, which left
+    no stored pool.
     """
     value = json.loads(data)
     try:
@@ -1059,16 +1077,16 @@ def _check_shape(layer: str, state: PipelineState, counts: dict, data: bytes, ro
         elif layer == "L2.5":
             l2 = _stored_l2(state, root)
             verdicts = layer_outputs.l25_verdicts(value, counts, [r["id"] for r in l2])
-            priority = {r["id"]: r["priority"] for r in l2}
-            allowed = ("P2", "P3") if state.tier == "FAST" else ("P3",)
+            row = {r["id"]: r for r in l2}
             barred = [
-                f"{i} ({priority[i]})" for i, v in verdicts.items()
-                if v == "DEFERRED" and priority[i] not in allowed
+                _deferral_label(row[i]) for i, v in verdicts.items()
+                if v == "DEFERRED" and not _deferrable(state.tier, row[i])
             ]
             if barred:
                 raise layer_outputs.ShapeError(
-                    f"L2.5 defers {', '.join(barred)}; only P3 findings (P2 too on FAST) may "
-                    "be passed on unverified"
+                    f"L2.5 defers {', '.join(barred)}; only P3 findings of a class that claims "
+                    f"no behaviour change ({', '.join(layer_outputs.DEFERRABLE_P3_CLASSES)}) "
+                    "may be passed on unverified, and on FAST any P2 or P3"
                 )
             _check_prior_fp(state, value, root)
         elif layer == "L3":

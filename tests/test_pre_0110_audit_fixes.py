@@ -86,9 +86,14 @@ def _complete(tree):
 # to each other (an id and a priority per L2 finding, a verdict per L2 id, a plan of CONFIRMED
 # ids), so these helpers build files of that shape. Fixture support only: no assertion moved.
 def _findings(n, **priority):
-    """L2 findings U01 to U<n>, each P2 unless `priority` (U01="P1", ...) says otherwise."""
-    return [{"id": f"U{i:02d}", "defect_class": "logic-error", "priority": priority.get(f"U{i:02d}", "P2")}
-            for i in range(1, n + 1)]
+    """L2 findings U01 to U<n>, each P2 unless `priority` (U01="P1", ...) says otherwise. A P3
+    is `maintainability`, a class L2.5 may defer unverified; any other finding `logic-error`."""
+    rows = []
+    for i in range(1, n + 1):
+        level = priority.get(f"U{i:02d}", "P2")
+        rows.append({"id": f"U{i:02d}", "priority": level,
+                     "defect_class": "maintainability" if level == "P3" else "logic-error"})
+    return rows
 
 
 def _verdicts(**tally):
