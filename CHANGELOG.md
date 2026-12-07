@@ -10,6 +10,14 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**A bug profile runs only the auditors that find provable bugs.** `/audit-fix ... bugs` (and
+`pipeline start --profile bugs`) dispatches the code, bug (with its STAKES and DAT scopes),
+security and env auditors, and skips the performance, documentation, numeric, dependency and
+deployment auditors. The tier is unchanged. In a four-round convergence experiment on one
+module (2026-12-07), every one of the 9 bugs given a failing test, and every one of 8 seeded
+bugs caught, was raised by an auditor this profile keeps. The run summary records the
+profile, and a Codex run must list exactly these roles.
+
 **An L4 entry is read by its findings, never by its fix id.** An entry that lists its findings as
 `finding_ids` now builds one ledger row per finding, as `findings` already did. An entry that
 names a fix but no finding (`{"fix_id": "TESTS", "finding_id": null}`) is now refused by

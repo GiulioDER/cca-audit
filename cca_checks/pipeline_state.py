@@ -70,6 +70,9 @@ core = _load_core()
 LAYERS = core.LAYERS
 TIERS = core.TIERS
 MODES = core.MODES
+#: `bugs` dispatches only the auditors that raised proven bugs: code, bug (with its STAKES and
+#: DAT scopes), security and env. See docs/specs/2026-12-07-converge-mode-design.md.
+PROFILES = ("full", "bugs")
 OUTPUT_LAYERS = core.OUTPUT_LAYERS
 #: A run id names a directory, so only characters every filesystem accepts.
 _RUN_ID = re.compile(r"[A-Za-z0-9._-]+")
@@ -124,6 +127,7 @@ class PipelineState:
     owner_session: str | None = None
     client: str | None = None
     auditors: list[str] = field(default_factory=list)
+    profile: str = "full"
 
     def to_json(self) -> dict:
         return {
@@ -135,7 +139,7 @@ class PipelineState:
             "stop_logged": self.stop_logged, "paused": self.paused, "layers": self.layers,
             "base_commit": self.base_commit, "parent": self.parent,
             "owner_session": self.owner_session,
-            "client": self.client, "auditors": self.auditors,
+            "client": self.client, "auditors": self.auditors, "profile": self.profile,
         }
 
     @classmethod
@@ -169,6 +173,7 @@ class PipelineState:
                 raw.get("owner_session") if isinstance(raw.get("owner_session"), str) else None
             ),
             client=raw.get("client"), auditors=raw.get("auditors", []),
+            profile=str(raw.get("profile", "full")),
         )
 
     @property
@@ -338,7 +343,7 @@ def _registry(action: str, *args) -> None:
 
 def start(tier: str, mode: str = "DIFF", *, no_fix: bool = False, run_id: str = "",
           base: str = "HEAD", parent: str = "", client: str | None = None,
-          auditors: list[str] | None = None,
+          auditors: list[str] | None = None, profile: str = "full",
           root: str | pathlib.Path = ".") -> PipelineState:
     """Open a run: at Step 0.6, or at Step 0.4 for a hunt.
 
@@ -363,9 +368,11 @@ def start(tier: str, mode: str = "DIFF", *, no_fix: bool = False, run_id: str = 
     mode = mode.upper()
     if mode not in MODES:
         raise ValueError(f"unknown mode {mode!r} (expected one of {', '.join(MODES)})")
+    if profile not in PROFILES:
+        raise RecordRefused(f"unknown profile {profile!r} (expected one of {', '.join(PROFILES)})")
     from . import dispatch_receipts
     try:
-        auditors = dispatch_receipts.scope(client, mode, auditors or [], tier)
+        auditors = dispatch_receipts.scope(client, mode, auditors or [], tier, profile)
     except ValueError as exc:
         raise RecordRefused(str(exc)) from exc
     if parent and mode != "DEFERRED":
@@ -420,7 +427,7 @@ def start(tier: str, mode: str = "DIFF", *, no_fix: bool = False, run_id: str = 
         fix_audit=True,
         parent=stored_parent,
         owner_session=os.environ.get("CLAUDE_CODE_SESSION_ID") or None,
-        client=client, auditors=auditors,
+        client=client, auditors=auditors, profile=profile,
     )
     _write(state, root)
     _registry("register", root, state.run_id)
@@ -1518,7 +1525,7 @@ def _write_summary(state: PipelineState, root) -> None:
         "prior_brief": prior_brief(state, root),
         "memory_attribution": memory_attribution(state, root),
         "memory_arm": memory_arm(state, root),
-        "client": state.client, "auditors": state.auditors,
+        "client": state.client, "auditors": state.auditors, "profile": state.profile,
     }
     path = deferred.runs_dir(root) / state.run_id / "summary.json"
     try:

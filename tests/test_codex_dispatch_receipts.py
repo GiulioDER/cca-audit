@@ -153,3 +153,59 @@ def test_receipt_names_the_codex_thread_that_checked_it(git_repo, monkeypatch):
     dr.check("code_auditor", str(prompt), git_repo)
     receipt = json.loads((run / "dispatch-code-auditor.json").read_text(encoding="utf-8"))
     assert "session" not in receipt, "a receipt without a Codex thread must not invent one"
+
+
+BUG_ROLES = ["code_auditor", "bug_auditor", "security_auditor", "env_validator",
+             "cca_stakes_auditor", "cca_data_auditor"]
+
+
+def test_the_bugs_profile_needs_no_perf_or_doc_auditor_on_a_deep_hunt():
+    """Red 2026-12-07: `if profile == "bugs":` in dispatch_receipts.scope became
+    `if False:`. Intended failure: `assert refusal("bugs") is None` got "Codex --auditor list
+    must include every core auditor for its tier".
+    """
+    def refusal(*profile):
+        try:
+            dr.scope("codex", "HUNT", BUG_ROLES, "DEEP", *profile)
+        except ValueError as exc:
+            return str(exc)
+        return None
+
+    assert refusal("bugs") is None
+    assert "every core auditor" in (refusal() or "")
+
+
+@pytest.mark.parametrize("roles", [BUG_ROLES + ["doc_auditor"], BUG_ROLES[:3]],
+                         ids=["dropped_auditor_listed", "env_validator_missing"])
+def test_the_bugs_profile_refuses_a_roster_it_does_not_name(roles):
+    """Red 2026-12-07, two mutations in dispatch_receipts.scope: the `if dropped: raise`
+    lines deleted, and `required |= {"env-validator"}` deleted from the bugs branch. Intended
+    failure: DID NOT RAISE ValueError, for dropped_auditor_listed and env_validator_missing
+    respectively.
+    """
+    with pytest.raises(ValueError):
+        dr.scope("codex", "HUNT", roles, "DEEP", "bugs")
+
+
+def test_a_bugs_profile_run_records_l1_with_its_own_roster(git_repo):
+    """Red 2026-12-07 against the first profile change, before `state.profile` was passed to
+    scope in dispatch_receipts.require. Intended failure: `assert refused is None` got "Codex L1
+    needs current check-dispatch receipts for every --auditor: Codex --auditor list must include
+    every core auditor for its tier".
+    """
+    state = ps.start("DEEP", mode="HUNT", no_fix=True, client="codex", auditors=BUG_ROLES[:4],
+                     profile="bugs", root=git_repo)
+    run = git_repo / ".claude/audits/runs" / state.run_id
+    (run / ps.LOCAL_PRIOR).write_text(json.dumps({"status": "ok", "block": BLOCK}),
+                                       encoding="utf-8")
+    prompt = git_repo / ".claude/audits/prompt.txt"
+    prompt.write_text("Audit the files.\n" + BLOCK, encoding="utf-8")
+    ps.record("L0.4", detail="PASS", root=git_repo)
+    for role in BUG_ROLES[:4]:
+        dr.check(role, str(prompt), git_repo)
+    try:
+        ps.record("L1", output=write_output(git_repo), root=git_repo)
+        refused = None
+    except (ps.RecordRefused, ValueError) as exc:
+        refused = str(exc)
+    assert refused is None

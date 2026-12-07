@@ -1743,3 +1743,29 @@ def test_a_deferred_runs_l2_is_refused_when_the_parents_pool_cannot_be_read(git_
     with pytest.raises(ps.RecordRefused, match=match):
         ps.record("L2", counts={"unique": len(ids)}, output=l2, root=git_repo)
     assert "L2" not in ps.load(git_repo).layers
+
+
+def test_a_bugs_profile_run_says_so_in_its_state_and_summary(git_repo):
+    """Red 2026-12-07: the `"profile": state.profile` entry deleted from
+    _write_summary. Intended failure: `assert _summary_of(...).get("profile") == "bugs"`
+    (None).
+    """
+    ps.start("STANDARD", no_fix=True, run_id="bp", profile="bugs", root=git_repo)
+    assert ps.load(git_repo).profile == "bugs"
+    ps.record("L1", output=write_output(git_repo), root=git_repo)
+    ps.record("L2", counts={"unique": 1}, output=findings_output(git_repo, 1), root=git_repo)
+    append_ledger(git_repo, "bp", 1)
+    ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
+                              "unverified": 0},
+              output=verdicts_output(git_repo, confirmed=1), root=git_repo)
+    ps.record("L2.6", detail="0 cells", source="tool", root=git_repo)
+    ps.close(root=git_repo)
+    assert _summary_of(git_repo, "bp").get("profile") == "bugs"
+
+
+def test_start_refuses_an_unknown_profile(git_repo):
+    """Red 2026-12-07: the `if profile not in PROFILES` check deleted from start.
+    Intended failure: DID NOT RAISE RecordRefused.
+    """
+    with pytest.raises(ps.RecordRefused, match="unknown profile"):
+        ps.start("DEEP", profile="docs", root=git_repo)

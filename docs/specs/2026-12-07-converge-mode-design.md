@@ -1,5 +1,7 @@
 # Converge mode: bug-focused, automated hunt rounds (design draft)
 
+> This is a record. It is kept because code, a test or evidence cites it; it may name paths that have since moved, and it is not an instruction. What is current is in the live documents named in [AGENTS.md](../../AGENTS.md).
+
 **Status:** draft for owner review, 2026-12-07. Sections 4 and the runs-per-round default updated
 the same day from the seeding score.
 

@@ -154,6 +154,7 @@ python -m cca_checks capabilities --file <source file>
 /audit-fix commit 3        # audit the last 3 commits
 /audit-fix files src/app.py
 /audit-fix hunt src/       # find existing bugs in code you did not write
+/audit-fix hunt src/ bugs  # the same with only the auditors that raise provable bugs
 /audit-fix deferred        # gated pass over what the last run deferred
 ```
 
