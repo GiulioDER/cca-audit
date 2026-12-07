@@ -26,7 +26,6 @@ def _f(i, priority="P3"):
     ({"pool": []}, "nothing was deferred"),
     ({"no_fix": True}, "no-fix"),
     ({"mode": "DEFERRED"}, "third pass"),
-    ({"mode": "HUNT"}, "hunt"),
 ])
 def test_these_runs_are_never_offered_a_pass(over, reason):
     """Red 2026-10-11, one per case: mutation the matching `if` deleted in why_not_offered;
@@ -56,6 +55,14 @@ def test_a_pool_a_completed_deferred_run_took_is_not_offered_again():
     parent, child = _s("p"), _s("c", mode="DEFERRED", parent="p", pool=[])
     offer = deferred.assess(parent, [parent, child], [_f(1)], commit_reachable=True)
     assert not offer.offered and "deferred run c already took" in offer.reasons[0]
+
+
+def test_a_hunt_is_offered_its_deferred_pass_like_any_fixing_run():
+    """Red 2026-12-07: mutation the `if summary.get("mode") == "HUNT":` refusal restored in
+    why_not_offered; failed at `assert offer.offered and offer.recommendation == "RUN"`."""
+    s = _s(mode="HUNT", tier="DEEP", pool=["F-1"])
+    offer = deferred.assess(s, [s], [_f(1, "P2")], commit_reachable=True)
+    assert offer.offered and offer.recommendation == "RUN"
 
 
 def test_findings_awaiting_a_human_recommend_skip_even_with_a_p2():

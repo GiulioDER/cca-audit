@@ -242,7 +242,7 @@ def _deferred_parent(tier: str, no_fix: bool, parent: str, root) -> tuple[str, s
 
     A run id is held to every rule in `deferred.why_not_offered`. `commit:<sha>` is for a run
     that left no summary, so a sha that is the commit of a run that did leave one is refused:
-    it would otherwise skip those rules (a pool already taken, a hunt, no-fix or deferred
+    it would otherwise skip those rules (a pool already taken, a no-fix or deferred
     parent). The inherited base is resolved here, not copied, because the summary is a file a
     person can edit. Unreadable summaries refuse the start (fail closed): one of them might be
     the child that already took the pool.

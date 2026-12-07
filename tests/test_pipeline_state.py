@@ -1240,7 +1240,6 @@ def _close_child(repo, run_id="child"):
     ({"tier": "STANDARD", "parent": "p", "no_fix": True}, {}, "exists to fix"),
     ({"tier": "STANDARD", "parent": "absent"}, None, "no completed run 'absent'"),
     ({"tier": "STANDARD", "parent": "p"}, {"mode": "DEFERRED"}, "third pass"),
-    ({"tier": "STANDARD", "parent": "p"}, {"mode": "HUNT"}, "hunt"),
     ({"tier": "STANDARD", "parent": "p"}, {"no_fix": True}, "no-fix"),
     ({"tier": "STANDARD", "parent": "p"}, {"pool": []}, "nothing was deferred"),
 ])
@@ -1253,8 +1252,8 @@ def test_start_deferred_refuses_a_parent_it_cannot_follow(git_repo, kwargs, summ
     match "needs --from"). Case 1: the FAST check became `if False:` in _deferred_parent (DID
     NOT RAISE RecordRefused). Case 2: the no_fix check became `if False:` there (DID NOT
     RAISE). Case 3: `return parent, None` added before the `summary is None` refusal there
-    (DID NOT RAISE). Cases 4 to 7: the matching check in deferred.why_not_offered (mode
-    DEFERRED, mode HUNT, no_fix, empty pool) became `if False:` (DID NOT RAISE each).
+    (DID NOT RAISE). Cases 4 to 6: the matching check in deferred.why_not_offered (mode
+    DEFERRED, no_fix, empty pool) became `if False:` (DID NOT RAISE each).
     """
     if summary is not None:
         _write_summary_file(git_repo, "p", **summary)
@@ -1290,6 +1289,24 @@ def test_a_deferred_run_takes_its_parents_base_and_names_its_parent(git_repo):
     closed_parent(git_repo)
     child = ps.start("STANDARD", mode="DEFERRED", parent="parent", run_id="c", root=git_repo)
     assert child.parent == "parent" and child.base_commit == parent_base
+
+
+def test_a_deferred_run_follows_a_closed_hunt_and_takes_its_pool(git_repo):
+    """A hunt's pool is taken by a deferred run exactly as a DIFF run's is, and only once.
+
+    Red 2026-12-07: mutation the `if summary.get("mode") == "HUNT":` refusal restored in
+    deferred.why_not_offered; failed at `_child_to_l5` (RecordRefused: run parent cannot be
+    followed up: deferred passes over hunt runs are out of scope).
+    """
+    closed_parent(git_repo)
+    path = git_repo / ".claude/audits/runs/parent/summary.json"
+    summary = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({**summary, "mode": "HUNT", "tier": "DEEP"}), encoding="utf-8")
+    _child_to_l5(git_repo, "parent")
+    assert ps.load(git_repo).parent == "parent"
+    _close_child(git_repo)
+    with pytest.raises(ps.RecordRefused, match="already took this pool"):
+        ps.start("STANDARD", mode="DEFERRED", parent="parent", run_id="again", root=git_repo)
 
 
 def test_the_commit_fallback_needs_a_commit_that_is_an_ancestor_of_head(git_repo):
@@ -1547,7 +1564,7 @@ def test_a_taken_pool_cannot_be_taken_again_by_spelling_its_commit(git_repo):
 
 @pytest.mark.parametrize("over", [{"mode": "HUNT"}, {"no_fix": True}, {"mode": "DEFERRED"}])
 def test_a_parent_that_cannot_be_followed_cannot_be_followed_by_its_commit(git_repo, over):
-    """A HUNT, no-fix or DEFERRED run is not followed up, whichever way its commit is spelled.
+    """A run with a summary is followed only by its run id, never by its commit.
 
     Red 2026-10-11: mutation `if owners:` became `if False:` in the commit branch of
     _deferred_parent; each of the three cases failed at pytest.raises (DID NOT RAISE

@@ -18,6 +18,12 @@ module (2026-12-07), every one of the 9 bugs given a failing test, and every one
 bugs caught, was raised by an auditor this profile keeps. The run summary records the
 profile, and a Codex run must list exactly these roles.
 
+**A hunt is offered its deferred pass, as any fixing run is.** After a hunt closes,
+`pipeline deferred` now offers the pass over the findings it deferred, and
+`pipeline start --mode DEFERRED --from <hunt run>` takes that pool. Before, a hunt's pool was
+listed and refused with "deferred passes over hunt runs are out of scope". A `no-fix` hunt is
+still never offered one, as a `no-fix` run of any mode is not.
+
 **An L4 entry is read by its findings, never by its fix id.** An entry that lists its findings as
 `finding_ids` now builds one ledger row per finding, as `findings` already did. An entry that
 names a fix but no finding (`{"fix_id": "TESTS", "finding_id": null}`) is now refused by
