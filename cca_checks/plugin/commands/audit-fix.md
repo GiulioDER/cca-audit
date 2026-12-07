@@ -214,49 +214,28 @@ LINT_CMD = detect:
   Go: "golangci-lint run"    Rust: "cargo clippy"
 ```
 
-**Domain detection (drives conditional dispatch).** Map FILES to domains using generic, content-based
-signals. **Customize the path/keyword lists below for your project.**
+**Domain detection (drives conditional dispatch).** The five flags come from a command, never from
+your reading of the files, so every run on the same files sets the same flags:
 
-```
-HIGH_STAKES_PATHS = any path matching *payment* , *billing* , *money* , *fund* , *transfer* ,
-                    *order* , *checkout* , *auth* , *permission* , *risk* , *delete* , *destroy* ,
-                    *migrat* — i.e. code that moves money, changes access, or is irreversible.
-NUMERIC_PATHS     = HIGH_STAKES_PATHS + any file doing non-trivial arithmetic:
-                    price/qty/amount/rate/ratio/percent/decimal/units/conversion math.
-DATA_PATHS        = migrations/ , any file with SQL / ORM / a DB client , any new
-                    CREATE TABLE / ALTER TABLE / GRANT , schema or serialization code.
-DEP_PATHS         = requirements*.txt , pyproject.toml , setup.py , Pipfile , package.json ,
-                    go.mod , Cargo.toml , and the matching lockfiles.
-DEPLOY_PATHS      = anything that ships to a runtime target: deployable source, service/unit
-                    definitions, release/deploy scripts, migrations, DEP_PATHS.
+```bash
+python -m cca_checks domains <FILES>                 # MODE=HUNT: whole files
+python -m cca_checks domains --diff <REV> <FILES>    # otherwise; REV from DIFF_CMD: HEAD~N, HEAD or HEAD~1
 ```
 
-Set flags (fail toward coverage — when in doubt, set the flag):
-`RUN_STAKES = FILES ∩ HIGH_STAKES_PATHS ≠ ∅` · `RUN_NUM = FILES ∩ NUMERIC_PATHS ≠ ∅` ·
-`RUN_DAT = FILES ∩ DATA_PATHS ≠ ∅` · `RUN_DEP = FILES ∩ DEP_PATHS ≠ ∅` ·
-`RUN_DEPLOY = FILES ∩ DEPLOY_PATHS ≠ ∅`.
+It prints `{"RUN_STAKES", "RUN_NUM", "RUN_DAT", "RUN_DEP", "RUN_DEPLOY", "hits", ...}`: each flag,
+and under `hits` the path pattern or the matched word (with its line) that set it. It applies the
+high-stakes, data, dependency and deploy path lists to every file, and the content patterns
+(money-moving and irreversible verbs for STAKES, quantities and rounding for NUM, DDL, grants,
+migrations and database clients for DAT) to the text the run audits. Both are in
+`cca_checks/domains.py`. A printed `error` names what it could not read: fix the arguments and
+run it again, never guess the flags.
 
-**CONTENT check (required — the path globs above are not sufficient).** The lists are filename
-patterns, but the riskiest files in most codebases are not named after their risk: `engine.py`,
-`sizer.py`, `executor.py`, `ledger.py`, `settle.py`, `book.py` match none of the globs, and
-`NUMERIC_PATHS` says "any file doing non-trivial arithmetic" while supplying no way to detect it.
-Deciding how much verification a change receives from a *string* is how a money-path diff ends up on
-the unverified FAST path. So also grep the DIFF itself, and set the flag on any hit:
-
-```
-RUN_STAKES |= diff matches (?i)\b(transfer|withdraw|deposit|payout|refund|charge|settle|
-                                   execute|submit|sign|approve|grant|revoke|drop|truncate|
-                                   delete|destroy|purge)\b
-RUN_NUM    |= diff matches (?i)\b(price|qty|quantity|amount|notional|balance|rate|ratio|pct|
-                                   percent|bps|decimal|round|floor|ceil|scale|convert)\b
-           OR the diff contains non-trivial arithmetic on a named quantity
-RUN_DAT    |= diff matches (?i)\b(CREATE TABLE|ALTER TABLE|GRANT|INSERT INTO|UPDATE .* SET|
-                                   migration)\b
-```
-
-These are heuristics, and they are meant to over-trigger: a false HIGH_STAKES costs one deeper run,
-a false low-stakes ships an unverified fix to a money path. **When detection is inconclusive, fail
-toward DEEP.**
+**Use the flags as printed.** Never clear a flag it set. You may raise one it left clear when you
+can name the file and the reason it misses (a money path under a neutral name, arithmetic on a
+quantity it has no word for), and the report says so: `domains raised: RUN_<X> (<file>: <reason>)`.
+The patterns over-trigger on purpose: a false HIGH_STAKES costs one deeper run, a false low-stakes
+ships an unverified fix to a money path. **If the command itself cannot run** (`cca_checks` not
+installed, no git), **fail toward DEEP**: set every flag, and the report says why.
 
 ## Step 0.6: Tier Selection
 

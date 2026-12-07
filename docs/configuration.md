@@ -32,8 +32,11 @@ P3 Nice-to-have: [your criteria]
 `/audit-fix` is tiered (FAST / STANDARD / DEEP), auto-selected in Step 0.6. To tune it:
 - **Tier thresholds**: edit Step 0.6 (the FAST size/file limits), or force a tier per run with the
   `fast` / `deep` argument.
-- **Which diffs trigger the conditional auditors**: edit the `*_PATHS` lists
-  (`HIGH_STAKES_PATHS` / `NUMERIC_PATHS` / `DATA_PATHS` / `DEP_PATHS` / `DEPLOY_PATHS`) in Step 0.5.
+- **Which diffs trigger the conditional auditors**: Step 0.5 takes the five flags from
+  `python -m cca_checks domains`, whose path lists and content patterns are in
+  `cca_checks/domains.py`. A run may raise a flag the command left clear, naming the file and the
+  reason in its report, and never clears one; to change the lists for every run, change that
+  module.
 - **Project invariants**: add your hard rules to the High-Stakes / Data-Integrity / Deployability
   auditor scopes (look for `CUSTOMIZE:`), and replace the `{PROJECT_CONTEXT}` placeholder in the
   Step 1 prompt template with your project's description.

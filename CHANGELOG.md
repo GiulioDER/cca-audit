@@ -10,6 +10,14 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**The domain flags come from a command, not the orchestrator's reading.**
+`python -m cca_checks domains <files>` (a hunt) or `domains --diff <REV> <files>` (any other run)
+applies Step 0.5's path lists and content patterns and prints `RUN_STAKES`, `RUN_NUM`,
+`RUN_DAT`, `RUN_DEP` and `RUN_DEPLOY` with the hit that set each. Step 0.5 uses them as printed:
+a run may raise a flag, with the file and reason in its report, and never clears one. Four hunts
+of one unchanged file (2026-12-07), with the flags judged, dispatched the STAKES scope in three
+and not in the fourth.
+
 **A P3 that claims a behaviour change is verified, not deferred unverified.** On STANDARD and
 DEEP, L2.5 now sends to `fp-check` every P3 whose `defect_class` is not `performance`,
 `test-weakness`, `doc-drift`, `duplication` or `maintainability`, and `pipeline record L2.5`
