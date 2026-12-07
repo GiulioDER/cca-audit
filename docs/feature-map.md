@@ -28,6 +28,7 @@ The deterministic layer and the pipeline's recorder (`cca_checks/__main__.py`).
 | `repro` | runs a generated reproduction test for a finding | `cca_checks/plugin/agents/cca-fp-check.md` | `tests/test_cli.py` |
 | `numeric` | settles a numeric claim by running the properties the auditor declared | `docs/v3-design.md` | `tests/test_cli.py` |
 | `capabilities` | says which claim types can be settled about a file on this machine | `docs/configuration.md` | `tests/test_capabilities.py` |
+| `domains` | computes the Step 0.5 domain flags (`RUN_STAKES`, `RUN_NUM`, `RUN_DAT`, `RUN_DEP`, `RUN_DEPLOY`) from path lists and content patterns, with the hit behind each | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_domains.py` |
 | `bugs` | the ledger of bugs CCA fixed across projects, and the prior bugs brief for L1 | `docs/local-auditor-memory.md` | `tests/test_bugs_prior_cli.py` |
 | `pipeline` | records and enforces each layer of an `/audit-fix` run | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_cli.py` |
 | `qwen-tests` | bounded remote test runs and signed proof receipts | `docs/qwen-tests.md` | `tests/test_qwen_tests.py` |
