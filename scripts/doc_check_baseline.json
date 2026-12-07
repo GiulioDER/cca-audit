@@ -12,7 +12,7 @@
  "cca_checks/plugin/agents/cca-numeric-auditor.md": 23,
  "cca_checks/plugin/agents/cca-security-auditor.md": 5,
  "cca_checks/plugin/commands/audit-fix-v2.md": 5,
- "cca_checks/plugin/commands/audit-fix.md": 39,
+ "cca_checks/plugin/commands/audit-fix.md": 37,
  "cca_checks/plugin/tools/README.md": 9,
  "claude-code/README.md": 11,
  "docs/auditor-scopes.md": 5,

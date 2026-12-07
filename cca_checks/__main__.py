@@ -268,6 +268,11 @@ def main(argv=None) -> int:
                        help="which claim types can be settled about a file, here")
     k.add_argument("--file", required=True)
 
+    dm = sub.add_parser("domains", help="Step 0.5's domain flags for the audited files")
+    dm.add_argument("paths", nargs="*", help="files to scan (with --diff: limit the diff to)")
+    dm.add_argument("--diff", metavar="REV", default=None,
+                    help="scan what `git diff REV` changes instead of whole files")
+
     bg = sub.add_parser("bugs", add_help=False,
                         help="cross-project ledger of the bugs CCA fixed (see: bugs backfill -h)")
     bg.add_argument("bugs_args", nargs=argparse.REMAINDER)
@@ -289,6 +294,15 @@ def main(argv=None) -> int:
         return bugs_main(a.bugs_args)
     if a.cmd == "pipeline":
         return pipeline_cli.run(a)
+    if a.cmd == "domains":
+        from .domains import DomainsError, detect
+
+        try:
+            print(json.dumps(detect(".", a.paths, a.diff)))
+        except DomainsError as exc:
+            print(json.dumps({"error": str(exc)}))
+            return 2
+        return 0
     if a.cmd == "capabilities":
         # Not a Verdict: this reports what the installation can do, not what is true
         # of the code, and giving it a verdict shape would let it be mistaken for one.
