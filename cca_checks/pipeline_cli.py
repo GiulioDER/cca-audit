@@ -38,6 +38,9 @@ def add_parser(sub) -> None:
     pl_start.add_argument("--client", choices=["claude", "codex"], default=None)
     pl_start.add_argument("--auditor", action="append", default=[],
                           help="Codex DIFF/HUNT: each L1 dispatch role, once per scope")
+    pl_start.add_argument("--profile", default="full", choices=list(pipeline_state.PROFILES),
+                          help="bugs: L1 runs only code, bug (with STAKES and DAT), security "
+                               "and env auditors")
 
     pl_dispatch = plsub.add_parser("check-dispatch", help="check a Codex L1 prompt before dispatch")
     pl_dispatch.add_argument("--role", required=True)
@@ -142,6 +145,7 @@ def run(a) -> int:
                 state = pipeline_state.start(
                     a.tier, a.mode, no_fix=a.no_fix, run_id=a.run_id, base=a.base,
                     parent=a.parent, root=a.root, client=a.client, auditors=a.auditor,
+                    profile=a.profile,
                 )
             except pipeline_state.RecordRefused as exc:
                 print(json.dumps({"refused": "start", "reason": str(exc)}), file=sys.stderr)

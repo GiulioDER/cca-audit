@@ -821,3 +821,14 @@ def test_start_does_not_warn_about_identical_or_absent_copies(capsys, git_repo):
     assert code == 0
     assert out["warnings"] == []
     assert "warning" not in err
+
+
+def test_cli_start_passes_the_profile_to_the_run(git_repo):
+    """Red 2026-12-07: `profile=a.profile,` deleted from the `start` call in
+    pipeline_cli. Intended failure: `assert raw["profile"] == "bugs"` ('full').
+    """
+    code = main(["pipeline", "start", "--tier", "DEEP", "--mode", "HUNT", "--profile", "bugs",
+                 "--root", str(git_repo)])
+    assert code == 0
+    raw = json.loads((git_repo / ".claude/audits/run-state.json").read_text(encoding="utf-8"))
+    assert raw["profile"] == "bugs"

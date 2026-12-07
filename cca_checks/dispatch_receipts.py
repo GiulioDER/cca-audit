@@ -34,7 +34,8 @@ def role_name(role: str) -> str:
     return name
 
 
-def scope(client: str | None, mode: str, auditors: list[str], tier: str) -> list[str]:
+def scope(client: str | None, mode: str, auditors: list[str], tier: str,
+          profile: str = "full") -> list[str]:
     if client not in (None, "claude", "codex"):
         raise ValueError(f"unknown pipeline client {client!r}")
     if not isinstance(auditors, list):
@@ -44,7 +45,12 @@ def scope(client: str | None, mode: str, auditors: list[str], tier: str) -> list
         if not roles or len(roles) != len(set(roles)):
             raise ValueError("Codex DIFF/HUNT needs a nonempty, unique --auditor dispatch list")
         required = {"security-auditor", "bug-auditor", "code-auditor"}
-        if tier != "FAST":
+        if profile == "bugs":
+            required |= {"env-validator"}
+            dropped = sorted(set(roles) - required - {"stakes-auditor", "data-auditor"})
+            if dropped:
+                raise ValueError(f"the bugs profile does not dispatch {', '.join(dropped)}")
+        elif tier != "FAST":
             required |= {"perf-auditor", "doc-auditor", "env-validator"}
         if not required.issubset(roles):
             raise ValueError("Codex --auditor list must include every core auditor for its tier")
@@ -111,7 +117,7 @@ def require(state, root, tree) -> None:
         return
     root = Path(root).resolve()
     try:
-        roles = scope(state.client, state.mode, state.auditors, state.tier)
+        roles = scope(state.client, state.mode, state.auditors, state.tier, state.profile)
         run = deferred.runs_dir(root) / state.run_id
         brief_hash = _brief_hash(run)
         for role in roles:
