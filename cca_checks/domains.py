@@ -32,6 +32,14 @@ DEPLOY_PATHS = DEP_PATHS + ("*migrations/*", "*migrat*", "*.service", "*.timer",
 STAKES_WORDS = re.compile(
     r"(?i)\b(transfer|withdraw|deposit|payout|refund|charge|settle|execute|submit|sign|approve|"
     r"grant|revoke|drop|truncate|delete|destroy|purge)\b")
+#: Access control is high stakes too: code that binds an object to a tenant, identity or
+#: principal decides who reaches what. In seven seeded hunts of one file (recall-lab, 2026-12-07)
+#: a dropped tenant check was raised in 3 of 3 runs that dispatched STAKES or DAT and 2 of 4 that
+#: did not, each time by the security auditor alone. "identity" is left out: alone it names
+#: embedder and object identities as often as principals (RE-call `recall/embeddings.py`).
+ACCESS_WORDS = re.compile(
+    r"(?i)\b(tenant|principal|authori[sz]\w*|permission|acl|rbac|impersonat\w*)"
+    r"(?:s|_\w+)?\b")
 NUM_WORDS = re.compile(
     r"(?i)\b(price|qty|quantity|amount|notional|balance|rate|ratio|pct|percent|bps|decimal|"
     r"round|floor|ceil|scale|convert)\b")
@@ -47,7 +55,7 @@ DB_CLIENT = re.compile(
 #: NUMERIC_PATHS = HIGH_STAKES_PATHS + any file doing non-trivial arithmetic).
 _PATHS = {"RUN_STAKES": HIGH_STAKES_PATHS, "RUN_NUM": HIGH_STAKES_PATHS,
           "RUN_DAT": DATA_PATHS, "RUN_DEP": DEP_PATHS, "RUN_DEPLOY": DEPLOY_PATHS}
-_CONTENT = {"RUN_STAKES": (STAKES_WORDS,), "RUN_NUM": (NUM_WORDS,),
+_CONTENT = {"RUN_STAKES": (STAKES_WORDS, ACCESS_WORDS), "RUN_NUM": (NUM_WORDS,),
             "RUN_DAT": (DAT_WORDS, DB_CLIENT)}
 
 

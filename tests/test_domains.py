@@ -54,6 +54,40 @@ def test_path_patterns_set_flags_whatever_the_file_says(git_repo):
     assert "billing/report.py: path matches *billing*" in result["hits"]["RUN_STAKES"]
 
 
+def test_tenant_and_identity_code_sets_runstakes(git_repo):
+    """Code that binds an object to a tenant or identity dispatches STAKES, a second auditor
+    beside security for a dropped tenant check (recall-lab seeded runs, 2026-12-07).
+
+    Red 2026-12-07: mutation `ACCESS_WORDS` dropped from `_CONTENT["RUN_STAKES"]`; failed at
+    `assert _set(result) == {"RUN_STAKES"}` (an empty set).
+    """
+    _write(git_repo, "plan.py", "def bind(leg, mapping):\n    return mapping[leg.tenant_id]\n")
+    result = detect(git_repo, ["plan.py"])
+    assert _set(result) == {"RUN_STAKES"}
+    assert result["hits"]["RUN_STAKES"] == ["plan.py file line 2: 'tenant_id'"]
+
+
+def test_identity_alone_is_not_access_control(git_repo):
+    """An embedder's identity is not a principal, so the word alone sets no flag.
+
+    Red 2026-12-07: mutation `identit(?:y|ies)|` added back to `ACCESS_WORDS`; failed at
+    `assert _set(...) == set()` (`{'RUN_STAKES'}`).
+    """
+    _write(git_repo, "embed.py", "def key(model):\n    return model.identity\n")
+    assert _set(detect(git_repo, ["embed.py"])) == set()
+
+
+def test_the_stakes_scope_checks_tenant_binding_where_it_is_made():
+    """Agent 7 is told to check a tenant or identity binding at the place it is made.
+
+    Red 2026-12-07: run against master `a33fd0d` audit-fix.md; failed at
+    `assert "Tenant and identity binding" in agent7`.
+    """
+    agent7 = PIPELINE.split("#### Agent 7", 1)[1].split("#### Agent 8", 1)[0]
+    assert "Tenant and identity binding" in agent7
+    assert "not only\n         by today's caller" in agent7.replace("\r\n", "\n")
+
+
 def test_a_neutral_file_sets_no_flag(git_repo):
     """The negative control: a path and text that match nothing set nothing."""
     _write(git_repo, "plan.py", "def resolve(route):\n    return route.name\n")
