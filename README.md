@@ -7,41 +7,27 @@
 
 # CCA-Audit
 
-AI code review that proves its findings, fixes them, confirms no new bugs were introduced, and ends with a final review.
-
-Agentic reviewers and deterministic tools check each other, and every layer runs as a separate agent that sees only the previous layer's output, never its reasoning.
+AI code review for [Claude Code](https://docs.anthropic.com/en/docs/claude-code) and Codex that proves each finding before it fixes it.
 
 ## Why
 
-Most AI code reviewers give you a list of plausible findings and leave you to sort out which are
-real. CCA-Audit, a multi-agent auditor for
-[Claude Code](https://docs.anthropic.com/en/docs/claude-code) and Codex, does that sorting before
-you see the list. No finding reaches the fix plan until it has been verified against the code, and
-no commit goes through until every fix has been checked. I use it a lot to speed up coding with
-agents: the agent writes the code, CCA checks it, and the findings I read have already been checked
-against the code.
+- AI reviewers return plausible findings and leave you to sort out the real ones.
+- CCA sorts them first: no finding reaches the fix plan until it is checked against the code.
+- No commit goes through until every fix is checked for new bugs.
+- A check that could not run never looks like a check that passed.
 
-## How it works
+## How
 
-Eleven specialised auditors read your diff in parallel, each in its own scope. Every finding then
-goes through four steps:
+Eleven specialised auditors read the diff in parallel, each in its own scope.
 
-1. **Prove.** Each finding is re-derived from the code: by `pyright`, `clippy`, `semgrep`, `pytest`
-   or `hypothesis` where a tool can settle it, and by adversarial review where none can. An LLM may
-   not overturn a tool verdict. A verdict claims only what its evidence supports: `semgrep` can
-   prove a sink absent, never an injection real, and a clean property search returns `UNCERTAIN`,
-   not "correct".
-2. **Fix.** Only the findings that survived are fixed.
-3. **Check for new bugs.** Each hunk must map to its finding, or it is flagged as scope creep. A
-   red-state proof reverts each fix and re-runs its test; a test that passes on the old code is
-   reported as tautological.
-4. **Final review.** The architect gate refuses the change unless every confirmed finding has a fix
-   and every edit has a finding. A commit guard refuses `git commit` until the run is complete and
-   the architect reads `APPROVED`.
-
-Risk picks the tier, not the user: diffs touching money, auth or numeric code are forced to the full
-adversarial path. The design rule: a check that could not run must never look like a check that
-passed.
+- **Prove.** A tool settles a finding where one can (`pyright`, `clippy`, `semgrep`, `pytest`, `hypothesis`).
+- **Challenge.** Where no tool can, adversarial review decides, and it may not overturn a tool verdict.
+- **Fix.** Only the findings that survived are fixed.
+- **Map.** Every changed hunk must trace to a finding, or it is flagged as scope creep.
+- **Red proof.** Each fix is reverted and its test must fail; a test that passes on the old code is tautological.
+- **Review.** The architect gate needs a fix for every finding and a finding for every edit.
+- **Commit.** A guard refuses `git commit` until the run is complete and the architect reads `APPROVED`.
+- **Tier.** Risk picks it: money, auth and numeric code always get the full adversarial path.
 
 <p align="center">
   <a href="https://github.com/GiulioDER/cca-audit/blob/master/docs/diagrams/README.md">
@@ -54,42 +40,22 @@ passed.
 
 ## Results on code I did not write
 
-**SciPy, merged.** Hunt mode found a copy-paste defect in `signal.decimate`: the complex-filter guard
-tested `system.poles` twice and never `system.zeros`, so a filter with complex zeros crashed with
-`ValueError` on valid input. Latent for three years. Fixed in
-[scipy/scipy#25654](https://github.com/scipy/scipy/pull/25654), merged 23 Jul 2026 with my
-regression test. I opened the PR myself under SciPy's AI policy and disclosed the assistance.
-
-**Polymarket py-sdk, fixed by the maintainers.** Price validation counted decimal places instead of
-checking tick-grid membership, so on `0.005` markets a price like `0.007` was signed and then
-rejected by the exchange. Reported in
-[Polymarket/py-sdk#162](https://github.com/Polymarket/py-sdk/issues/162) and fixed in
-[#181](https://github.com/Polymarket/py-sdk/pull/181). Of four candidates, the adversarial verifier
-rejected two; the survivor was reproduced on about 23,000 price and tick cases first.
-
-Pointed at its own code, CCA found that CI had silently skipped about 25 tests on every Python
-version ([PR #22](https://github.com/GiulioDER/cca-audit/pull/22)).
+- **SciPy:** `signal.decimate` crashed on filters with complex zeros; fixed in [scipy/scipy#25654](https://github.com/scipy/scipy/pull/25654), merged.
+- **Polymarket py-sdk:** prices off the tick grid were signed, then rejected; [reported](https://github.com/Polymarket/py-sdk/issues/162), [fixed](https://github.com/Polymarket/py-sdk/pull/181) by the maintainers.
+- **Itself:** CI had silently skipped about 25 tests on every Python version ([PR #22](https://github.com/GiulioDER/cca-audit/pull/22)).
 
 ## Memory across audits
 
-CCA keeps what its runs settled and hands it back through
-[RE-call](https://github.com/GiulioDER/RE-call), matched to code by file, symbol and a hash of the
-code. Bugs it already fixed at the code a change touches go to every auditor before the audit. A
-false alarm the verifier already rejected on the same code is marked `PRIOR_FP` and listed with its
-citation, never dropped; a high-stakes finding is never suppressed. Fixes are recorded in an append
-only ledger in `~/.claude/cca-bugs/` once their pull request merges.
-
-Memory is optional: without a `recall-cca` server, audits run as before. A hunt never reads memory
-from your own projects. Whether memory raises the number of real findings is not established: a
-pre-registered replay of eight past runs (2026-10-20 and 21) found a difference within run to run
-noise
-([record](https://github.com/GiulioDER/cca-audit/blob/master/docs/preregistrations/2026-10-20-prior-bugs-rule-and-noise.md)),
-and the anchored brief, `PRIOR_FP` and lessons are not measured.
+- **Why:** a bug already fixed near the changed code should reach the auditors, and a rejected false alarm should not be argued again.
+- **How:** [RE-call](https://github.com/GiulioDER/RE-call) keeps what runs settled, matched to code by file, symbol and code hash.
+- A known false alarm is marked `PRIOR_FP` with its citation, never dropped; a high-stakes finding is never suppressed.
+- Fixes enter an append only ledger in `~/.claude/cca-bugs/` once their pull request merges.
+- Optional: without a `recall-cca` server, audits run as before; a hunt never reads memory from your own projects.
+- Not established: whether memory finds more real bugs ([replay record](https://github.com/GiulioDER/cca-audit/blob/master/docs/preregistrations/2026-10-20-prior-bugs-rule-and-noise.md)).
 
 ## The auditors
 
-Scopes do not overlap, so findings do not duplicate
-([boundaries](https://github.com/GiulioDER/cca-audit/blob/master/docs/auditor-scopes.md)).
+Scopes do not overlap, so findings do not duplicate ([boundaries](https://github.com/GiulioDER/cca-audit/blob/master/docs/auditor-scopes.md)).
 
 **Core** (FAST runs the first three):
 
@@ -112,8 +78,7 @@ Scopes do not overlap, so findings do not duplicate
 | **Dependency** | a manifest or lockfile changed |
 | **Deployability** | deployable code, units or migrations |
 
-Plus the verification agents: **fp-check**, **differential-review** and the read-only
-**architect-reviewer**.
+Plus the verification agents: **fp-check**, **differential-review** and the read-only **architect-reviewer**.
 
 ## Install
 
@@ -123,9 +88,9 @@ cca-audit install-codex    # Codex: installs the skill; then say "audit+fix" in 
 cca-audit install          # Claude Code: run from the root of the project to audit
 ```
 
-For Claude Code, `cca-audit install --print-hook` prints the settings.json fragment for the commit
-and Stop guards, and for the check that a `Skill` call starts `/audit-fix` with the arguments the
-prompt's command line gave it. They do nothing until you add it.
+- `cca-audit install --print-hook` prints the settings.json fragment for the hooks; they do nothing until you add it.
+- The hooks are the commit guard, the Stop guard, and the check that a `Skill` call keeps the arguments of the prompt's `/audit-fix` line.
+- Tests and checks run under the project's own interpreter: `CCA_TARGET_PYTHON`, else its `.venv` or `venv`, else CCA's own.
 
 The deterministic layer needs its tools on `PATH`:
 
@@ -138,12 +103,9 @@ pip install 'cca-audit[typescript]'  # tree-sitter TypeScript grammar, for spans
 npm install -g typescript@6.0.3      # the compiler for TypeScript claims; needs node
 ```
 
-Missing tools fall back to LLM verification, with one exception: **without the `numeric` extra,
-arithmetic findings on high-stakes code cannot be auto-fixed.** To see what your machine can settle:
-
-```bash
-python -m cca_checks capabilities --file <source file>
-```
+- A missing tool falls back to LLM verification.
+- **Without the `numeric` extra, arithmetic findings on high-stakes code cannot be auto-fixed.**
+- `python -m cca_checks capabilities --file <source file>` shows what your machine can settle.
 
 ## Usage
 
@@ -156,7 +118,7 @@ python -m cca_checks capabilities --file <source file>
 /audit-fix files src/app.py
 /audit-fix hunt src/       # find existing bugs in code you did not write
 /audit-fix hunt src/ bugs  # the same with only the auditors that raise provable bugs
-/audit-fix deferred        # gated pass over what the last run deferred
+/audit-fix deferred        # gated pass over what the last run deferred, or a no-fix run confirmed
 ```
 
 In Codex, drop the slash: `audit+fix`, `audit+fix hunt src/`.
@@ -164,31 +126,26 @@ In Codex, drop the slash: `audit+fix`, `audit+fix hunt src/`.
 | Tier | Selected for | Verification |
 |------|--------------|--------------|
 | **FAST** | trivial, low-stakes diffs | 3 auditors; P1 findings verified |
-| **STANDARD** | normal diffs | all auditors, regression diff, red-state proof |
+| **STANDARD** | normal diffs | all auditors, regression diff, red proof |
 | **DEEP** | money, auth, numeric, hunt | STANDARD plus 2-of-3 adversarial review |
 
-P1 findings are fixed with a red→green test, P2 are fixed now, P3 are deferred to an optional gated
-pass. Hunt mode executes the audited repository's tests and imports, so run it on third-party code
-in a sandbox. See the [Security Policy](https://github.com/GiulioDER/cca-audit/blob/master/SECURITY.md).
+- P1 findings are fixed with a red to green test, P2 are fixed now, P3 go to the optional deferred pass.
+- Hunt mode runs the audited repository's tests and imports: run it on third-party code in a sandbox ([Security Policy](https://github.com/GiulioDER/cca-audit/blob/master/SECURITY.md)).
 
 ## Limits
 
-- Deterministic coverage exists for Python, Rust and TypeScript (for TypeScript, `definedness`,
-  `type` and `nullability` only). Other languages get LLM review, and an uncovered claim returns
-  `UNCERTAIN` rather than being settled by the wrong tool.
-- The numeric substrate check cannot see a sign or formula error that both arithmetics compute alike.
+- Deterministic coverage: Python, Rust, and TypeScript (`definedness`, `type`, `nullability` only).
+- Other languages get LLM review; an uncovered claim returns `UNCERTAIN`, never a wrong tool's verdict.
+- The numeric substrate check cannot see a sign or formula error both arithmetics compute alike.
 - A crate that does not build gives clippy nothing to check, so it is `UNCERTAIN` everywhere.
-- The commit guard reads bash and PowerShell closely, not exactly: a few constructs that commit
-  in an open run's checkout are still let through.
-
-The full list, with the test that asserts each one, is in
-[docs/limits.md](https://github.com/GiulioDER/cca-audit/blob/master/docs/limits.md).
+- The commit guard reads bash and PowerShell closely, not exactly: a few committing constructs still pass.
+- Every limit, with the test that asserts it: [docs/limits.md](https://github.com/GiulioDER/cca-audit/blob/master/docs/limits.md).
 
 ## Engineering
 
 | | |
 |---|---|
-| Tests | 1114 passed, in CI on Python 3.10 to 3.13 |
+| Tests | 2802 passed, in CI on Python 3.10 to 3.13 |
 | Lint and types | `ruff`, `pyright` |
 | Design of record | [`docs/v3-design.md`](https://github.com/GiulioDER/cca-audit/blob/master/docs/v3-design.md) |
 
@@ -200,11 +157,7 @@ The full list, with the test that asserts each one, is in
 
 ## Acknowledgements
 
-The substrate-differential check in
-[`cca_checks/substrate.py`](https://github.com/GiulioDER/cca-audit/blob/master/cca_checks/substrate.py)
-began as a suggestion from Erik Hill ([@egnaro9](https://github.com/egnaro9)) in a public review
-thread: run the same numeric rule under two arithmetics and let them disagree where an author cannot.
-The idea is his; the implementation is mine.
+The substrate-differential check in [`cca_checks/substrate.py`](https://github.com/GiulioDER/cca-audit/blob/master/cca_checks/substrate.py) began as a suggestion from Erik Hill ([@egnaro9](https://github.com/egnaro9)): run one numeric rule under two arithmetics and let them disagree. The idea is his; the implementation is mine.
 
 ## License
 
