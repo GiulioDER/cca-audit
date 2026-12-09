@@ -521,6 +521,10 @@ exactly these roles with `--auditor`; `pipeline start` refuses any other.
 
 ### Domain & infra auditors (conditional)
 
+There is no `stakes-auditor` or `data-auditor` agent type, and none is needed: Agent 7 (STAKES)
+and Agent 9 (DAT) run on `bug-auditor`, exactly as their `subagent_type` line says, with their
+scope stated in the prompt. Do not substitute `security-auditor` or any other type for them.
+
 #### Agent 7 — High-Stakes / Safety (run if RUN_STAKES)
 ```
 subagent_type: bug-auditor   |   Prefix: STAKES-
