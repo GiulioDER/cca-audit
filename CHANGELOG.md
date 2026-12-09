@@ -10,6 +10,13 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-09
+
+**Upgrade note: reinstall both clients, and add the `Skill` matcher.** After `pip install -U
+cca-audit`, run `cca-audit install` and `cca-audit install-codex`. The pipeline guard now also
+judges `Skill` calls: compare your PreToolUse hook entry with `cca-audit install --print-hook`
+and add `Skill` to its matcher, or the argument check below never runs.
+
 **The repro and property checkers run the project's own interpreter too.** `repro` and
 `properties` launched pytest with the interpreter running CCA, as the red proof did before
 0710c9e, so a test importing the project's package failed at collection and its claim went
