@@ -10,6 +10,11 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**The command names the agent type behind the STAKES and DAT auditors.** A hunt that found no
+`stakes-auditor` agent type ran Agent 7 on `security-auditor` instead of the `bug-auditor` its
+`subagent_type` line names. `audit-fix.md` now says that no separate type exists for Agents 7
+and 9, that both run on `bug-auditor`, and that no other type is substituted.
+
 **The pipeline guard judges text that names a commit where it runs, and only text that can
 run.** When the walk found no commit but the command named `git` and `commit`, the guard judged
 it from the session's directory, worktrees nested in it included, so `cd <another repository>
