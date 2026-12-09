@@ -116,31 +116,17 @@ def _timeout_s() -> float:
     return config.TIMEOUT_S
 
 
-#: Where a project keeps its own virtual environment, relative to the project root.
-VENV_DIRS = (".venv", "venv")
-
-
-def target_python(root: Path = Path(".")) -> str:
-    """The interpreter that runs the project's tests: CCA_TARGET_PYTHON, else its venv.
-
-    The proof must run where the project's own dependencies are installed. The
-    interpreter running this tool is CCA's, and a test importing the project's package
-    fails there with ImportError, which reads as INCONCLUSIVE although the test was red.
-    Without a configured interpreter or a venv at `.venv` or `venv`, the tool's own
-    interpreter is used. SystemExit when CCA_TARGET_PYTHON names no file.
-    """
-    configured = os.environ.get("CCA_TARGET_PYTHON", "").strip()
-    if configured:
-        if not Path(configured).is_file():
-            raise SystemExit(f"CCA_TARGET_PYTHON={configured} is not a file; point it at the "
-                             f"interpreter that runs the project's tests")
-        return configured
-    for venv in VENV_DIRS:
-        for exe in (root / venv / "Scripts" / "python.exe", root / venv / "bin" / "python"):
-            if exe.is_file():
-                # absolute(), not resolve(): a POSIX venv python is a symlink to the base one.
-                return str(exe.absolute())
-    return sys.executable
+def _target_python() -> str:
+    """`cca_checks.interpreter.target_python`; SystemExit when it refuses or is missing."""
+    try:
+        from cca_checks.interpreter import target_python
+    except ImportError:
+        raise SystemExit("verify needs the cca_checks package to choose the project's "
+                         "interpreter; run `python -m cca_checks tautology verify`") from None
+    try:
+        return target_python()
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
 
 
 def _run_one(nodeid: str, extra: list[str], python: str) -> tuple[str, str]:
@@ -317,7 +303,7 @@ def verify(proofs: list[tuple[str, str] | tuple[str, str, Path | None]],
     # Every snapshot is checked before any file is reverted, so a refusal never strands one.
     manifests = {key: _checked_manifest(where) for key, (where, _) in groups.items()}
     _refuse_if_any_stranded()
-    python = target_python()
+    python = _target_python()
     ordered: dict[int, ProofResult] = {}
     # One snapshot at a time, each restored before the next stashes the tree: a crash then
     # leaves no other snapshot's files reverted, and a file two snapshots share is stashed
