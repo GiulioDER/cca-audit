@@ -10,19 +10,19 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
-**A handled exception in captured output no longer turns a red proof INCONCLUSIVE.**
-`tautology verify` searched all of pytest's output for `AttributeError`, `ImportError` and
-the like, so a fixture that logged a handled exception made a test that reached its failing
-assertion read INCONCLUSIVE (issue 145). The verdict now comes from the proof test's own
-`failure` or `error` element in pytest's JUnit report; captured stdout, stderr and log
-sections are not read. A test whose own failure is a missing symbol is still INCONCLUSIVE.
-
 ## [0.18.0] - 2026-12-09
 
 **Upgrade note: reinstall both clients, and add the `Skill` matcher.** After `pip install -U
 cca-audit`, run `cca-audit install` and `cca-audit install-codex`. The pipeline guard now also
 judges `Skill` calls: compare your PreToolUse hook entry with `cca-audit install --print-hook`
 and add `Skill` to its matcher, or the argument check below never runs.
+
+**A handled exception in captured output no longer turns a red proof INCONCLUSIVE.**
+`tautology verify` searched all of pytest's output for `AttributeError`, `ImportError` and
+the like, so a fixture that logged a handled exception made a test that reached its failing
+assertion read INCONCLUSIVE (issue 145). The verdict now comes from the proof test's own
+`failure` or `error` element in pytest's JUnit report; captured stdout, stderr and log
+sections are not read. A test whose own failure is a missing symbol is still INCONCLUSIVE.
 
 **The repro and property checkers run the project's own interpreter too.** `repro` and
 `properties` launched pytest with the interpreter running CCA, as the red proof did before
