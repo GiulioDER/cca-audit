@@ -1,7 +1,7 @@
 """Which findings a closed run deferred, and whether a second pass over them is worth it.
 
 Pure rules over files already on disk: the summary `pipeline close` writes for every
-completed run, and the L2 file that run stored. No git and no run state here: the caller
+completed run, and the L2 and L4 files that run stored. No git and no run state here: the caller
 (`pipeline_state`) supplies what needs them, so these rules test without a repository.
 """
 
@@ -11,12 +11,17 @@ import json
 import pathlib
 from dataclasses import asdict, dataclass, field
 
+from . import layer_outputs
+
 SUMMARY_SCHEMA = 1
 #: Fewest P3 findings, with no P2 among them, for which a second pass is recommended. A
 #: starting value, not a measured one: a deferred run costs at least four agent passes
 #: whatever the size of its pool.
 DEFERRED_MIN_P3 = 3
 _FIXED_COST = "fp-check, the scorecard, differential-review and architect-reviewer"
+#: Set by `load_summaries` on a summary it could not bring up to date, and never stored: why
+#: that run's pool is not offered (see `_with_parked_pool`).
+PARKED_REFUSED = "parked_refused"
 
 
 def runs_dir(root) -> pathlib.Path:
@@ -103,6 +108,54 @@ def parked_attempts(root, run_id: str, fixes: list[dict]) -> dict[str, list[dict
     return out
 
 
+def with_parked(root, run_id: str, pool: list[str],
+                fixes: list[dict]) -> tuple[list[str], dict[str, list[dict]]]:
+    """`pool`, then each finding a parked fix of `run_id` left unfixed, each id once; and those
+    findings' attempts. Raises ValueError as `parked_attempts` does.
+
+    One rule for the summary `pipeline close` writes and for one `load_summaries` rebuilds.
+    """
+    parked = parked_attempts(root, run_id, fixes)
+    return list(dict.fromkeys([*pool, *parked])), parked
+
+
+def _with_parked_pool(root, raw: dict) -> dict:
+    """A first run's summary written before `prior_attempts` existed (0.18.1 or earlier), with
+    its parked findings in the pool as `pipeline close` now puts them there.
+
+    That close left a parked finding out of the pool and counted its fix in `human_pending`,
+    then deleted the run state a second close would need; so the summary is rebuilt each time
+    it is read, from the ledger and the run's stored L4, and the file stays the record of what
+    that close wrote. The pending count falls by one per parked fix id, not per row: a row
+    appended again to give its attempts was not there at close. A parked fix that cannot be
+    placed marks this summary with PARKED_REFUSED, so only this run's pool is refused and every
+    other summary still loads. A summary with `prior_attempts`, of a deferred run, or of a run
+    that parked nothing is returned as stored.
+    """
+    if "prior_attempts" in raw or raw.get("mode") == "DEFERRED":
+        return raw
+    run_id = raw["run_id"]
+    fixes_parked = len({str(r.get("fix_id")) for r in _parked_rows(root, run_id)})
+    if not fixes_parked:
+        return raw
+    l4 = runs_dir(root) / run_id / "L4.json"
+    try:
+        fixes = layer_outputs.l4_fixes(json.loads(l4.read_bytes())) if l4.is_file() else []
+    except (OSError, ValueError) as exc:
+        return {**raw, PARKED_REFUSED: (
+            f"run {run_id} closed before parked findings joined the pool, and its stored L4 "
+            f"at {l4.as_posix()} cannot be read ({exc.__class__.__name__}: {exc}), so the "
+            "findings its parked fixes left unfixed are unknown; restore that file")}
+    try:
+        pool, parked = with_parked(root, run_id, raw["pool"], fixes)
+    except ValueError as exc:
+        return {**raw, PARKED_REFUSED: (
+            f"run {run_id} closed before parked findings joined the pool, so they are added "
+            f"when its summary is read, but {exc}")}
+    return {**raw, "pool": pool, "prior_attempts": parked,
+            "human_pending": max(0, raw["human_pending"] - fixes_parked)}
+
+
 def load_summaries(root) -> tuple[list[dict], list[str]]:
     """Every readable summary, oldest first, and the paths of the unreadable ones."""
     found: list[dict] = []
@@ -128,7 +181,7 @@ def load_summaries(root) -> tuple[list[dict], list[str]]:
                 or raw["run_id"] != path.parent.name or raw.get("schema") != SUMMARY_SCHEMA:
             unreadable.append(path.as_posix())
             continue
-        found.append(raw)
+        found.append(_with_parked_pool(root, raw))
     found.sort(key=lambda s: (str(s.get("completed_utc", "")), s["run_id"]))
     return found, unreadable
 
@@ -158,6 +211,9 @@ def why_not_offered(summary: dict, summaries) -> str | None:
     """
     if summary.get("mode") == "DEFERRED":
         return "a deferred run never offers a third pass"
+    refused = summary.get(PARKED_REFUSED)
+    if refused and not consumed_by(summary["run_id"], summaries):
+        return str(refused)
     if not summary.get("pool"):
         return "nothing was deferred"
     child = consumed_by(summary["run_id"], summaries)

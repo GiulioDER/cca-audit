@@ -347,3 +347,48 @@ def test_a_bom_prefixed_ledger_still_counts_its_parked_rows(tmp_path):
     body = "\n".join(json.dumps(r) for r in rows) + "\n"
     ledger.write_bytes(b"\xef\xbb\xbf" + body.encode("utf-8"))
     assert deferred.parked_count(tmp_path, "r1") == 2
+
+
+def test_a_rebuilt_pool_names_each_finding_once_and_pending_never_falls_below_zero(tmp_path):
+    """A summary from before `prior_attempts` whose pool already names a parked finding gets it
+    once, and a pending count that never counted the parked fix stays at zero.
+
+    Red 2026-12-09, two mutations. `list(dict.fromkeys([*pool, *parked]))` became `[*pool,
+    *parked]` in deferred.with_parked; failed at `assert s["pool"] == ["F-1", "F-2"]` (F-1
+    twice). `max(0, raw["human_pending"] - fixes_parked)` lost its `max` in
+    deferred._with_parked_pool; failed at `assert s["human_pending"] == 0` (-1 == 0).
+    """
+    run = tmp_path / ".claude/audits/runs/r1"
+    run.mkdir(parents=True)
+    (run / "summary.json").write_text(json.dumps(_s(pool=["F-1", "F-2"])), encoding="utf-8")
+    (run / "L4.json").write_text(json.dumps([{"fix_id": "FIX-0", "finding": "F-1"}]),
+                                 encoding="utf-8")
+    attempts = [{"gate": "L6", "reject_reason": "the fix moves the check past the write"}]
+    ledger = tmp_path / ".claude/audits/AUDITOR_SCORECARD.jsonl"
+    ledger.write_text(json.dumps({"run_id": "r1", "fix_id": "FIX-0", "result": "parked",
+                                  "attempts": attempts}) + "\n", encoding="utf-8")
+    [s], _ = deferred.load_summaries(tmp_path)
+    assert s["pool"] == ["F-1", "F-2"]
+    assert s["prior_attempts"] == {"F-1": attempts}
+    assert s["human_pending"] == 0
+
+
+def test_a_rebuilt_pool_whose_stored_l4_is_unreadable_is_refused_with_the_file(tmp_path):
+    """A parked fix's findings are named only by the run's stored L4, so an old summary whose
+    L4 cannot be read is refused, naming that file, rather than offered without them.
+
+    Red 2026-12-09: mutation the unreadable L4 refusal in deferred._with_parked_pool replaced by
+    `fixes = []`; failed at `assert "L4.json cannot be read" in s[deferred.PARKED_REFUSED]` (the
+    reason read "parked fix FIX-0 is not in this run's L4").
+    """
+    run = tmp_path / ".claude/audits/runs/r1"
+    run.mkdir(parents=True)
+    (run / "summary.json").write_text(json.dumps(_s()), encoding="utf-8")
+    (run / "L4.json").write_text("{", encoding="utf-8")
+    ledger = tmp_path / ".claude/audits/AUDITOR_SCORECARD.jsonl"
+    ledger.write_text(json.dumps({"run_id": "r1", "fix_id": "FIX-0", "result": "parked"}) + "\n",
+                      encoding="utf-8")
+    [s], unreadable = deferred.load_summaries(tmp_path)
+    assert unreadable == []
+    assert "L4.json cannot be read" in s[deferred.PARKED_REFUSED]
+    assert deferred.why_not_offered(s, [s]) == s[deferred.PARKED_REFUSED]

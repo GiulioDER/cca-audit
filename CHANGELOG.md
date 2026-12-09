@@ -10,6 +10,15 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**A run closed before 0.18.2 now offers its parked findings to the deferred pass.** 0.18.2 put a
+parked finding in the pool only while `pipeline close` wrote the summary, and close deletes the
+run state it reads, so an older run's summary kept them out of its pool and counted them in
+`human_pending`, which held its offer at SKIP for good. `pipeline deferred`, `--write` and `start
+--mode DEFERRED` now add them each time they read a summary without `prior_attempts`, from the
+ledger's parked rows and the run's stored L4, and take one per parked fix off `human_pending`;
+the stored file is not rewritten. Such a run's parked rows predate `attempts`, so until each is
+appended again with them, that run alone is refused with the reason, and other runs still load.
+
 ## [0.18.2] - 2026-12-09
 
 **0.18.1 was tagged on GitHub but never published to PyPI;** its publish run was cancelled
