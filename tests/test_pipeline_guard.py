@@ -603,6 +603,117 @@ def test_text_that_only_names_a_commit_is_judged_inside_this_checkout(monkeypatc
     assert _run(monkeypatch, _repo(tmp_path / "elsewhere"), command) == 0
 
 
+_LEDGER = "cat > progress.md <<'EOF'\n- task 3: git commit abc123 landed\nEOF"
+_PY_LOOP = ("python - <<'EOF'\nimport subprocess\nfor commit in ['a', 'b']:\n"
+            "    subprocess.run(['git', 'show', '--name-only', commit])\nEOF")
+
+
+@pytest.mark.parametrize("script", [_LEDGER, _PY_LOOP])
+def test_text_that_names_a_commit_is_judged_where_it_runs(monkeypatch, tmp_path, script):
+    """Invariant: the net judges text where the walk knows it runs, not at the payload cwd.
+
+    Failure mode (2026-12-09): a session whose cwd was the main checkout ran
+    `cd <another repository> && <text naming git and commit>`. The net's MAYBE was judged
+    against the main checkout, whose nested worktree held an open run, so a command that
+    ran entirely inside another repository was refused.
+
+    Red 2026-12-09: baseline d55a269 (MAYBE anchored at `base` in `_commit_roots`); failed
+    at the first assert (2 == 0) for both scripts. Red again against the fix: mutation
+    `_commit_roots` starting a `_Maybe` from `base` (`start = base.resolve()`); failed at
+    the first assert (2 == 0) for the python script.
+    """
+    session = _repo(tmp_path / "session")
+    worktree = _repo(session / ".claude" / "worktrees" / "wt")
+    ps.start("DEEP", root=worktree)
+    other = _repo(tmp_path / "other")
+    assert _run(monkeypatch, session, f"cd {other.as_posix()} && {script}") == 0
+    # Control: the same python text from the worktree with the run is still judged there.
+    assert _run(monkeypatch, session, f"cd {worktree.as_posix()} && {_PY_LOOP}") == 2
+
+
+def test_a_commit_into_another_repository_is_judged_by_its_own_state(monkeypatch, tmp_path):
+    """A literal `git -C <repo> commit` is judged by `<repo>`'s run, not the session's.
+
+    Passes at d55a269. Red 2026-12-09: mutation `_commit_roots` starting a known directory
+    from `base` instead of the directory (`start = base.resolve()` in its last branch);
+    failed at the first assert (2 == 0).
+    """
+    session = _repo(tmp_path / "session")
+    ps.start("DEEP", root=_repo(session / ".claude" / "worktrees" / "wt"))
+    ps.start("DEEP", root=session)
+    other = _repo(tmp_path / "other")
+    command = f"git -C {other.as_posix()} commit -S -m x"
+    assert _run(monkeypatch, session, command) == 0
+    ps.start("DEEP", root=other)
+    assert _run(monkeypatch, session, command) == 2
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        _LEDGER,
+        "tee progress.md <<'EOF'\ngit commit abc123 landed\nEOF",
+        "echo 'git commit abc123 landed' >> progress.md",
+        "echo 'git commit abc' | tee -a notes.md && cat notes.md",
+    ],
+)
+def test_data_that_names_a_commit_is_not_refused(monkeypatch, tmp_path, command):
+    """Invariant: text only programs that never run text receive (`cat`, `tee`, `echo`)
+    cannot commit, so naming git and commit in it is not refused.
+
+    Failure mode (2026-12-09): a heredoc that only wrote a markdown ledger was refused
+    because its body named git and commit.
+
+    Red 2026-12-09: baseline d55a269 (`_names_a_commit` read over the whole command in
+    `commit_directories`); failed at the assert below (2 == 0) for every case.
+    """
+    repo = _repo(tmp_path)
+    ps.start("DEEP", root=repo)
+    assert _run(monkeypatch, repo, command) == 0, command
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat <<'EOF' | bash\ngit commit -m x\nEOF",
+        "cat > s.sh <<'EOF'\ngit commit -m x\nEOF\nbash s.sh",
+        "python -c \"$(cat <<'EOF'\nimport os; os.system('git commit -m x')\nEOF\n)\"",
+        "echo 'git commit -m x' | xargs -I{} sh -c {}",
+        _PY_LOOP,
+        "trap 'git commit -m x' EXIT",
+    ],
+)
+def test_text_a_program_may_run_is_still_judged(monkeypatch, tmp_path, command):
+    """Invariant: text that reaches a program which may run it (a shell reading stdin or
+    a file, python, xargs, trap) is still judged when it names git and commit.
+
+    Passes at d55a269. Red 2026-12-09: mutation `_Walk._note_text` never recording
+    (`if False:` for its condition); failed at the assert below (0 == 2) for every case.
+    """
+    repo = _repo(tmp_path)
+    ps.start("DEEP", root=repo)
+    assert _run(monkeypatch, repo, command) == 2, command
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "X='a[$(git commit -m x)]'; echo \"${X@P}\"",
+        "X='a[$(git commit -m x)]'; echo $(( X ))",
+    ],
+)
+def test_an_expansion_in_data_is_still_judged(monkeypatch, tmp_path, command):
+    """Invariant: a word that is not literal is not data even for `echo`, because bash
+    may evaluate stored text while expanding it (prompt expansion, an array subscript).
+
+    Red 2026-12-09: mutation `_literal` returning True; failed at the assert below
+    (0 == 2) for both cases.
+    """
+    repo = _repo(tmp_path)
+    ps.start("DEEP", root=repo)
+    assert _run(monkeypatch, repo, command) == 2, command
+
+
 @pytest.mark.parametrize(
     "command",
     [
