@@ -111,6 +111,12 @@ Step 6 runs the architect gate again.
 - `deferred` = the deferred pass: a gated run over what the last completed run deferred (its P3
   findings, and the P2 findings it left unfixed). See § Second Pass.
 
+When `/audit-fix <args>` is written into your prompt (a brief, or a message from another
+session) rather than typed, call the skill with exactly those arguments. With the guard wired to
+the `Skill` matcher (`cca-audit install --print-hook`), a call whose arguments differ from the
+prompt's command line is refused and the refusal names the arguments to pass: on 2026-12-09 one of
+three hunts given `... no-fix bugs` dropped `bugs` here and ran the full profile.
+
 > **Argument precedence:** `no-fix` always wins. If `no-fix` is present, never edit or commit. On
 > the `deferred` path that means: run `python -m cca_checks pipeline deferred`, report what it
 > prints, and stop.

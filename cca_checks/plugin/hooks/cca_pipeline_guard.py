@@ -29,6 +29,10 @@ before Step 1 built the brief, or with a prompt that does not carry it
 (`cca_gate_core.dispatch_reasons`). Every other launch, and every launch outside an
 open DIFF or HUNT run, is allowed.
 
+SKILL CALLS. Wired to the `Skill` matcher, it refuses a call that starts `/audit-fix` with
+other arguments than the `/audit-fix` line of the prompt that started the turn
+(`cca_gate_core.skill_reasons`), whether or not a run is open.
+
 Exit 2 is the Claude Code convention for "block this tool call and show stderr to
 the model", so the refusal arrives as a correction rather than as a crash.
 
@@ -2886,6 +2890,10 @@ def main(argv: list[str] | None = None) -> int:
         # guard only ever constrains a commit it can actually see.
         return 0
 
+    skill = read_skill(raw)
+    if skill is not None:
+        return _judge_skill(*skill)
+
     agent = read_agent(raw)
     if agent is not None:
         return _judge_dispatch(pathlib.Path(read_cwd(raw) or os.getcwd()), *agent)
@@ -2969,6 +2977,42 @@ def _judge_dispatch(base: pathlib.Path, agent_type: str, prompt: str) -> int:
         print(f"  - {reason}", file=sys.stderr)
     print("\nStep 1 of audit-fix.md: every L1 auditor prompt carries the prior-bugs brief.",
           file=sys.stderr)
+    return 2
+
+
+def read_skill(raw: str) -> tuple[str, str, str, str] | None:
+    """(skill, args, transcript_path, cwd) when the payload is a Skill call, else None."""
+    text = raw.strip()
+    if not text.startswith("{"):
+        return None
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(payload, dict) or payload.get("tool_name") != "Skill":
+        return None
+    tool_input = payload.get("tool_input")
+    if not isinstance(tool_input, dict):
+        return None
+    return (str(tool_input.get("skill") or ""), str(tool_input.get("args") or ""),
+            str(payload.get("transcript_path") or ""), str(payload.get("cwd") or ""))
+
+
+def _judge_skill(skill: str, args: str, transcript: str, cwd: str) -> int:
+    """Exit code for a Skill call: 2 when it starts /audit-fix with other arguments than asked.
+
+    A transcript that cannot be read, or a core that will not load, allows the call: this
+    check compares two texts, and without one of them it has nothing to compare.
+    """
+    try:
+        reasons = _load_core().skill_reasons(skill, args, transcript, cwd)
+    except Exception:  # noqa: BLE001 (fail open, see the docstring)
+        return 0
+    if not reasons:
+        return 0
+    print(f"CCA pipeline gate: this {skill} call is blocked.\n", file=sys.stderr)
+    for reason in reasons:
+        print(f"  - {reason}", file=sys.stderr)
     return 2
 
 
