@@ -42,6 +42,7 @@ import tempfile
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
+from xml.etree import ElementTree
 
 DEFAULT_SNAPDIR = Path(".claude/audits/.prefix_snapshot")
 MANIFEST = "manifest.json"
@@ -95,16 +96,15 @@ def cmd_snapshot(files: list[Path], snapdir: Path) -> int:
 # A test that references a symbol the FIX introduced blows up on name resolution
 # rather than on behaviour. pytest reports that as "1 failed" (an exception in the
 # test body is a failure, not an error), so the exit code alone cannot tell it apart
-# from a genuine defect-pin — the traceback has to be read.
+# from a genuine defect-pin; the test's own failure has to be read. Only that failure:
+# pytest also prints captured stdout, stderr and log sections, where a handled exception
+# names the same errors without being the reason the test failed (issue 145).
 #
 # Note this is deliberately NOT "AssertionError only": a real red->green test can
 # legitimately fail pre-fix with a domain exception (an injection test failing with
 # sqlite3.OperationalError is the defect manifesting). Only symbol-resolution
 # failures mean the test never reached the code under test.
-_UNREACHED = re.compile(
-    r"\b(ImportError|ModuleNotFoundError|AttributeError|NameError|"
-    r"fixture '.*' not found|errors? during collection)\b"
-)
+_UNREACHED = re.compile(r"\b(ImportError|ModuleNotFoundError|AttributeError|NameError)\b")
 
 
 def _timeout_s() -> float:
@@ -133,11 +133,13 @@ def _run_one(nodeid: str, extra: list[str], python: str) -> tuple[str, str]:
     timeout = _timeout_s()
     # Output to a file, not a pipe: after a timeout, subprocess.run on Windows waits for every
     # holder of its pipes, so a process the test spawned with capture disabled kept it blocked.
-    with tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as log:
+    with tempfile.TemporaryDirectory() as tmp, \
+            tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as log:
+        report = Path(tmp) / "junit.xml"
         try:
             proc = subprocess.run(
                 [python, "-m", "pytest", nodeid, "-q", "--tb=line",
-                 "-p", "no:cacheprovider", *extra],
+                 "-p", "no:cacheprovider", f"--junitxml={report}", *extra],
                 stdout=log, stderr=subprocess.STDOUT, text=True,
                 # No bytecode: this runs on the reverted PRE-FIX source, and a .pyc compiled
                 # from it would survive the restore and change the tree fingerprint L5 recorded.
@@ -150,17 +152,23 @@ def _run_one(nodeid: str, extra: list[str], python: str) -> tuple[str, str]:
             return INCONCLUSIVE, f"timed out after {timeout:g} s against the pre-fix code"
         log.seek(0)
         out = log.read()
-    tail = out.strip().splitlines()[-1] if out.strip() else f"(rc={proc.returncode})"
-    if proc.returncode == 0:
-        return TAUTOLOGICAL, tail
-    if proc.returncode == 5 or re.search(r"\b\d+ errors?\b", out):
-        return INCONCLUSIVE, tail                      # not collected / collection error
-    m = _UNREACHED.search(out)
-    if m is not None:
-        return INCONCLUSIVE, f"{m.group(0)} — test never reached the code under test"
-    if re.search(r"\b\d+ failed", out):
-        return RED, tail
-    return INCONCLUSIVE, tail
+        tail = out.strip().splitlines()[-1] if out.strip() else f"(rc={proc.returncode})"
+        if proc.returncode == 0:
+            return TAUTOLOGICAL, tail
+        try:
+            cases = list(ElementTree.parse(report).getroot().iter("testcase"))
+        except (OSError, ElementTree.ParseError):
+            return INCONCLUSIVE, tail                  # pytest stopped before its report
+    if not cases or any(c.find("error") is not None for c in cases):
+        return INCONCLUSIVE, tail                      # not collected / collection or setup error
+    failures = [f for c in cases if (f := c.find("failure")) is not None]
+    if not failures:
+        return INCONCLUSIVE, tail
+    for failure in failures:
+        m = _UNREACHED.search(f"{failure.get('message', '')}\n{failure.text or ''}")
+        if m is not None:
+            return INCONCLUSIVE, f"{m.group(0)} — test never reached the code under test"
+    return RED, tail
 
 
 def _snapshot_predates_run(man_path: Path) -> str | None:

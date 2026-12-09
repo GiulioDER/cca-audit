@@ -126,6 +126,46 @@ def test_a_rerun_after_an_interrupted_verify_keeps_the_fix(proj, monkeypatch):
     assert fixed.read_text(encoding="utf-8") == FIXED
 
 
+CAPTURED_HANDLED_ERROR_TESTS = '''\
+import logging
+
+import pytest
+from money import net_payout
+
+log = logging.getLogger("money")
+
+
+@pytest.fixture
+def fee():
+    try:
+        object().missing
+    except AttributeError:
+        log.exception("optional config absent, using defaults")
+    return 50.0
+
+
+def test_genuine_proof(fee):
+    assert net_payout(1000.0, fee) == 995.0
+'''
+
+
+def test_a_handled_error_in_captured_log_does_not_hide_a_red_proof(proj):
+    """Issue 145. Invariant: the verdict comes from the proof test's own outcome, so a test
+    that reaches its failing assertion pre-fix is RED whatever its captured log shows.
+
+    Failure mode: `_run_one` searched all of pytest's output for `AttributeError`, so a
+    fixture's handled exception printed under "Captured log setup" turned a real red proof
+    into INCONCLUSIVE (run 20261202T191931Z, FA-2-3).
+    Red 2026-12-09: `cca_tautology_check.py` as on origin/master 4c19556; failed at
+    `assert results[0].verdict == tc.RED` with INCONCLUSIVE ("AttributeError ... test never
+    reached the code under test").
+    """
+    (proj / "test_money.py").write_text(CAPTURED_HANDLED_ERROR_TESTS, encoding="utf-8")
+    snapshot_then_fix(proj)
+    results = tc.verify([("FIX-001", "test_money.py::test_genuine_proof")])
+    assert results[0].verdict == tc.RED, results
+
+
 def test_a_proof_that_hangs_pre_fix_times_out_and_restores_the_fix(proj, monkeypatch):
     """PERF-002 (self hunt run 20261120T201246Z). Invariant: a proof test that hangs
     against the pre-fix code ends as INCONCLUSIVE within the timeout, and the fixed content

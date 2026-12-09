@@ -1400,7 +1400,7 @@ its proof, since code cannot tell whose hunks a shared file holds.
 |---|---|---|
 | `RED` | failed pre-fix on **behaviour** | genuine proof ✅ |
 | `TAUTOLOGICAL` | **passed** pre-fix | proves nothing; the finding is UNVERIFIED. Rewrite the test so it pins the defect — that is a rework cycle, so increment `attempts[FIX-id]` and journal it. |
-| `INCONCLUSIVE` | errored / never reached the code (ImportError, missing symbol, collection error) | NOT proof. A test that breaks for an unrelated reason is the same failure class as a guard that is silent for an unrelated reason — report it, never count it. |
+| `INCONCLUSIVE` | errored / never reached the code (ImportError, missing symbol, collection error), read from the test's own failure in pytest's JUnit report and never from captured output | NOT proof. A test that breaks for an unrelated reason is the same failure class as a guard that is silent for an unrelated reason — report it, never count it. |
 
 Deliberately **not** "AssertionError only": a genuine proof can fail pre-fix with a domain exception
 (an injection test failing with `OperationalError` *is* the defect manifesting). Only symbol-resolution
