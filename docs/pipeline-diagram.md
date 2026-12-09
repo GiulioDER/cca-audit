@@ -169,7 +169,8 @@ lists, per fix: every other site of the pattern it changed (each one fixed, or j
 write; each needs a test of its own failure), and whether it is much larger than its finding needs
 (then it says why). On STANDARD/DEEP, up to 4 auditors then read only the fix hunks, `fp-check`
 verifies what they report, and a confirmed P1/P2 goes back to Step 4. The loop is capped at 3 cycles
-per finding, counted by code; a finding at the cap has its fix reverted and goes to a human.
+per finding, counted by code; a finding at the cap has its fix reverted and goes to the deferred
+pass with a brief of its attempts (to a human when the cap is reached in the deferred pass itself).
 `python -m cca_checks fixaudit record` records the layer only when every check holds.
 
 ### Step 5.5: Regression Diff (anti-regression) — STANDARD / DEEP

@@ -965,8 +965,11 @@ cannot ping-pong between gates and burn 3×3 cycles.
   fix audit finding, L5.5 REGRESSION_RISK/SCOPE_CREEP, L6 REVISE) sends that finding back for another
   edit. For L5.4 the code keeps its own count as well (§ Step 5.4, The cap).
 - Cap = **3 total** repair cycles per finding across ALL gates combined.
-- On the 3rd exhausted attempt: **park** the finding — mark it `UNCERTAIN → human`, revert its partial
-  edit, drop it from the active fix set, and **continue fixing the other findings.** One hard finding
+- On the 3rd exhausted attempt: **park** the finding: revert its partial edit, drop it from the
+  active fix set, and **continue fixing the other findings.** In a first run (any mode but
+  DEFERRED) a parked finding goes to the deferred pool, with its FIX_JOURNAL rows as the brief of
+  what was tried (the outcome row's `attempts`, § Step 6); in a deferred run, which is never
+  offered another pass, it is `UNCERTAIN → human`. One hard finding
   never aborts the batch (this mirrors a tree search abandoning one bad leaf and expanding the next-best,
   not halting the whole search).
 
@@ -1079,7 +1082,7 @@ worker refusal without the applicable authorization and resource checks.
 2. `{LINT_CMD}` on changed files — clean (pre-existing warnings OK).
 If tests fail: diagnose, fix, re-run. Do NOT skip. Each re-fix **increments `attempts[FIX-id]`** for the
 finding(s) whose fix broke the test and appends a FIX_JOURNAL row; when a finding hits the shared cap of
-3 (see § Fix Attempt Budget & Journal) park it (`UNCERTAIN → human`, revert its edit) and continue the
+3 (see § Fix Attempt Budget & Journal) park it (revert its edit; it goes to the deferred pool) and continue the
 rest rather than aborting the run.
 
 **A failing baseline test may not be weakened, skipped, `xfail`ed, deleted, or have its assertions
@@ -1300,8 +1303,7 @@ them; the commit message is where they survive. UNCERTAIN goes to a human; FALSE
 trees of kept passes that confirmed a P1 or P2 in its fix, and takes the larger. At 3 the finding is
 parked: revert every fix of it, every file their L4 entries list, back to the pre-fix tree
 (`git restore --source <prefix_tree> --worktree -- <files>`, with `prefix_tree` from `fixaudit.json`;
-delete a file the fix created), and park the original finding `UNCERTAIN → human` as § Fix Attempt
-Budget says. Three CONFIRMED rows already park it in the journal; to state the decision there as well,
+delete a file the fix created), and park the original finding as § Fix Attempt Budget says. Three CONFIRMED rows already park it in the journal; to state the decision there as well,
 journal it with `--verdict PARKED` (accepted only once the cap is reached, and only for a kept pass
 that has no row of that finding yet, so for the pass after the third confirmation). `record`
 refuses until none of those files, nor the fix audit finding's own file, differs from
@@ -1347,7 +1349,7 @@ Map each hunk → finding. Verdict per hunk: SAFE | SCOPE_CREEP | REGRESSION_RIS
 REGRESSION_RISK → revert/correct, re-run L5 and L5.4 **then L5.5 again**. SCOPE_CREEP → trim to
 minimal, re-run L5 and L5.4 **then L5.5 again**. All SAFE → proceed. Each such correction
 **increments `attempts[FIX-id]`** and appends a FIX_JOURNAL row; a finding that hits the shared 3-cycle cap here is parked
-(`UNCERTAIN → human`) and its hunk reverted, so this loop cannot run unbounded.
+(§ Fix Attempt Budget) and its hunk reverted, so this loop cannot run unbounded.
 
 Scoping this gate to "Layer 4 changes" alone would leave a hole in exactly the place edits are made
 under pressure: a Step 5 repair, or a correction made in response to this gate's own verdict, would
@@ -1414,7 +1416,7 @@ No CONFIRMED P1 in this run? Record that instead: `python -m cca_checks tautolog
 tool checks the claim against the disposition ledger and refuses while the run has CONFIRMED P1s
 and fixed anything (L3 planned fixes, L4 recorded some, or the tree changed), and refuses when the
 ledger is missing or short of L2.5's confirmed rows on a STANDARD or DEEP run. If every CONFIRMED P1 was
-parked (edit reverted, `UNCERTAIN → human`), say so: `verify --no-proofs --parked <N> --record`. N
+parked (edit reverted, § Fix Attempt Budget), say so: `verify --no-proofs --parked <N> --record`. N
 cannot exceed the ledger's CONFIRMED P1 count; it is written into L5.6, and the architect checks it
 against FIX_JOURNAL.
 
@@ -1460,7 +1462,7 @@ Final verdict: APPROVED | REVISE | BLOCKED.
 APPROVED → commit. REVISE → implement feedback, re-verify (L5, L5.4, then on STANDARD/DEEP L5.5 and L5.6), re-submit. Each REVISE cycle
 **increments `attempts[FIX-id]`** for every finding it sends back and appends a FIX_JOURNAL row; the
 architect MUST be handed each such finding's prior FIX_JOURNAL rows so its feedback does not contradict
-an already-rejected attempt. A finding reaching the shared 3-cycle cap is **parked** (`UNCERTAIN → human`)
+an already-rejected attempt. A finding reaching the shared 3-cycle cap is **parked** (§ Fix Attempt Budget)
 and dropped from the fix set — the run still commits the findings that did pass. BLOCKED → STOP, report
 blocker, do NOT commit.
 
@@ -1468,6 +1470,14 @@ After the gate resolves, append each finding's **outcome row** to `.claude/audit
 so Step 2.6 can measure fix success, not just verification:
 `{"run_id": <run_id>, "fix_id": <FIX-id>, "result": "fixed|parked|reverted", "architect_verdict": <V>}`
 (Step 2.6 left-joins outcome rows to disposition rows on `run_id`+`fix_id`.)
+
+A `parked` row also carries `"attempts"`: that fix's FIX_JOURNAL rows as a list of objects, each
+`{"attempt", "gate", "changed", "verdict", "reject_reason"}`, `gate` and `reject_reason` never
+empty. In a first run `pipeline close` puts every finding of a parked fix (its L4 entries name
+them) in the deferred pool with those rows as `prior_attempts`, and refuses while a parked row
+gives none. The ledger is append-only, so to correct a row, append it again: the last row of a
+fix id counts. In a deferred run the parked finding is `UNCERTAIN → human` and counts in
+`human_pending`.
 
 A REJECTED false positive is listed under "Disputed false positives, needs human" in the report
 (`UNCERTAIN → human`); `pipeline close` counts it in the run's `human_pending`.
@@ -1503,7 +1513,7 @@ P1 Critical:
 P2:
 - <fix, finding ID>
 Deferred:
-- <id> <priority> <file:line> <claim>, for every DEFERRED finding and every id L3 deferred
+- <id> <priority> <file:line> <claim>, for every DEFERRED finding, every id L3 deferred and every finding parked at the cap
 
 Audit: <tier>, <K> auditors (STAKES/NUM/DAT/DEP/DEPLOY conditional) → X raw → Y unique → V confirmed
 (F false-positives dropped) → Z fixed. Regression diff: clean. Architect: APPROVED.
@@ -1595,7 +1605,8 @@ verify the pool against a history that does not hold the first run's work.
 `/audit-fix deferred` runs this pipeline over the findings the last completed run deferred: every
 `DEFERRED` finding of its L2.5 (its P3 findings of a class that claims no behaviour change, and
 every P2 and P3 on FAST) and every id its L3 deferred (its CONFIRMED P3 findings, and P2 findings
-under `p1-only`). A `no-fix` run has no L3, so its pool is every CONFIRMED and every `DEFERRED`
+under `p1-only`), then every finding it parked at the repair cap (§ Fix Attempt Budget), P1
+included, each carrying `prior_attempts`, the brief of the fixes that failed. A `no-fix` run has no L3, so its pool is every CONFIRMED and every `DEFERRED`
 finding of its L2.5, P1 included: none of them was fixed. It is a CCA run like any other: it
 owes every layer a fixing run of its tier owes, and the commit guard and the Stop hook hold it to that. What differs
 is where its findings come from and how they are verified.
@@ -1655,7 +1666,7 @@ python -m cca_checks pipeline record L1 --detail "loaded <N> from <run_id>" \
 **D.3 Step 2 (L2).** Re-anchor each finding to its current file and line: the parent's own fixes,
 and anything committed since, may have moved it. Keep every finding under its own id with the
 parent's `priority`, give it a `defect_class` (keep the parent's when it has one; a pool recorded
-before classes existed has none), and merge nothing: when two findings now share Step 2's dedup key, both stay,
+before classes existed has none), keep its `prior_attempts` when it has them, and merge nothing: when two findings now share Step 2's dedup key, both stay,
 and D.4 gives the later one the verdict `DUPLICATE`. Record as Step 2 says. After a run id parent,
 `record` refuses an L2 whose ids are not exactly the parent's pool, or that changes a priority; a
 `commit:<sha>` parent left no stored pool, so nothing is compared.
@@ -1710,16 +1721,19 @@ fields, with `"fp_reason": "out_of_scope"` when the reason is "out of scope". Re
 
 **D.5 Steps 2.6 to 5.5** run as written above, Step 5.4 (the fix audit) included: a deferred run
 owes L5.4 like any other run. At Step 3 every CONFIRMED finding is planned; UNCERTAIN goes to a
-human.
+human. A finding with `prior_attempts` was parked by the first run: its L4 prompt, and every
+re-fix prompt after it, MUST include those rows beside this run's FIX_JOURNAL rows, so the fix
+does not repeat an edit a gate already rejected. Its attempt count starts at 0 in this run.
 
 **D.6 Step 5.6.** Record `python -m cca_checks tautology verify --no-proofs --record` only when the pool holds no
-P1. A pool loaded from a run's summary never does: P1 findings are never deferred. A pool parsed
-by the commit-message fallback may hold one; then Step 5.6 applies as written above, every
+P1. A P1 is never deferred unfixed, so a pool holds one only when the first run parked it at the
+repair cap, or when the commit-message fallback parsed one; then Step 5.6 applies as written above, every
 CONFIRMED P1 carries a `RED` proof, and `verify --no-proofs` refuses while one is confirmed and
 fixed.
 
 **D.7 Step 6.** The architect's fix to finding mapping covers EVERY CONFIRMED finding, P3
-included: in this run they are the point.
+included: in this run they are the point. The architect is handed each finding's
+`prior_attempts` as well, and sends back a fix that repeats a rejected attempt.
 
 **D.8 Step 7.** Commit, then close:
 

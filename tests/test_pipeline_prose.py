@@ -637,17 +637,20 @@ def test_d1_takes_the_commit_fallback_exactly_on_its_literal():
 
 
 def test_d6_records_no_proofs_only_when_the_pool_holds_no_p1():
-    """A summary pool never holds a P1, but a pool parsed by the commit-message fallback may;
-    then Step 5.6's P1 rules apply, and `verify --no-proofs` refuses a confirmed, fixed P1.
+    """A pool holds a P1 when the first run parked it at the repair cap, or when the
+    commit-message fallback parsed one; then Step 5.6's P1 rules apply, and
+    `verify --no-proofs` refuses a confirmed, fixed P1.
 
     Red 2026-10-12 (D6): the D.6 text before the fix ("The pool holds no P1, so record ...");
     failed at `assert "only when the pool holds no P1" in d6`. The other assertions were also
-    seen False on that same text.
+    seen False on that same text. Red 2026-12-09: the D.6 text of f506a1e ("A pool loaded from
+    a run's summary never does"); failed at `assert "parked it at the repair cap" in d6`.
     """
     second = PIPELINE[PIPELINE.find("## Second Pass"):]
     d6 = " ".join(second[second.find("**D.6 Step 5.6.**"):second.find("**D.7 Step 6.**")].split())
     assert "only when the pool holds no P1" in d6
-    assert "commit-message fallback may hold one" in d6
+    assert "parked it at the repair cap" in d6
+    assert "commit-message fallback parsed one" in d6
     assert "every CONFIRMED P1 carries a `RED` proof" in d6
 
 

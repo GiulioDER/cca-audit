@@ -16,6 +16,7 @@ import subprocess
 
 import pytest
 from conftest import (
+    PARKED_ATTEMPTS,
     append_ledger,
     closed_parent,
     finding_id,
@@ -1154,11 +1155,60 @@ def test_the_summary_keeps_the_tree_the_auditors_read(git_repo):
     assert shown == "x = 1\n"
 
 
-def test_human_pending_counts_uncertain_and_parked_findings(git_repo):
-    """Red 2026-10-11: mutation `+ deferred.parked_count(...)` removed in _write_summary;
-    failed at `assert _summary_of(git_repo, "parent")["human_pending"] == 2` (1 == 2)."""
+def test_a_first_run_defers_a_parked_finding_with_its_attempts(git_repo):
+    """A finding parked at the repair cap joins the pool, with the attempts its fix made, and
+    stops waiting on a human: the deferred pass is its next try.
+
+    Red 2026-12-09: against f506a1e; failed at `assert s["pool"] == ["F-3", "F-4", "F-5",
+    "F-1"]` (['F-3', 'F-4', 'F-5'] lacks 'F-1').
+    """
     closed_parent(git_repo, human=1, parked=1)
-    assert _summary_of(git_repo, "parent")["human_pending"] == 2
+    s = _summary_of(git_repo, "parent")
+    assert s["pool"] == ["F-3", "F-4", "F-5", "F-1"]
+    assert s["prior_attempts"] == {"F-1": PARKED_ATTEMPTS}
+    assert s["human_pending"] == 1
+
+
+@pytest.mark.parametrize("attempts", [None, [], [{"gate": "L6"}], ["retried"]])
+def test_close_refuses_a_parked_outcome_without_its_attempts(git_repo, attempts):
+    """Without the attempts, the deferred pass would retry the finding blind, so the run stays
+    open and writes no summary.
+
+    Red 2026-12-09: against f506a1e; all four cases failed at
+    `pytest.raises(ps.RecordRefused, match="attempts")` (DID NOT RAISE RecordRefused).
+    """
+    with pytest.raises(ps.RecordRefused, match="attempts"):
+        closed_parent(git_repo, parked=1, attempts=attempts)
+    assert not (git_repo / ".claude/audits/runs/parent/summary.json").exists()
+    assert ps.load(git_repo) is not None
+
+
+def test_the_deferred_pass_reads_a_parked_findings_attempts(git_repo):
+    """`pipeline deferred --write` gives the parked finding its attempts in the L1 file.
+
+    Red 2026-12-09: against f506a1e; failed at `rows["F-1"]["prior_attempts"]` (KeyError:
+    'F-1', the parked finding absent from the pool).
+    """
+    closed_parent(git_repo, parked=1)
+    _, path = ps.write_deferred(".claude/audits/out/L1.json", root=git_repo)
+    rows = {r["id"]: r for r in json.loads(pathlib.Path(path).read_text(encoding="utf-8"))}
+    assert rows["F-1"]["prior_attempts"] == PARKED_ATTEMPTS
+    assert "prior_attempts" not in rows["F-3"]
+
+
+def test_a_deferred_run_leaves_a_parked_finding_to_a_human(git_repo):
+    """A deferred run is never offered a third pass, so what it parks still waits on a human.
+
+    Red 2026-12-09: mutation `if state.mode == "DEFERRED"` became `if False` on the
+    `parked_count` term in _write_summary; failed at the final assert (0 == 1).
+    """
+    closed_parent(git_repo)
+    _child_to_l5(git_repo, "parent")
+    append_ledger(git_repo, "child", 0, outcome_rows=1, outcome_result="parked",
+                  attempts=PARKED_ATTEMPTS)
+    _close_child(git_repo)
+    s = _summary_of(git_repo, "child")
+    assert s["pool"] == [] and s["prior_attempts"] == {} and s["human_pending"] == 1
 
 
 def test_abort_writes_no_summary(git_repo):
