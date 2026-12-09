@@ -242,9 +242,9 @@ def _deferred_parent(tier: str, no_fix: bool, parent: str, root) -> tuple[str, s
 
     A run id is held to every rule in `deferred.why_not_offered`. `commit:<sha>` is for a run
     that left no summary, so a sha that is the commit of a run that did leave one is refused:
-    it would otherwise skip those rules (a pool already taken, a no-fix or deferred
-    parent). The inherited base is resolved here, not copied, because the summary is a file a
-    person can edit. Unreadable summaries refuse the start (fail closed): one of them might be
+    it would otherwise skip those rules (a pool already taken, a deferred parent). The
+    inherited base is resolved here, not copied, because the summary is a file a person can
+    edit. Unreadable summaries refuse the start (fail closed): one of them might be
     the child that already took the pool.
     """
     if not parent:
@@ -1549,7 +1549,7 @@ def _write_summary(state: PipelineState, root) -> None:
         "commit": _commit_of(root, "HEAD"), "parent": state.parent,
         "completed_utc": core.now(),
         "pool": deferred.pool_ids(_stored_json(state, "L2.5", root),
-                                  _stored_json(state, "L3", root)),
+                                  _stored_json(state, "L3", root), no_fix=state.no_fix),
         "human_pending": (_layer_count(state, "L2.5", "uncertain") or 0)
         + deferred.parked_count(root, state.run_id) + len(disputed_fps(state, root)),
         # False positives the L6 architect rejected: reported as disputed, UNCERTAIN → human.

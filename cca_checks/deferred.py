@@ -23,12 +23,18 @@ def runs_dir(root) -> pathlib.Path:
     return pathlib.Path(root) / ".claude" / "audits" / "runs"
 
 
-def pool_ids(l25, l3) -> list[str]:
-    """The pool: ids L2.5 marked DEFERRED, then ids L3 deferred, each once, in that order."""
+def pool_ids(l25, l3, *, no_fix: bool = False) -> list[str]:
+    """The pool: ids L2.5 left unfixed, then ids L3 deferred, each once, in that order.
+
+    L2.5 leaves its DEFERRED ids unfixed in every run. A no-fix run also leaves its CONFIRMED
+    ids unfixed: it closes before Step 3, so no L3 planned or deferred them, and pooling them
+    is the only way a later deferred pass can fix them.
+    """
+    unfixed = {"DEFERRED", "CONFIRMED"} if no_fix else {"DEFERRED"}
     ids: list[str] = []
     if isinstance(l25, list):
         ids += [r["id"] for r in l25 if isinstance(r, dict)
-                and r.get("verdict") == "DEFERRED" and isinstance(r.get("id"), str)]
+                and r.get("verdict") in unfixed and isinstance(r.get("id"), str)]
     if isinstance(l3, dict) and isinstance(l3.get("deferred"), list):
         ids += [i for i in l3["deferred"] if isinstance(i, str)]
     return list(dict.fromkeys(ids))
@@ -96,11 +102,11 @@ def consumed_by(parent: str, summaries) -> str | None:
 def why_not_offered(summary: dict, summaries) -> str | None:
     """Why this run's pool may not be taken by a deferred run; None when it may.
 
-    What the run was (no-fix, deferred) is checked before its pool: a deferred run's pool
-    is always empty, and "nothing was deferred" would hide that it never offers a pass at all.
+    What the run was (deferred) is checked before its pool: a deferred run's pool is always
+    empty, and "nothing was deferred" would hide that it never offers a pass at all. A no-fix
+    run is offered one like any other: no-fix forbids editing in its own run, and the deferred
+    pass is a separate run started without it.
     """
-    if summary.get("no_fix"):
-        return "the run was started with no-fix, which forbids editing"
     if summary.get("mode") == "DEFERRED":
         return "a deferred run never offers a third pass"
     if not summary.get("pool"):
@@ -189,6 +195,8 @@ def assess(summary: dict, summaries, findings: list[dict], *, commit_reachable: 
     if human > 0:
         return offer(True, "SKIP",
                      f"{human} finding(s) from this run await a human decision; settle them first")
+    if counts["P1"]:
+        return offer(True, "RUN", f"the pool holds {counts['P1']} P1 finding(s)")
     if counts["P2"]:
         return offer(True, "RUN", f"the pool holds {counts['P2']} P2 finding(s)")
     if counts["P3"] >= DEFERRED_MIN_P3:

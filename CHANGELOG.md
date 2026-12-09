@@ -10,6 +10,26 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**A Skill call starts `/audit-fix` only with the arguments it was given.** When the command is
+written into a prompt rather than typed, the orchestrator relays it to the `Skill` tool, and the
+relay can drop an argument: on 2026-12-09 three hunts were given `/audit-fix hunt
+src/mutmut/reachability.py no-fix bugs`, and one called the skill without `bugs`, so its run
+(20261208T231941Z) recorded `"profile": "full"` and dispatched the doc and perf auditors. The
+pipeline guard, wired to the new `Skill` matcher in the `--print-hook` snippet, compares the call's
+arguments with the `/audit-fix` line of the prompt that started the turn and refuses a mismatch,
+naming the arguments to pass. Order and path spelling do not count; a prompt with no such line is
+not judged. Tests: `tests/test_audit_fix_args_guard.py`.
+
+**A no-fix run's findings are fixable by a deferred pass, without a second audit.** A no-fix
+run now pools every finding its L2.5 CONFIRMED as well as those it DEFERRED (it has no L3, so
+none of them was fixed), and `pipeline deferred` and `pipeline start --mode DEFERRED` take that
+pool. Before, the deferred pass refused any no-fix parent, and a CONFIRMED finding never reached
+a pool, so fixing what a no-fix run found meant auditing the same code again with fresh auditors.
+`no-fix` still forbids editing in its own invocation: it reports the offer and asks nothing. A
+pool holding a P1 is always recommended RUN. Tests:
+`test_a_deferred_run_follows_a_no_fix_run_and_takes_its_confirmed_findings`,
+`test_a_no_fix_run_is_offered_its_deferred_pass`.
+
 **The red proof runs the project's own interpreter.** Step 5.6 ran pytest with the interpreter
 running CCA, so a proof test importing the project's package failed on ImportError and read
 INCONCLUSIVE although it was red (mutmut deferred run 20261209T003907Z). It now uses
