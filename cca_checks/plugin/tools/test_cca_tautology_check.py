@@ -347,3 +347,79 @@ def test_verify_leaves_no_bytecode_behind_so_l5_does_not_go_stale(git_repo, monk
     assert [r.verdict for r in results] == [tc.RED]
     after = core.fingerprint(git_repo)
     assert after == before
+
+
+VENV_ONLY_TESTS = '''\
+import venv_only_dep
+from money import net_payout
+
+def test_genuine_proof():
+    assert net_payout(1000.0, venv_only_dep.FEE_BPS) == 995.0
+'''
+
+
+@pytest.fixture(scope="module")
+def project_venv(tmp_path_factory):
+    """A real venv holding `venv_only_dep`, a module the tool's own interpreter lacks.
+
+    It reaches this interpreter's pytest through a .pth file, so it works whether or not
+    the interpreter running the suite is itself a venv.
+    """
+    where = tmp_path_factory.mktemp("proj") / ".venv"
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(where)], check=True)
+    exe = where / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+    purelib = Path(subprocess.run(
+        [str(exe), "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"],
+        capture_output=True, text=True, check=True).stdout.strip())
+    (purelib / "venv_only_dep.py").write_text("FEE_BPS = 50.0\n", encoding="utf-8")
+    (purelib / "outer_site.pth").write_text(
+        "\n".join(p for p in sys.path if p and Path(p).is_dir()) + "\n", encoding="utf-8")
+    return exe
+
+
+def _venv_proj(root, monkeypatch):
+    (root / "money.py").write_text(BUGGY, encoding="utf-8")
+    (root / "test_money.py").write_text(VENV_ONLY_TESTS, encoding="utf-8")
+    monkeypatch.chdir(root)
+    snapshot_then_fix(root)
+
+
+def test_a_proof_runs_under_the_projects_own_venv(project_venv, monkeypatch):
+    """Invariant: the red proof runs pytest with the project's `.venv` interpreter, so a test
+    importing what only that venv installs is judged on its assertion.
+
+    Failure mode: `_run_one` launched `sys.executable`, CCA's interpreter, so the import
+    failed and a genuinely red proof came back INCONCLUSIVE (mutmut deferred run
+    20261209T003907Z, FIX-001).
+    Red 2026-12-09 on VPS2: mutation `python = sys.executable` for `python = target_python()`
+    in `verify`; failed at `assert results[0].verdict == tc.RED` with INCONCLUSIVE ("1 error").
+    """
+    monkeypatch.delenv("CCA_TARGET_PYTHON", raising=False)
+    _venv_proj(project_venv.parents[2], monkeypatch)
+    results = tc.verify([("FIX-001", "test_money.py::test_genuine_proof")])
+    assert results[0].verdict == tc.RED, results
+
+
+def test_a_proof_runs_under_the_configured_interpreter(project_venv, tmp_path, monkeypatch):
+    """Invariant: CCA_TARGET_PYTHON names the interpreter for a project whose venv is not at
+    `.venv` or `venv`. Failure mode as in the test above: INCONCLUSIVE on an ImportError.
+    Red 2026-12-09 on VPS2: the same mutation; failed at `assert results[0].verdict == tc.RED`
+    with INCONCLUSIVE ("1 error").
+    """
+    monkeypatch.setenv("CCA_TARGET_PYTHON", str(project_venv))
+    _venv_proj(tmp_path, monkeypatch)
+    results = tc.verify([("FIX-001", "test_money.py::test_genuine_proof")])
+    assert results[0].verdict == tc.RED, results
+
+
+def test_a_configured_interpreter_that_is_missing_stops_before_any_revert(proj, monkeypatch):
+    """A CCA_TARGET_PYTHON naming no file is refused, and the tree keeps the fix.
+
+    Red 2026-12-09 on VPS2: the same mutation; failed with DID NOT RAISE SystemExit.
+    """
+    monkeypatch.setenv("CCA_TARGET_PYTHON", str(proj / "no" / "python"))
+    snapshot_then_fix(proj)
+    with pytest.raises(SystemExit, match="CCA_TARGET_PYTHON"):
+        tc.verify([("FIX-001", "test_money.py::test_genuine_proof")])
+    assert (proj / "money.py").read_text(encoding="utf-8") == FIXED
+    assert not (tc.DEFAULT_SNAPDIR / tc.IN_PROGRESS).exists()

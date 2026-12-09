@@ -1366,6 +1366,10 @@ It reverts the snapshotted files to their pre-fix content, re-runs each claimed 
 fixed content (hash-verified, inside a `finally`), and **exits non-zero if any claimed proof is not a
 proof** — it is a gate, not a report.
 
+The proofs run under the target project's interpreter: `CCA_TARGET_PYTHON` when set, else the
+project's venv at `.venv` or `venv`, else the interpreter running CCA. Set `CCA_TARGET_PYTHON` when
+the project's dependencies live anywhere else, or a red proof that imports them reads INCONCLUSIVE.
+
 **A repair made for a fix audit finding** is proved against the snapshot its pass took (§ Step 5.4,
 the loop, step 2), named after the node id with `@`:
 

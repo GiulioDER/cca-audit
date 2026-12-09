@@ -20,6 +20,13 @@ pool holding a P1 is always recommended RUN. Tests:
 `test_a_deferred_run_follows_a_no_fix_run_and_takes_its_confirmed_findings`,
 `test_a_no_fix_run_is_offered_its_deferred_pass`.
 
+**The red proof runs the project's own interpreter.** Step 5.6 ran pytest with the interpreter
+running CCA, so a proof test importing the project's package failed on ImportError and read
+INCONCLUSIVE although it was red (mutmut deferred run 20261209T003907Z). It now uses
+`CCA_TARGET_PYTHON` when set, else the project's venv at `.venv` or `venv`, else CCA's own
+interpreter. Tests: `test_a_proof_runs_under_the_projects_own_venv`,
+`test_a_proof_runs_under_the_configured_interpreter`.
+
 **fp-check holds a default to its documented value.** A value the docs or sibling code state for
 the same setting (the parser's default for the same key) is part of the contract, so a default
 that differs from it is CONFIRMED even when every current caller passes the value explicitly,
