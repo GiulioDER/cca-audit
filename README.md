@@ -20,9 +20,10 @@ AI code review for [Claude Code](https://docs.anthropic.com/en/docs/claude-code)
 
 Eleven specialised auditors read the diff in parallel, each in its own scope.
 
-- **Prove.** A tool settles a finding where one can (`pyright`, `clippy`, `semgrep`, `pytest`, `hypothesis`).
+- **Prove.** A tool settles a finding where one can (`pyright`, `tsc`, `clippy`, `semgrep`, `pytest`, `hypothesis`).
 - **Challenge.** Where no tool can, adversarial review decides, and it may not overturn a tool verdict.
 - **Fix.** Only the findings that survived are fixed.
+- **Audit the fix.** The fix hunks are audited in turn, so a run does not commit a bug of its own.
 - **Map.** Every changed hunk must trace to a finding, or it is flagged as scope creep.
 - **Red proof.** Each fix is reverted and its test must fail; a test that passes on the old code is tautological.
 - **Review.** The architect gate needs a fix for every finding and a finding for every edit.
@@ -33,7 +34,7 @@ Eleven specialised auditors read the diff in parallel, each in its own scope.
   <a href="https://github.com/GiulioDER/cca-audit/blob/master/docs/diagrams/README.md">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/GiulioDER/cca-audit/master/docs/diagrams/cca-overview-dark.png">
-      <img src="https://raw.githubusercontent.com/GiulioDER/cca-audit/master/docs/diagrams/cca-overview-light.png" alt="CCA-Audit architecture: two entry points, scope and tier selection, parallel auditors, consolidation, verification backed by deterministic settlers, the fix and prove loop, the architect gate, and the commit guard reading the recorded run state" width="100%">
+      <img src="https://raw.githubusercontent.com/GiulioDER/cca-audit/master/docs/diagrams/cca-overview-light.png" alt="CCA-Audit architecture: two entry points, scope and tier selection, parallel auditors briefed by RE-call memory, consolidation, verification backed by deterministic settlers, the fix, fix audit and prove loop, the architect gate, and the pipeline guard reading the recorded run state" width="100%">
     </picture>
   </a>
 </p>
@@ -95,16 +96,14 @@ cca-audit install          # Claude Code: run from the root of the project to au
 The deterministic layer needs its tools on `PATH`:
 
 ```bash
-pip install 'cca-audit[verify]'    # pyright, pytest
+pip install 'cca-audit[verify]'    # pyright, pytest, hypothesis, mpmath, tree-sitter Rust and TypeScript grammars
 pipx install semgrep               # taint; kept apart because semgrep pins unrelated packages
-pip install 'cca-audit[numeric]'   # hypothesis, mpmath
-pip install 'cca-audit[rust]'      # tree-sitter Rust grammar; cargo and clippy come from your toolchain
-pip install 'cca-audit[typescript]'  # tree-sitter TypeScript grammar, for spans
-npm install -g typescript@6.0.3      # the compiler for TypeScript claims; needs node
+npm install -g typescript@6.0.3    # the compiler for TypeScript claims; needs node
 ```
 
+- `cargo` and `clippy` come from your Rust toolchain; `[numeric]`, `[rust]` and `[typescript]` install subsets of `[verify]`.
 - A missing tool falls back to LLM verification.
-- **Without the `numeric` extra, arithmetic findings on high-stakes code cannot be auto-fixed.**
+- **Without `[numeric]` or `[verify]`, arithmetic findings on high-stakes code cannot be auto-fixed.**
 - `python -m cca_checks capabilities --file <source file>` shows what your machine can settle.
 
 ## Usage
@@ -125,8 +124,8 @@ In Codex, drop the slash: `audit+fix`, `audit+fix hunt src/`.
 
 | Tier | Selected for | Verification |
 |------|--------------|--------------|
-| **FAST** | trivial, low-stakes diffs | 3 auditors; P1 findings verified |
-| **STANDARD** | normal diffs | all auditors, regression diff, red proof |
+| **FAST** | trivial, low-stakes diffs | 3 auditors; P1 findings verified; deterministic fix checks |
+| **STANDARD** | normal diffs | all auditors, fix audit, regression diff, red proof |
 | **DEEP** | money, auth, numeric, hunt | STANDARD plus 2-of-3 adversarial review |
 
 - P1 findings are fixed with a red to green test, P2 are fixed now, P3 go to the optional deferred pass.

@@ -10,7 +10,7 @@
       "url": "https://github.com/GiulioDER/cca-audit",
       "provider": "github",
       "link_mode": "web",
-      "revision": "f3f47d8e087c7d6f5ca039f505c687a4a40d06a0"
+      "revision": "7e271e7786345d786fd6672bd155be50afd6e2b2"
     }
   },
   "components": [
@@ -31,19 +31,19 @@
         {
           "path": "cca_checks/plugin/commands/audit-fix.md",
           "line": 1,
-          "end_line": 4,
+          "end_line": 3,
           "label": "command definition"
         },
         {
           "path": "cca_checks/plugin/commands/audit-fix.md",
-          "line": 85,
-          "end_line": 102,
+          "line": 90,
+          "end_line": 123,
           "label": "arguments and modes"
         },
         {
           "path": "cca_checks/plugin/installer.py",
-          "line": 359,
-          "end_line": 458,
+          "line": 501,
+          "end_line": 611,
           "label": "cca-audit install"
         }
       ]
@@ -65,19 +65,19 @@
         {
           "path": "cca_checks/plugin/codex/cca-audit/SKILL.md",
           "line": 1,
-          "end_line": 29,
+          "end_line": 30,
           "label": "skill and trigger"
         },
         {
           "path": "cca_checks/plugin/codex/cca-audit/SKILL.md",
           "line": 31,
-          "end_line": 49,
+          "end_line": 70,
           "label": "Codex adapter"
         },
         {
           "path": "cca_checks/plugin/installer.py",
-          "line": 461,
-          "end_line": 537,
+          "line": 612,
+          "end_line": 689,
           "label": "cca-audit install-codex"
         }
       ]
@@ -99,20 +99,20 @@
       "sources": [
         {
           "path": "cca_checks/plugin/commands/audit-fix.md",
-          "line": 104,
-          "end_line": 136,
+          "line": 124,
+          "end_line": 159,
           "label": "Step 0: target files"
         },
         {
           "path": "cca_checks/plugin/commands/audit-fix.md",
-          "line": 185,
-          "end_line": 245,
+          "line": 207,
+          "end_line": 247,
           "label": "Step 0.5: domain flags"
         },
         {
           "path": "cca_checks/plugin/commands/audit-fix.md",
-          "line": 247,
-          "end_line": 275,
+          "line": 248,
+          "end_line": 328,
           "label": "Step 0.6: tier matrix"
         }
       ]
@@ -134,8 +134,8 @@
       "sources": [
         {
           "path": "cca_checks/plugin/commands/audit-fix.md",
-          "line": 138,
-          "end_line": 183,
+          "line": 160,
+          "end_line": 206,
           "label": "five viability gates"
         }
       ]
@@ -156,8 +156,8 @@
       "sources": [
         {
           "path": "cca_checks/plugin/commands/audit-fix.md",
-          "line": 347,
-          "end_line": 363,
+          "line": 503,
+          "end_line": 521,
           "label": "generic auditors"
         },
         {
@@ -184,8 +184,8 @@
       "sources": [
         {
           "path": "cca_checks/plugin/commands/audit-fix.md",
-          "line": 365,
-          "end_line": 424,
+          "line": 522,
+          "end_line": 585,
           "label": "conditional auditors"
         },
         {
@@ -212,8 +212,8 @@
       "sources": [
         {
           "path": "cca_checks/plugin/commands/audit-fix.md",
-          "line": 477,
-          "end_line": 499,
+          "line": 647,
+          "end_line": 678,
           "label": "deterministic dedup"
         }
       ]
@@ -235,20 +235,20 @@
       "sources": [
         {
           "path": "cca_checks/plugin/commands/audit-fix.md",
-          "line": 501,
-          "end_line": 537,
+          "line": 718,
+          "end_line": 779,
           "label": "verdicts per finding"
         },
         {
           "path": "cca_checks/plugin/commands/audit-fix.md",
-          "line": 539,
-          "end_line": 592,
+          "line": 780,
+          "end_line": 835,
           "label": "DEEP panel, NUM artifact"
         },
         {
           "path": "cca_checks/plugin/commands/audit-fix.md",
-          "line": 583,
-          "end_line": 585,
+          "line": 824,
+          "end_line": 827,
           "label": "UNCERTAIN goes to the user"
         }
       ]
@@ -257,7 +257,7 @@
       "id": "checks",
       "type": "backend",
       "label": "cca_checks settlers",
-      "sublabel": "pyright, semgrep, clippy",
+      "sublabel": "pyright, tsc, semgrep, clippy",
       "pos": [
         980,
         110
@@ -270,8 +270,8 @@
       "sources": [
         {
           "path": "cca_checks/__main__.py",
-          "line": 114,
-          "end_line": 131,
+          "line": 116,
+          "end_line": 133,
           "label": "coordinate, backend, settle"
         },
         {
@@ -282,9 +282,38 @@
         },
         {
           "path": "cca_checks/plugin/agents/cca-fp-check.md",
-          "line": 285,
-          "end_line": 289,
+          "line": 353,
+          "end_line": 364,
           "label": "tool verdict is final"
+        }
+      ]
+    },
+    {
+      "id": "memory",
+      "type": "database",
+      "label": "RE-call memory",
+      "sublabel": "prior bugs, PRIOR_FP",
+      "pos": [
+        740,
+        110
+      ],
+      "size": [
+        160,
+        64
+      ],
+      "tag": "optional",
+      "sources": [
+        {
+          "path": "cca_checks/plugin/commands/audit-fix.md",
+          "line": 397,
+          "end_line": 451,
+          "label": "prior-bugs brief for L1"
+        },
+        {
+          "path": "cca_checks/plugin/commands/audit-fix.md",
+          "line": 679,
+          "end_line": 717,
+          "label": "Step 2.4: prior false positives"
         }
       ]
     },
@@ -295,7 +324,7 @@
       "sublabel": "CONFIRMED only, red to green",
       "pos": [
         980,
-        610
+        640
       ],
       "size": [
         160,
@@ -304,21 +333,43 @@
       "sources": [
         {
           "path": "cca_checks/plugin/commands/audit-fix.md",
-          "line": 669,
-          "end_line": 679,
+          "line": 939,
+          "end_line": 953,
           "label": "L3 fix plan"
         },
         {
           "path": "cca_checks/plugin/commands/audit-fix.md",
-          "line": 705,
-          "end_line": 740,
+          "line": 979,
+          "end_line": 1054,
           "label": "L4 implement, snapshot"
         },
         {
           "path": "cca_checks/plugin/commands/audit-fix.md",
-          "line": 742,
-          "end_line": 765,
+          "line": 1055,
+          "end_line": 1100,
           "label": "L5 re-verify"
+        }
+      ]
+    },
+    {
+      "id": "fixaudit",
+      "type": "security",
+      "label": "Fix audit L5.4",
+      "sublabel": "bugs in the fixes, every tier",
+      "pos": [
+        740,
+        560
+      ],
+      "size": [
+        160,
+        60
+      ],
+      "sources": [
+        {
+          "path": "cca_checks/plugin/commands/audit-fix.md",
+          "line": 1101,
+          "end_line": 1321,
+          "label": "checks and auditor pass on the fix hunks"
         }
       ]
     },
@@ -329,7 +380,7 @@
       "sublabel": "differential-review",
       "pos": [
         740,
-        540
+        650
       ],
       "size": [
         160,
@@ -338,8 +389,8 @@
       "sources": [
         {
           "path": "cca_checks/plugin/commands/audit-fix.md",
-          "line": 767,
-          "end_line": 794,
+          "line": 1322,
+          "end_line": 1357,
           "label": "verdict per hunk"
         },
         {
@@ -357,7 +408,7 @@
       "sublabel": "reruns proofs on old code",
       "pos": [
         740,
-        680
+        740
       ],
       "size": [
         160,
@@ -366,14 +417,14 @@
       "sources": [
         {
           "path": "cca_checks/plugin/commands/audit-fix.md",
-          "line": 796,
-          "end_line": 836,
+          "line": 1358,
+          "end_line": 1422,
           "label": "tautological test detector"
         },
         {
           "path": "cca_checks/plugin/tools/cca_tautology_check.py",
-          "line": 188,
-          "end_line": 193,
+          "line": 347,
+          "end_line": 352,
           "label": "failed blocks the commit"
         }
       ]
@@ -385,7 +436,7 @@
       "sublabel": "every fix maps to a finding",
       "pos": [
         500,
-        610
+        650
       ],
       "size": [
         160,
@@ -395,14 +446,14 @@
       "sources": [
         {
           "path": "cca_checks/plugin/commands/audit-fix.md",
-          "line": 838,
-          "end_line": 873,
+          "line": 1423,
+          "end_line": 1490,
           "label": "gate and mapping"
         },
         {
           "path": "cca_checks/plugin/commands/audit-fix.md",
-          "line": 681,
-          "end_line": 703,
+          "line": 954,
+          "end_line": 978,
           "label": "three repair cycles"
         }
       ]
@@ -414,7 +465,7 @@
       "sublabel": "then pipeline close",
       "pos": [
         260,
-        610
+        650
       ],
       "size": [
         160,
@@ -423,8 +474,8 @@
       "sources": [
         {
           "path": "cca_checks/plugin/commands/audit-fix.md",
-          "line": 875,
-          "end_line": 914,
+          "line": 1491,
+          "end_line": 1531,
           "label": "commit rules"
         }
       ]
@@ -432,11 +483,11 @@
     {
       "id": "guard",
       "type": "security",
-      "label": "Commit guard",
-      "sublabel": "PreToolUse hook, exit 2",
+      "label": "Pipeline guard",
+      "sublabel": "commit, Skill call, L1 launch",
       "pos": [
         260,
-        860
+        900
       ],
       "size": [
         160,
@@ -446,20 +497,20 @@
         {
           "path": "cca_checks/plugin/hooks/cca_pipeline_guard.py",
           "line": 19,
-          "end_line": 28,
+          "end_line": 34,
           "label": "behaviour"
         },
         {
-          "path": "cca_checks/plugin/hooks/cca_pipeline_guard.py",
-          "line": 179,
-          "end_line": 197,
-          "label": "refuse"
+          "path": "cca_checks/plugin/hooks/cca_gate_core.py",
+          "line": 571,
+          "end_line": 609,
+          "label": "commit_reasons"
         },
         {
           "path": "cca_checks/plugin/hooks/cca_gate_core.py",
-          "line": 479,
-          "end_line": 491,
-          "label": "commit_reasons"
+          "line": 767,
+          "end_line": 790,
+          "label": "skill_reasons"
         }
       ]
     },
@@ -470,7 +521,7 @@
       "sublabel": ".claude/audits",
       "pos": [
         500,
-        860
+        900
       ],
       "size": [
         160,
@@ -479,14 +530,14 @@
       "sources": [
         {
           "path": "cca_checks/plugin/hooks/cca_gate_core.py",
-          "line": 87,
-          "end_line": 88,
+          "line": 92,
+          "end_line": 93,
           "label": "state file"
         },
         {
           "path": "cca_checks/plugin/hooks/cca_gate_core.py",
-          "line": 301,
-          "end_line": 336,
+          "line": 388,
+          "end_line": 406,
           "label": "required layers"
         }
       ]
@@ -498,7 +549,7 @@
       "sublabel": "start, record each layer",
       "pos": [
         740,
-        860
+        900
       ],
       "size": [
         160,
@@ -508,13 +559,13 @@
         {
           "path": "cca_checks/pipeline_cli.py",
           "line": 18,
-          "end_line": 85,
+          "end_line": 121,
           "label": "subcommands"
         },
         {
           "path": "cca_checks/pipeline_state.py",
-          "line": 397,
-          "end_line": 477,
+          "line": 1148,
+          "end_line": 1250,
           "label": "record refuses gaps"
         }
       ]
@@ -526,7 +577,7 @@
       "sublabel": "refuses an unfinished turn",
       "pos": [
         500,
-        1010
+        1040
       ],
       "size": [
         160,
@@ -541,8 +592,8 @@
         },
         {
           "path": "cca_checks/plugin/hooks/cca_stop_guard.py",
-          "line": 114,
-          "end_line": 144,
+          "line": 213,
+          "end_line": 232,
           "label": "refusal cap"
         }
       ]
@@ -564,6 +615,7 @@
       "label": "Fix and prove, at most 3 repair cycles per finding",
       "wraps": [
         "fix",
+        "fixaudit",
         "regress",
         "proof",
         "architect"
@@ -598,6 +650,13 @@
       "variant": "emphasis"
     },
     {
+      "id": "memory-auditors",
+      "from": "memory",
+      "to": "auditors",
+      "label": "brief",
+      "variant": "dashed"
+    },
+    {
       "id": "scope-conditional",
       "from": "scope",
       "to": "conditional",
@@ -621,8 +680,15 @@
       "id": "consolidate-verify",
       "from": "consolidate",
       "to": "verify",
-      "label": "P1, P2",
+      "label": "P1, P2, behavioural P3",
       "variant": "emphasis"
+    },
+    {
+      "id": "memory-verify",
+      "from": "memory",
+      "to": "verify",
+      "label": "PRIOR_FP",
+      "variant": "dashed"
     },
     {
       "id": "verify-checks",
@@ -636,6 +702,12 @@
       "to": "fix",
       "label": "CONFIRMED",
       "variant": "emphasis"
+    },
+    {
+      "id": "fix-fixaudit",
+      "from": "fix",
+      "to": "fixaudit",
+      "label": "fix hunks"
     },
     {
       "id": "fix-regress",
@@ -662,6 +734,12 @@
       "label": "RED or fail"
     },
     {
+      "id": "fixaudit-architect",
+      "from": "fixaudit",
+      "to": "architect",
+      "label": "no open bugs"
+    },
+    {
       "id": "architect-commit",
       "from": "architect",
       "to": "commit",
@@ -679,11 +757,11 @@
       "via": [
         [
           580,
-          790
+          830
         ],
         [
           1060,
-          790
+          830
         ]
       ]
     },
@@ -718,8 +796,8 @@
       "dot": "amber",
       "title": "Tiers",
       "items": [
-        "FAST: CODE, BUG and SEC only; L2.5 on P1; no L2.6, L5.5 or L5.6",
-        "STANDARD: six core auditors plus domain flags; L2.5 on P1 and P2; red to green tests",
+        "FAST: CODE, BUG and SEC only; L2.5 on P1; L5.4 checks only; no L2.6, L5.5 or L5.6",
+        "STANDARD: six core auditors plus domain flags; L2.5 on P1, P2 and behavioural P3; L5.4 auditor pass; red to green tests",
         "DEEP: forced by high stakes, numeric code or hunt mode; adds a 2 of 3 adversarial panel on high stakes P1"
       ]
     },
@@ -727,9 +805,9 @@
       "dot": "emerald",
       "title": "Tool evidence first",
       "items": [
-        "Python and Rust claims are settled by pyright, semgrep, pytest, hypothesis or clippy",
-        "An LLM may not overturn a tool verdict; it adjudicates UNCERTAIN only",
-        "A missing tool or unknown language returns UNCERTAIN, never a pass"
+        "Python, Rust and TypeScript claims are settled by pyright, tsc, semgrep, pytest, hypothesis or clippy",
+        "Tests run under the project's own interpreter: CCA_TARGET_PYTHON, else its .venv or venv",
+        "An LLM may not overturn a tool verdict; a missing tool or unknown language returns UNCERTAIN, never a pass"
       ]
     },
     {
@@ -737,7 +815,8 @@
       "title": "The gate",
       "items": [
         "Every layer is recorded with pipeline record, which refuses gaps and wrong counts",
-        "The commit guard blocks git commit until every owed layer is recorded and L6 is APPROVED",
+        "The pipeline guard blocks git commit until every owed layer is recorded and L6 is APPROVED",
+        "It also refuses a Skill call that drops an /audit-fix argument, and an L1 auditor launched without its brief",
         "Codex has no hooks: pipeline status --require-complete is its gate"
       ]
     },
@@ -746,7 +825,8 @@
       "title": "Not drawn",
       "items": [
         "L2.6 auditor scorecard, recorded by its tool on STANDARD and DEEP",
-        "no-fix and p1-only modes; the deferred second pass for P3",
+        "no-fix and p1-only modes, and the bugs profile",
+        "The deferred pass: P3 findings, and everything a no-fix run confirmed",
         "Pause and resume at a layer boundary"
       ]
     }
