@@ -103,6 +103,11 @@ For each finding, check against the ACTUAL code with Read/Grep:
    contract on an input its signature accepts, the defect exists even when no current caller
    passes that input: the verdict is CONFIRMED, because a test that calls it directly can fail.
    A guard upstream mitigates it only when the contract itself puts the check on the caller.
+   A documented value is part of the contract: when the docs, or sibling code handling
+   the same setting (the config parser's default for the same key, the bound another
+   constructor enforces), state a value and this code's default or bound differs from it, the
+   code breaks its contract and the verdict is CONFIRMED,
+   even when every current caller passes the value explicitly.
    "No caller reaches it today" is never by itself evidence for FALSE_POSITIVE. When the code
    states no contract the finding can be held to and no caller reaches the input, the verdict is
    **UNCERTAIN** with `"lane": "design"`: real but unreachable today, a question for the owner
