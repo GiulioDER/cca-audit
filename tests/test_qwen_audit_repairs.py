@@ -91,15 +91,28 @@ def test_installed_workflows_include_the_remote_test_guide(tmp_path):
 
 
 def test_patched_crypto_floor_is_declared():
-    """Nonbehavioral manifest control; no red behavior proof is claimed."""
+    """The remote-tests extra keeps cryptography at or above the patched 50.0.0 floor.
+
+    Only the floor is checked, so a Dependabot bump of the ceiling passes. Red proof
+    (2026-12-09, PR 156): with pyproject's remote-tests set to
+    ``cryptography>=49.0.0,<52.0.0`` the final assert failed on
+    ``Version('49.0.0') >= Version('50.0.0')``; with ``cryptography<52.0.0`` it
+    failed on the empty ``floors`` list.
+    """
     from pathlib import Path
     try:
         import tomllib
     except ModuleNotFoundError:
         import tomli as tomllib
+    from packaging.requirements import Requirement
+    from packaging.version import Version
+
     extras = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())["project"][
         "optional-dependencies"]
-    assert "cryptography>=50.0.0,<51.0.0" in extras["remote-tests"]
+    floors = [Version(spec.version)
+              for req in map(Requirement, extras["remote-tests"]) if req.name == "cryptography"
+              for spec in req.specifier if spec.operator == ">="]
+    assert floors and min(floors) >= Version("50.0.0"), extras["remote-tests"]
 
 
 @pytest.mark.parametrize("method", ["initialize", "tools/call"])
