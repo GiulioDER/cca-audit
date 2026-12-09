@@ -10,6 +10,8 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-09
+
 **The command names the agent type behind the STAKES and DAT auditors.** A hunt that found no
 `stakes-auditor` agent type ran Agent 7 on `security-auditor` instead of the `bug-auditor` its
 `subagent_type` line names. `audit-fix.md` now says that no separate type exists for Agents 7
