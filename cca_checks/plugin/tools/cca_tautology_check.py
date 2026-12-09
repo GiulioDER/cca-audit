@@ -116,14 +116,41 @@ def _timeout_s() -> float:
     return config.TIMEOUT_S
 
 
-def _run_one(nodeid: str, extra: list[str]) -> tuple[str, str]:
+#: Where a project keeps its own virtual environment, relative to the project root.
+VENV_DIRS = (".venv", "venv")
+
+
+def target_python(root: Path = Path(".")) -> str:
+    """The interpreter that runs the project's tests: CCA_TARGET_PYTHON, else its venv.
+
+    The proof must run where the project's own dependencies are installed. The
+    interpreter running this tool is CCA's, and a test importing the project's package
+    fails there with ImportError, which reads as INCONCLUSIVE although the test was red.
+    Without a configured interpreter or a venv at `.venv` or `venv`, the tool's own
+    interpreter is used. SystemExit when CCA_TARGET_PYTHON names no file.
+    """
+    configured = os.environ.get("CCA_TARGET_PYTHON", "").strip()
+    if configured:
+        if not Path(configured).is_file():
+            raise SystemExit(f"CCA_TARGET_PYTHON={configured} is not a file; point it at the "
+                             f"interpreter that runs the project's tests")
+        return configured
+    for venv in VENV_DIRS:
+        for exe in (root / venv / "Scripts" / "python.exe", root / venv / "bin" / "python"):
+            if exe.is_file():
+                # absolute(), not resolve(): a POSIX venv python is a symlink to the base one.
+                return str(exe.absolute())
+    return sys.executable
+
+
+def _run_one(nodeid: str, extra: list[str], python: str) -> tuple[str, str]:
     timeout = _timeout_s()
     # Output to a file, not a pipe: after a timeout, subprocess.run on Windows waits for every
     # holder of its pipes, so a process the test spawned with capture disabled kept it blocked.
     with tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as log:
         try:
             proc = subprocess.run(
-                [sys.executable, "-m", "pytest", nodeid, "-q", "--tb=line",
+                [python, "-m", "pytest", nodeid, "-q", "--tb=line",
                  "-p", "no:cacheprovider", *extra],
                 stdout=log, stderr=subprocess.STDOUT, text=True,
                 # No bytecode: this runs on the reverted PRE-FIX source, and a .pyc compiled
@@ -211,7 +238,7 @@ def _refuse_if_any_stranded() -> None:
 
 
 def _verify_against(snapdir: Path, manifest: dict, proofs: list[tuple[str, str]],
-                    extra: list[str]) -> list[ProofResult]:
+                    extra: list[str], python: str) -> list[ProofResult]:
     fixed_dir = snapdir / "fixed"
     in_progress = snapdir / IN_PROGRESS
     if fixed_dir.exists():
@@ -233,7 +260,7 @@ def _verify_against(snapdir: Path, manifest: dict, proofs: list[tuple[str, str]]
         for rel in live:                                   # revert to pre-fix
             shutil.copy2(snapdir / "prefix" / rel, rel)
         for finding, nodeid in proofs:
-            verdict, detail = _run_one(nodeid, extra)
+            verdict, detail = _run_one(nodeid, extra, python)
             results.append(ProofResult(finding, nodeid, verdict, detail, snapdir.as_posix()))
     except BaseException as exc:
         # Kept for the message: a SystemExit raised below replaces it, and a CLI user would
@@ -290,13 +317,15 @@ def verify(proofs: list[tuple[str, str] | tuple[str, str, Path | None]],
     # Every snapshot is checked before any file is reverted, so a refusal never strands one.
     manifests = {key: _checked_manifest(where) for key, (where, _) in groups.items()}
     _refuse_if_any_stranded()
+    python = target_python()
     ordered: dict[int, ProofResult] = {}
     # One snapshot at a time, each restored before the next stashes the tree: a crash then
     # leaves no other snapshot's files reverted, and a file two snapshots share is stashed
     # as the fixed content, never as another snapshot's pre-fix copy.
     for key, (where, group) in groups.items():
         done = _verify_against(where, manifests[key],
-                               [(finding, nodeid) for _, finding, nodeid in group], extra)
+                               [(finding, nodeid) for _, finding, nodeid in group], extra,
+                               python)
         ordered.update((i, r) for (i, _, _), r in zip(group, done, strict=True))
     return [ordered[i] for i in sorted(ordered)]
 

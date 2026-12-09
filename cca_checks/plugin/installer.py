@@ -466,6 +466,19 @@ def hook_snippet(target: str | pathlib.Path = ".") -> str:
                             }
                         ],
                     },
+                    {
+                        # And a Skill call that starts /audit-fix with other arguments
+                        # than the prompt's command line gave it.
+                        "matcher": "Skill",
+                        "hooks": [
+                            {
+                                "type": "command",
+                                "command": f'python "{guard.as_posix()}"',
+                                "timeout": _HOOK_TIMEOUT_S,
+                                "statusMessage": "Checking the /audit-fix arguments",
+                            }
+                        ],
+                    },
                 ],
                 "Stop": [
                     {

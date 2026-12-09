@@ -24,7 +24,6 @@ def _f(i, priority="P3"):
 
 @pytest.mark.parametrize("over, reason", [
     ({"pool": []}, "nothing was deferred"),
-    ({"no_fix": True}, "no-fix"),
     ({"mode": "DEFERRED"}, "third pass"),
 ])
 def test_these_runs_are_never_offered_a_pass(over, reason):
@@ -34,6 +33,28 @@ def test_these_runs_are_never_offered_a_pass(over, reason):
     offer = deferred.assess(s, [s], [_f(1)] if s["pool"] else [], commit_reachable=True)
     assert offer.offered is False and offer.recommendation is None
     assert reason in offer.reasons[0]
+
+
+def test_a_no_fix_run_is_offered_its_deferred_pass():
+    """No-fix forbids editing in the run it was given to, not in a later deferred run.
+
+    Red 2026-12-09: against 0d0e502 (the no_fix refusal in why_not_offered); failed at
+    `assert offer.offered and offer.recommendation == "RUN"` (offered False).
+    """
+    s = _s(no_fix=True, pool=["F-1"])
+    offer = deferred.assess(s, [s], [_f(1, "P2")], commit_reachable=True)
+    assert offer.offered and offer.recommendation == "RUN"
+
+
+def test_any_p1_recommends_run():
+    """A no-fix run pools its CONFIRMED P1 findings, and a pool with a P1 is always worth a pass.
+
+    Red 2026-12-09: against 0d0e502 (no P1 rule in assess); failed at
+    `assert offer.recommendation == "RUN"` (got SKIP).
+    """
+    s = _s(pool=["F-1"])
+    offer = deferred.assess(s, [s], [_f(1, "P1")], commit_reachable=True)
+    assert offer.recommendation == "RUN" and "P1" in offer.reasons[0]
 
 
 def test_a_closed_deferred_run_says_it_never_offers_a_pass_not_that_its_pool_is_empty():

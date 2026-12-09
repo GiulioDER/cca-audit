@@ -995,3 +995,21 @@ def test_fp_check_judges_a_missing_check_against_the_codes_own_contract():
     assert "own contract" in impact
     assert '"No caller reaches it today" is never by itself evidence for FALSE_POSITIVE' in impact
     assert '`"lane": "design"`' in impact
+
+
+def test_fp_check_holds_a_default_to_the_value_its_docs_and_siblings_state():
+    """A value stated for the same setting by the docs or by sibling code (the parser's default
+    for the same key) is part of the contract, so a default that differs from it is CONFIRMED,
+    not sent to the design lane because today's callers pass the value explicitly.
+
+    Invariant: owner ruling 2026-12-08. In the blind seeded batch the same evidence for M017
+    (dataclass default 6, parser and docs/ENVIRONMENT.md 5) was CONFIRMED twice and routed to
+    the design lane once ("no doc states the dataclass default").
+
+    Red 2026-12-08: baseline origin/master 46d073c cca-fp-check.md; failed at
+    `assert "documented value is part of the contract" in impact`.
+    """
+    impact = FP_CHECK[FP_CHECK.find("3. **Impact**"):FP_CHECK.find("Emit exactly one verdict")]
+    assert "documented value is part of the contract" in impact
+    assert "the same setting" in impact
+    assert "even when every current caller passes the value explicitly" in impact

@@ -124,7 +124,8 @@ cca-audit install          # Claude Code: run from the root of the project to au
 ```
 
 For Claude Code, `cca-audit install --print-hook` prints the settings.json fragment for the commit
-and Stop guards. They do nothing until you add it.
+and Stop guards, and for the check that a `Skill` call starts `/audit-fix` with the arguments the
+prompt's command line gave it. They do nothing until you add it.
 
 The deterministic layer needs its tools on `PATH`:
 

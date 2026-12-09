@@ -62,7 +62,7 @@ def _record_runs(monkeypatch) -> list[str]:
     """Stub every proof run as RED and return the node ids, in the order they ran."""
     ran: list[str] = []
 
-    def run_one(nodeid, extra):
+    def run_one(nodeid, extra, python):
         ran.append(nodeid)
         return tc.RED, ""
 
@@ -176,10 +176,10 @@ def test_a_crash_against_a_pass_snapshot_leaves_the_tree_fixed(run, monkeypatch)
     """
     real = tc._run_one
 
-    def run_one(nodeid, extra):
+    def run_one(nodeid, extra, python):
         if nodeid == STRIPS:
             raise RuntimeError("boom")
-        return real(nodeid, extra)
+        return real(nodeid, extra, python)
 
     monkeypatch.setattr(tc, "_run_one", run_one)
     with pytest.raises(RuntimeError):
@@ -397,7 +397,7 @@ def test_the_restore_failure_names_the_exception_that_stopped_the_proofs(run, mo
     """
     _restore_writes_junk(monkeypatch, tc.DEFAULT_SNAPDIR)
 
-    def run_one(nodeid, extra):
+    def run_one(nodeid, extra, python):
         raise RuntimeError("boom")
 
     monkeypatch.setattr(tc, "_run_one", run_one)

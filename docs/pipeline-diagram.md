@@ -127,7 +127,8 @@ exist, is it in changed code, is the impact real, does it contradict a settled d
 already reported/fixed upstream? FAST verifies P1 only. STANDARD and DEEP verify P1, P2, and every
 P3 whose defect class claims a behaviour change; only a P3 of class `performance`, `test-weakness`,
 `doc-drift`, `duplication` or `maintainability` is passed on unverified. A missing check is judged
-against the code's own stated contract: no caller reaching it today never refutes it, and a defect
+against the code's own stated contract, which includes a value the docs or sibling code state for
+the same setting: no caller reaching it today never refutes it, and a defect
 that no contract covers and no caller reaches goes to the owner as UNCERTAIN (`"lane": "design"`).
 Verdict per finding: CONFIRMED / FALSE_POSITIVE / DUPLICATE (hunt mode — cite the upstream URL) /
 UNCERTAIN.
