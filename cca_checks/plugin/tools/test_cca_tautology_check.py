@@ -423,3 +423,18 @@ def test_a_configured_interpreter_that_is_missing_stops_before_any_revert(proj, 
         tc.verify([("FIX-001", "test_money.py::test_genuine_proof")])
     assert (proj / "money.py").read_text(encoding="utf-8") == FIXED
     assert not (tc.DEFAULT_SNAPDIR / tc.IN_PROGRESS).exists()
+
+
+def test_verify_refuses_without_the_package_that_chooses_the_interpreter(proj, monkeypatch):
+    """Invariant: verify takes its interpreter from cca_checks.interpreter or does not run.
+
+    Failure mode: a copy run without the package would fall back to its own interpreter,
+    which is the defect `target_python` removes.
+    Red 2026-12-09 on VPS2: `cca_tautology_check.py` as on origin/master 7bab30d; failed
+    with DID NOT RAISE SystemExit.
+    """
+    monkeypatch.setitem(sys.modules, "cca_checks.interpreter", None)
+    snapshot_then_fix(proj)
+    with pytest.raises(SystemExit, match="cca_checks package"):
+        tc.verify([("FIX-001", "test_money.py::test_genuine_proof")])
+    assert (proj / "money.py").read_text(encoding="utf-8") == FIXED

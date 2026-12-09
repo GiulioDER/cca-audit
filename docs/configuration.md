@@ -100,10 +100,10 @@ affected claim types; it never silently passes them.
 | `CCA_SUBSTRATE_DPS` | 50 | decimal digits of the reference substrate |
 | `CCA_CLOCK_STRONG_PARAMS` | `now,as_of,clock,…` | parameter names whose *dead* presence can confirm a clock leak, shared by the Python and Rust checkers |
 | `CCA_CLOCK_WEAK_PARAMS` | `ts,timestamp,at,…` | names that only raise the question |
-| `CCA_TARGET_PYTHON` | unset | the interpreter the Step 5.6 red proof runs pytest with; unset, the project's venv at `.venv` or `venv`, else the interpreter running CCA. A value naming no file stops the proof before it reverts anything |
+| `CCA_TARGET_PYTHON` | unset | the interpreter every checker that runs the project's tests (the Step 5.6 red proof, `repro`, `properties`) runs pytest with; unset, the project's venv at `.venv` or `venv`, else the interpreter running CCA. A property test also finds `cca_checks` there, appended after the project's own packages. A value naming no file stops the red proof before it reverts anything, and turns a repro or property claim UNCERTAIN |
 | `CCA_REMOTE_SEMGREP` | unset | an ssh destination (alias or `user@host`) where semgrep runs when it cannot run locally; see [remote-semgrep.md](remote-semgrep.md). Read from the environment only, never from the audited repository |
 
-A malformed value falls back to the default rather than crashing the checker (`CCA_TARGET_PYTHON` aside, since running the proofs under another interpreter is the defect it exists to prevent): refusing to start
+A malformed value falls back to the default rather than crashing the checker (`CCA_TARGET_PYTHON` aside, since running the tests under another interpreter is the defect it exists to prevent): refusing to start
 would take the whole deterministic layer down, and a layer that is down is indistinguishable from
 one that found nothing.
 

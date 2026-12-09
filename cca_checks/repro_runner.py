@@ -1,8 +1,8 @@
 import subprocess
-import sys
 
 from .claim import Verdict, make_verdict
 from .config import TIMEOUT_S
+from .interpreter import pytest_argv, target_python
 
 # `python -m pytest` with pytest absent exits rc=1 -- the SAME code as a genuine
 # test failure -- and prints this to stderr. The OSError branch below cannot catch
@@ -19,12 +19,16 @@ NO_PYTEST = "No module named pytest"
 # untrusted code without a sandbox (container / seccomp / a scrubbed, offline env).
 def run_repro(finding_id: str, test_path: str, expected_error: str | None) -> Verdict:
     try:
+        python = target_python()
+    except ValueError as exc:
+        return make_verdict(finding_id, "UNCERTAIN", f"repro could not run ({exc}); escalated",
+                            "pytest")
+    try:
         proc = subprocess.run(
             # -p no:cacheprovider: keep the checker side-effect free. Without it
             # pytest writes .pytest_cache/ into the repo under audit, dirtying the
             # very tree the pipeline is reviewing (and failing on a read-only mount).
-            [sys.executable, "-m", "pytest", "-xq", "-p", "no:cacheprovider",
-             "--", test_path],
+            pytest_argv(python, ["-xq", "-p", "no:cacheprovider", "--", test_path]),
             capture_output=True, text=True, encoding="utf-8", errors="replace",
             timeout=TIMEOUT_S,
         )

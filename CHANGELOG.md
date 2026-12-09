@@ -10,6 +10,15 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**The repro and property checkers run the project's own interpreter too.** `repro` and
+`properties` launched pytest with the interpreter running CCA, as the red proof did before
+0710c9e, so a test importing the project's package failed at collection and its claim went
+UNCERTAIN. All three now take the interpreter from one place, `cca_checks/interpreter.py`:
+`CCA_TARGET_PYTHON`, else the project's `.venv` or `venv`, else CCA's own. A property test
+still imports `cca_checks.properties` there, from CCA's package directory appended after the
+project's own packages. The red proof refuses to run from a copy without the package, rather
+than choose an interpreter itself. Tests: `tests/test_target_interpreter.py`.
+
 **A Skill call starts `/audit-fix` only with the arguments it was given.** When the command is
 written into a prompt rather than typed, the orchestrator relays it to the `Skill` tool, and the
 relay can drop an argument: on 2026-12-09 three hunts were given `/audit-fix hunt

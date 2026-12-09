@@ -14,10 +14,10 @@ semgrep_check, where the reachable verdicts are the other way round.
 
 import re
 import subprocess
-import sys
 
 from .claim import Verdict, make_verdict
 from .config import MAX_EXAMPLES, TIMEOUT_S
+from .interpreter import pytest_argv, target_python
 
 SOURCE = "hypothesis"
 
@@ -82,9 +82,15 @@ def _distinct_falsifying(out: str) -> list[str]:
 
 def run_properties(finding_id: str, test_path: str) -> Verdict:
     try:
+        python = target_python()
+    except ValueError as exc:
+        return _uncertain(finding_id, f"property check could not run ({exc}); escalated")
+    try:
         proc = subprocess.run(
-            [sys.executable, "-m", "pytest", "-xq", "-p", "no:cacheprovider",
-             "--", test_path],
+            # with_cca: a property test calls cca_checks.properties, which the project's
+            # interpreter does not have installed.
+            pytest_argv(python, ["-xq", "-p", "no:cacheprovider", "--", test_path],
+                        with_cca=True),
             capture_output=True, text=True, encoding="utf-8", errors="replace",
             timeout=TIMEOUT_S,
         )
