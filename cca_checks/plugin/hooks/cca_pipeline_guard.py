@@ -159,14 +159,12 @@ def _commit_roots(directory: pathlib.Path | _Maybe | None,
     refusal.
     """
     try:
-        if isinstance(directory, _Maybe) and directory.start is None:
-            directory = None
-        if directory is None:
-            roots = [find_root(base.resolve()), *_registered_roots()]
-        elif isinstance(directory, _Maybe):
+        if isinstance(directory, _Maybe) and directory.start is not None:
             start = directory.start.resolve()
             top = _checkout_top(start) or start
             roots = [find_root(start), *(r for r in _registered_roots() if _inside(r, top))]
+        elif directory is None or isinstance(directory, _Maybe):
+            roots = [find_root(base.resolve()), *_registered_roots()]
         else:
             start = directory.resolve()
             roots = [find_root(start)]
