@@ -661,3 +661,128 @@ def dispatch_reasons(root, state: dict, agent_type: str, prompt: str) -> list[st
             "complete brief, not a summary of it"
         ]
     return []
+
+
+#: The skills an `/audit-fix` command line starts, by the name the Skill tool is given.
+AUDIT_SKILLS = ("audit-fix", "audit-fix-v2")
+#: The words the Arguments section of `audit-fix.md` reads as arguments rather than paths.
+AUDIT_KEYWORDS = frozenset({
+    "bugs", "commit", "deep", "deferred", "fast", "files", "hunt", "no-fix", "p1-only",
+})
+_AUDIT_COMMAND = re.compile(r"(?:^|(?<=[\s`>(]))/(audit-fix(?:-v2)?)(?=[\s`]|$)", re.MULTILINE)
+_SLASH_COMMAND = re.compile(
+    r"<command-name>/?(audit-fix(?:-v2)?)</command-name>.*?<command-args>(.*?)</command-args>",
+    re.DOTALL,
+)
+
+
+def _audit_token(token: str) -> str:
+    """One argument as `audit-fix.md` reads it: a keyword folded to lower case, a path in
+    forward slashes with no leading `./` or trailing `/`."""
+    if token.lower() in AUDIT_KEYWORDS:
+        return token.lower()
+    path = token.replace("\\", "/")
+    while path.startswith("./"):
+        path = path[2:]
+    return path.rstrip("/") or path
+
+
+def _is_argument(token: str, cwd: str) -> bool:
+    """Whether a word after `/audit-fix` in prose still belongs to the command line."""
+    if token.lower() in AUDIT_KEYWORDS or token.isdigit():
+        return True
+    if any(c in token for c in "/\\.*"):
+        return True
+    try:
+        return bool(cwd) and (pathlib.Path(cwd) / token).exists()
+    except (OSError, ValueError):
+        return False
+
+
+def audit_commands(text: str, cwd: str) -> list[tuple[str, list[str]]]:
+    """Every `/audit-fix` command line in a prompt: (skill name, normalised arguments).
+
+    A command typed in the client arrives as `<command-name>` and `<command-args>` tags. A
+    command written into a brief or a message from another session is prose, so its
+    arguments run to the end of the line or a closing backtick, and stop at the first word
+    that is neither an argument keyword, a number nor a path: `hunt a.py for bugs in F:` reads
+    as `hunt a.py`.
+    """
+    found = [(name, [_audit_token(t) for t in args.split()])
+             for name, args in _SLASH_COMMAND.findall(text)]
+    if found:
+        return found
+    for match in _AUDIT_COMMAND.finditer(text):
+        rest = text[match.end():]
+        rest = re.split(r"[`<\n]", rest, maxsplit=1)[0]
+        args: list[str] = []
+        for token in rest.split():
+            token = token.rstrip(",;:).")
+            if not token or not _is_argument(token, cwd):
+                break
+            args.append(_audit_token(token))
+        found.append((match.group(1), args))
+    return found
+
+
+def _texts(content) -> list[str]:
+    """The text a transcript message carries, leaving out tool results."""
+    if isinstance(content, str):
+        return [content]
+    if not isinstance(content, list):
+        return []
+    return [b["text"] for b in content
+            if isinstance(b, dict) and b.get("type") == "text" and isinstance(b.get("text"), str)]
+
+
+def prompt_texts(transcript: pathlib.Path) -> list[str]:
+    """The text of the prompt the session is answering: the last user turn in the transcript.
+
+    Claude Code writes one JSON object per line. A turn's entries share a `promptId`; its
+    tool results and the skill bodies the Skill tool injects (`sourceToolUseID`) are entries
+    of that turn too, but no part of what was asked. A message from another session arrives
+    as such an entry with `isMeta`, so `isMeta` alone does not exclude one.
+    """
+    entries = []
+    for line in transcript.read_text(encoding="utf-8").splitlines():
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(entry, dict) and entry.get("type") == "user" \
+                and isinstance(entry.get("message"), dict):
+            entries.append(entry)
+    if not entries:
+        return []
+    turn = entries[-1].get("promptId")
+    asked = [e for e in entries if "sourceToolUseID" not in e
+             and _texts(e["message"].get("content"))]
+    if turn is not None:
+        asked = [e for e in asked if e.get("promptId") == turn]
+    elif asked:
+        asked = asked[-1:]
+    return [t for e in asked for t in _texts(e["message"].get("content"))]
+
+
+def skill_reasons(skill: str, args: str, texts: list[str], cwd: str) -> list[str]:
+    """Why this Skill call may not start `/audit-fix` with these arguments.
+
+    The model relays a command written into its prompt to the Skill tool, and the relay can
+    drop an argument. Measured 2026-12-09: three sessions were given `/audit-fix hunt
+    src/mutmut/reachability.py no-fix bugs`; one called the skill with `hunt
+    src/mutmut/reachability.py no-fix`, so its run opened with the full profile. The skill
+    can only read the arguments it is given, so the check is here, against the prompt.
+    A prompt holding no `/audit-fix` command (a later turn, a plain request) is not judged.
+    """
+    name = skill.rsplit(":", 1)[-1]
+    if name not in AUDIT_SKILLS:
+        return []
+    commands = [c for text in texts for c in audit_commands(text, cwd) if c[0] == name]
+    if not commands:
+        return []
+    given = sorted(_audit_token(t) for t in args.split())
+    if any(sorted(wanted) == given for _, wanted in commands):
+        return []
+    asked = " | ".join(" ".join(wanted) for _, wanted in commands)
+    return [f"the prompt asks for `/{name} {asked}`, but this call passes args `{args}`; "
+            f"call the {name} skill again with args exactly `{asked}`"]
