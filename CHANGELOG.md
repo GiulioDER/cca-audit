@@ -10,6 +10,20 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+## [0.18.2] - 2026-12-09
+
+**0.18.1 was tagged on GitHub but never published to PyPI;** its publish run was cancelled
+so this change could join it. Upgrading from 0.18.0 to 0.18.2 brings both releases' changes.
+
+**A finding whose fix was reverted after three failed attempts goes to the deferred pass, with
+a brief of those attempts.** It used to be parked as `UNCERTAIN → human`, counted in
+`human_pending`, which made the deferred pass recommend SKIP, and its record of what had failed
+was lost with the run's `FIX_JOURNAL.md`. In a first run the parked outcome row now carries
+`attempts`, that fix's journal rows; `pipeline close` puts the finding in the pool with them as
+`prior_attempts` and refuses while a parked row gives none. `pipeline deferred --write` hands them
+to the deferred run, whose fixer and architect must read them before trying again. A finding
+parked in a deferred run still goes to a human: no run is offered a third pass.
+
 ## [0.18.1] - 2026-12-09
 
 **The command names the agent type behind the STAKES and DAT auditors.** A hunt that found no
@@ -25,15 +39,6 @@ text from the directory the walk had reached there. The word check also no longe
 that only `cat`, `tee` or `echo` receive with literal words (`cat > notes.md <<'EOF'`), since
 those run nothing; a pipe into a shell, a script written and run in one command, `python`,
 `xargs`, `trap` and expansions such as `${X@P}` are still judged.
-
-**A finding whose fix was reverted after three failed attempts goes to the deferred pass, with
-a brief of those attempts.** It used to be parked as `UNCERTAIN → human`, counted in
-`human_pending`, which made the deferred pass recommend SKIP, and its record of what had failed
-was lost with the run's `FIX_JOURNAL.md`. In a first run the parked outcome row now carries
-`attempts`, that fix's journal rows; `pipeline close` puts the finding in the pool with them as
-`prior_attempts` and refuses while a parked row gives none. `pipeline deferred --write` hands them
-to the deferred run, whose fixer and architect must read them before trying again. A finding
-parked in a deferred run still goes to a human: no run is offered a third pass.
 
 ## [0.18.0] - 2026-12-09
 
