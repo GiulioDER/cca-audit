@@ -10,6 +10,16 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**A no-fix run's findings are fixable by a deferred pass, without a second audit.** A no-fix
+run now pools every finding its L2.5 CONFIRMED as well as those it DEFERRED (it has no L3, so
+none of them was fixed), and `pipeline deferred` and `pipeline start --mode DEFERRED` take that
+pool. Before, the deferred pass refused any no-fix parent, and a CONFIRMED finding never reached
+a pool, so fixing what a no-fix run found meant auditing the same code again with fresh auditors.
+`no-fix` still forbids editing in its own invocation: it reports the offer and asks nothing. A
+pool holding a P1 is always recommended RUN. Tests:
+`test_a_deferred_run_follows_a_no_fix_run_and_takes_its_confirmed_findings`,
+`test_a_no_fix_run_is_offered_its_deferred_pass`.
+
 **The red proof runs the project's own interpreter.** Step 5.6 ran pytest with the interpreter
 running CCA, so a proof test importing the project's package failed on ImportError and read
 INCONCLUSIVE although it was red (mutmut deferred run 20261209T003907Z). It now uses

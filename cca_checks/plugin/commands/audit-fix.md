@@ -93,7 +93,9 @@ Step 6 runs the architect gate again.
 - `commit` = audit the diff of the last N commits (e.g. `commit 1`, `commit 2`)
 - `files path1 path2 ...` = audit specific files only
 - `no-fix` = audit only (runs L1 to L2.5, plus L2.6 on STANDARD or DEEP, then closes the run and
-  reports findings and verdicts; never edits or commits, do NOT implement fixes)
+  reports findings and verdicts; never edits or commits, do NOT implement fixes). Its CONFIRMED
+  and DEFERRED findings form its pool, which `/audit-fix deferred` can take later to fix them
+  without a second audit.
 - `p1-only` = only fix P1 Critical findings. P2 findings are deferred, not skipped: Step 3 records
   them with `--deferred`, and the deferred pass can take them. P3 findings are deferred as
   Step 2.5 and Step 3 say, as in any run.
@@ -884,6 +886,10 @@ Report consolidated findings and verdicts.
 python -m cca_checks pipeline close
 ```
 
+After the close, run `python -m cca_checks pipeline deferred` and report its pool and
+recommendation. Ask no question and start no pass: `no-fix` forbids editing in this invocation,
+and `/audit-fix deferred` takes the pool in a later one.
+
 Then **re-read § Step 3 and § Step 4 before touching a line of code.**
 
 ## Step 2.6: Auditor Scorecard — precision routing (STANDARD/DEEP; routing OFF by default)
@@ -1564,22 +1570,24 @@ offered or advised. When `offered` is false, report the first reason in one line
 in `other_pools`, and stop. When it is true, put those names before the question, and end with
 one question and nothing after it:
 
-> N findings were deferred (P2: a, P3: b). Recommendation: RUN (or SKIP), because <reasons[0]>.
-> Run the deferred pass now?
+> N findings were deferred (P1: x, P2: a, P3: b). Recommendation: RUN (or SKIP), because
+> <reasons[0]>. Run the deferred pass now?
 
 Yes: continue with § Second Pass in this session. No: stop; `/audit-fix deferred` still works
 later, until a completed deferred run takes the pool. The recommendation is advice: SKIP never
-refuses the pass. A `no-fix` run and a deferred run are never offered one, and the
-command says which. If `commit_reachable` is false, repeat that reason too: the pass would verify
-the pool against a history that does not hold the first run's work.
+refuses the pass. A deferred run is never offered one, and the command says so. A `no-fix` run
+is offered one like any other run, though its own invocation never starts it (§ Step 2.5 says
+what it reports instead). If `commit_reachable` is false, repeat that reason too: the pass would
+verify the pool against a history that does not hold the first run's work.
 
 ## Second Pass: the Deferred Run
 
 `/audit-fix deferred` runs this pipeline over the findings the last completed run deferred: every
 `DEFERRED` finding of its L2.5 (its P3 findings of a class that claims no behaviour change, and
 every P2 and P3 on FAST) and every id its L3 deferred (its CONFIRMED P3 findings, and P2 findings
-under `p1-only`). It is a CCA run like any other: it owes every layer a
-fixing run of its tier owes, and the commit guard and the Stop hook hold it to that. What differs
+under `p1-only`). A `no-fix` run has no L3, so its pool is every CONFIRMED and every `DEFERRED`
+finding of its L2.5, P1 included: none of them was fixed. It is a CCA run like any other: it
+owes every layer a fixing run of its tier owes, and the commit guard and the Stop hook hold it to that. What differs
 is where its findings come from and how they are verified.
 
 If `no-fix` was passed, run `python -m cca_checks pipeline deferred`, report what it prints, and
@@ -1601,8 +1609,9 @@ given (`/audit-fix-v2 deferred` maps to `/audit-fix deep deferred`), when that r
 `tier` in `.claude/audits/runs/<run_id>/summary.json`), or when any pool finding has
 `high_stakes: true` or sits on a high-stakes path by Step 0.5; otherwise STANDARD. FAST is
 refused, because it verifies P1 only and every deferred finding must be verified. The run takes its
-scope (`base_commit`) from the parent. `start` refuses a parent that is itself a deferred run or
-a `no-fix` run, whose pool is empty, or whose pool a completed deferred run already took.
+scope (`base_commit`) from the parent. `start` refuses a parent that is itself a deferred run,
+whose pool is empty, or whose pool a completed deferred run already took. A `no-fix` parent is
+followed like any other: `no-fix` bound only its own run.
 An aborted deferred run takes nothing.
 
 **When the first command refuses (exit 2),** read its `reason`:
@@ -1641,7 +1650,7 @@ and D.4 gives the later one the verdict `DUPLICATE`. Record as Step 2 says. Afte
 `record` refuses an L2 whose ids are not exactly the parent's pool, or that changes a priority; a
 `commit:<sha>` parent left no stored pool, so nothing is compared.
 
-**D.4 Step 2.5 (L2.5).** One `fp-check` over every finding, P2 and P3 alike, in MODE=DEFERRED,
+**D.4 Step 2.5 (L2.5).** One `fp-check` over every finding, P1, P2 and P3 alike, in MODE=DEFERRED,
 given the parent's `base_tree` (the tree its auditors read, before its own fixes), `base_commit`
 (its diff base) and `mode` (as `parent_mode`). `pipeline deferred` prints all three; they are also
 in `.claude/audits/runs/<run_id>/summary.json`. When the parent was a HUNT, replace (b″) below with

@@ -1169,25 +1169,48 @@ def test_abort_writes_no_summary(git_repo):
     assert not (git_repo / ".claude/audits/runs/gone/summary.json").exists()
 
 
-def test_a_no_fix_run_summary_pools_what_l2_5_deferred(git_repo):
-    """A run with no L3 (no-fix) still pools what L2.5 deferred.
-
-    Red 2026-10-11: mutation `pool` made `[]` unless "L3" is a recorded layer, in
-    _write_summary; failed at `assert s["no_fix"] is True and s["pool"] == ["F-2"]` ([] against
-    ['F-2']).
-    """
-    ps.start("STANDARD", no_fix=True, run_id="nf", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
+def _closed_no_fix(repo, run_id="nf"):
+    """A closed no-fix STANDARD run: F-1 (P2) CONFIRMED, F-2 (P3) DEFERRED at L2.5."""
+    ps.start("STANDARD", no_fix=True, run_id=run_id, root=repo)
+    ps.record("L1", output=write_output(repo), root=repo)
     ps.record("L2", counts={"unique": 2},
-              output=findings_output(git_repo, 2, priorities={"F-2": "P3"}), root=git_repo)
-    append_ledger(git_repo, "nf", 1)
+              output=findings_output(repo, 2, priorities={"F-2": "P3"}), root=repo)
+    append_ledger(repo, run_id, 1)
     ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
                               "unverified": 1},
-              output=verdicts_output(git_repo, confirmed=1, unverified=1), root=git_repo)
-    ps.record("L2.6", detail="0 cells", source="tool", root=git_repo)
-    ps.close(root=git_repo)
+              output=verdicts_output(repo, confirmed=1, unverified=1), root=repo)
+    ps.record("L2.6", detail="0 cells", source="tool", root=repo)
+    ps.close(root=repo)
+    return run_id
+
+
+def test_a_no_fix_run_pools_what_it_confirmed_and_what_l2_5_deferred(git_repo):
+    """A no-fix run has no L3, so every finding it CONFIRMED was left unfixed: it is pooled
+    with what L2.5 deferred, or no deferred pass could ever fix it.
+
+    Red 2026-12-09: against 0d0e502 (pool_ids read only DEFERRED from L2.5); failed at
+    `assert s["no_fix"] is True and s["pool"] == ["F-1", "F-2"]` (['F-2'] against
+    ['F-1', 'F-2']).
+    """
+    _closed_no_fix(git_repo)
     s = _summary_of(git_repo, "nf")
-    assert s["no_fix"] is True and s["pool"] == ["F-2"]
+    assert s["no_fix"] is True and s["pool"] == ["F-1", "F-2"]
+
+
+def test_a_deferred_run_follows_a_no_fix_run_and_takes_its_confirmed_findings(git_repo):
+    """No-fix forbids edits in its own run, not in the deferred run that follows it; that run
+    takes the no-fix run's CONFIRMED finding as well as its DEFERRED one.
+
+    Red 2026-12-09: against 0d0e502; failed at `_child_to_l5(git_repo, "nf")` with
+    RecordRefused "run nf cannot be followed up: the run was started with no-fix, which
+    forbids editing". Also: mutation the CONFIRMED half of deferred.pool_ids dropped (the
+    refusal already removed); failed at `assert [r["id"] for r in l2] == ["F-1", "F-2"]`
+    (['F-2']).
+    """
+    _closed_no_fix(git_repo)
+    _child_to_l5(git_repo, "nf")
+    l2 = json.loads((git_repo / ".claude/audits/runs/child/L2.json").read_bytes())
+    assert [r["id"] for r in l2] == ["F-1", "F-2"]
 
 
 def test_start_refuses_a_run_id_that_names_a_completed_run(git_repo):
@@ -1289,7 +1312,6 @@ def _close_child(repo, run_id="child"):
     ({"tier": "STANDARD", "parent": "p", "no_fix": True}, {}, "exists to fix"),
     ({"tier": "STANDARD", "parent": "absent"}, None, "no completed run 'absent'"),
     ({"tier": "STANDARD", "parent": "p"}, {"mode": "DEFERRED"}, "third pass"),
-    ({"tier": "STANDARD", "parent": "p"}, {"no_fix": True}, "no-fix"),
     ({"tier": "STANDARD", "parent": "p"}, {"pool": []}, "nothing was deferred"),
 ])
 def test_start_deferred_refuses_a_parent_it_cannot_follow(git_repo, kwargs, summary, match):
@@ -1301,8 +1323,8 @@ def test_start_deferred_refuses_a_parent_it_cannot_follow(git_repo, kwargs, summ
     match "needs --from"). Case 1: the FAST check became `if False:` in _deferred_parent (DID
     NOT RAISE RecordRefused). Case 2: the no_fix check became `if False:` there (DID NOT
     RAISE). Case 3: `return parent, None` added before the `summary is None` refusal there
-    (DID NOT RAISE). Cases 4 to 6: the matching check in deferred.why_not_offered (mode
-    DEFERRED, no_fix, empty pool) became `if False:` (DID NOT RAISE each).
+    (DID NOT RAISE). Cases 4 and 5: the matching check in deferred.why_not_offered (mode
+    DEFERRED, empty pool) became `if False:` (DID NOT RAISE each).
     """
     if summary is not None:
         _write_summary_file(git_repo, "p", **summary)
