@@ -764,7 +764,7 @@ def prompt_texts(transcript: pathlib.Path) -> list[str]:
     return [t for e in asked for t in _texts(e["message"].get("content"))]
 
 
-def skill_reasons(skill: str, args: str, texts: list[str], cwd: str) -> list[str]:
+def skill_reasons(skill: str, args: str, transcript: str, cwd: str) -> list[str]:
     """Why this Skill call may not start `/audit-fix` with these arguments.
 
     The model relays a command written into its prompt to the Skill tool, and the relay can
@@ -772,11 +772,13 @@ def skill_reasons(skill: str, args: str, texts: list[str], cwd: str) -> list[str
     src/mutmut/reachability.py no-fix bugs`; one called the skill with `hunt
     src/mutmut/reachability.py no-fix`, so its run opened with the full profile. The skill
     can only read the arguments it is given, so the check is here, against the prompt.
-    A prompt holding no `/audit-fix` command (a later turn, a plain request) is not judged.
+    A prompt holding no `/audit-fix` command (a later turn, a plain request) is not judged,
+    and the transcript is read only for an audit-fix skill.
     """
     name = skill.rsplit(":", 1)[-1]
-    if name not in AUDIT_SKILLS:
+    if name not in AUDIT_SKILLS or not transcript:
         return []
+    texts = prompt_texts(pathlib.Path(transcript))
     commands = [c for text in texts for c in audit_commands(text, cwd) if c[0] == name]
     if not commands:
         return []

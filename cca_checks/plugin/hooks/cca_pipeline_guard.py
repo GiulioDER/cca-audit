@@ -3005,9 +3005,7 @@ def _judge_skill(skill: str, args: str, transcript: str, cwd: str) -> int:
     check compares two texts, and without one of them it has nothing to compare.
     """
     try:
-        core = _load_core()
-        texts = core.prompt_texts(pathlib.Path(transcript)) if transcript else []
-        reasons = core.skill_reasons(skill, args, texts, cwd)
+        reasons = _load_core().skill_reasons(skill, args, transcript, cwd)
     except Exception:  # noqa: BLE001 (fail open, see the docstring)
         return 0
     if not reasons:
