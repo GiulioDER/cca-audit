@@ -10,6 +10,15 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**The pipeline guard judges text that names a commit where it runs, and only text that can
+run.** When the walk found no commit but the command named `git` and `commit`, the guard judged
+it from the session's directory, worktrees nested in it included, so `cd <another repository>
+&& python - <<'EOF' ...` was refused for a run the command could not touch. It now judges such
+text from the directory the walk had reached there. The word check also no longer reads text
+that only `cat`, `tee` or `echo` receive with literal words (`cat > notes.md <<'EOF'`), since
+those run nothing; a pipe into a shell, a script written and run in one command, `python`,
+`xargs`, `trap` and expansions such as `${X@P}` are still judged.
+
 ## [0.18.0] - 2026-12-09
 
 **Upgrade note: reinstall both clients, and add the `Skill` matcher.** After `pip install -U

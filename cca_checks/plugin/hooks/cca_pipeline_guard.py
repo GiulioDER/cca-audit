@@ -115,13 +115,25 @@ def _inside(path: pathlib.Path, top: pathlib.Path) -> bool:
 
 
 class _Maybe:
-    """Where text that may run a commit the walk cannot see would run it."""
+    """Text that may run a commit the walk cannot see, and the directory it starts in.
+
+    `start` is where the shell was when it reached that text (None when the walk cannot
+    know), so it is judged from there and not from the session's own directory.
+    """
+
+    __slots__ = ("start",)
+
+    def __init__(self, start: pathlib.Path | None = None):
+        self.start = start
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, _Maybe) and self.start == other.start
+
+    def __hash__(self) -> int:
+        return hash(("MAYBE", self.start))
 
     def __repr__(self) -> str:
-        return "MAYBE"
-
-
-MAYBE = _Maybe()
+        return f"MAYBE({self.start})"
 
 
 def _commit_roots(directory: pathlib.Path | _Maybe | None,
@@ -134,22 +146,25 @@ def _commit_roots(directory: pathlib.Path | _Maybe | None,
     leaves out runs in nested checkouts and in sibling worktrees.
 
     `None` is a commit whose directory the command does not let us know (`git -C "$X"`,
-    `cd "$(...)"`), so every open run is judged. `MAYBE` is text that may run a commit
+    `cd "$(...)"`), so every open run is judged. A `_Maybe` is text that may run a commit
     the walk cannot see (`trap`, `eval "$X"`, a malformed line naming one); it is judged
-    against the run of the session's checkout and every registered run inside that
+    against the run of the checkout it starts in and every registered run inside that
     checkout, nested worktrees included, because judging every run on the machine for
-    every command that merely names git and commit would refuse most of them. A directory
+    every command that merely names git and commit would refuse most of them. Its start
+    is the directory the walk had reached there, not the session's: `cd <other repo> &&
+    python - <<EOF` runs its text in the other repository. A start the walk cannot know
+    is judged like `None`. A directory
     whose files cannot be read (`exists()` raises on POSIX for EACCES) is judged as
     unknown, since an exception here would exit 1, which Claude Code does not treat as a
     refusal.
     """
     try:
-        if directory is None:
-            roots = [find_root(base.resolve()), *_registered_roots()]
-        elif isinstance(directory, _Maybe):
-            start = base.resolve()
+        if isinstance(directory, _Maybe) and directory.start is not None:
+            start = directory.start.resolve()
             top = _checkout_top(start) or start
             roots = [find_root(start), *(r for r in _registered_roots() if _inside(r, top))]
+        elif directory is None or isinstance(directory, _Maybe):
+            roots = [find_root(base.resolve()), *_registered_roots()]
         else:
             start = directory.resolve()
             roots = [find_root(start)]
@@ -399,17 +414,35 @@ def _loosen(text: str) -> str:
     return re.sub(r"[`'\"\\]", "", text.replace("\\\n", "").replace("`\n", "")).lower()
 
 
+#: Programs that run no text: neither their arguments, nor their standard input, nor a
+#: file they name. With literal words, text that reaches them is data. `printf` is not one
+#: (`printf -v 'a[$(x)]'` evaluates a subscript), nor `sed` (`e`), `awk` (`system`),
+#: `find`, `xargs`, `env` or any shell. The `cd` family moves the walk and runs nothing.
+_RUNS_NO_TEXT = frozenset({"cat", "tee", "echo", "cd", "pushd", "popd", "chdir", "sl",
+                           "set-location", "push-location", "pop-location"})
+
+#: Walk node kinds that only sequence the commands inside them. Any other compound
+#: (`if`, a loop, `case`, `(( ))`, `[[ ]]`, a function, a redirected compound) expands
+#: words of its own, and bash may evaluate text there (an array subscript, `${x@P}`).
+_SEQUENCING = frozenset({"simple", "ps", "seq", "group", "sub", "bg"})
+
+
+def _literal(words: list) -> bool:
+    """Every word is literal text: no expansion, substitution or unknown part."""
+    return all(part[0] in ("lit", "tilde") for word in words for part in word.parts)
+
+
 def _names_a_commit(text: str) -> bool:
     """The fail-closed net under the walk: `git` and `commit` both appear as words.
 
     Quotes, escapes and case are removed first. A command whose walk found no commit, or
-    could not be parsed or walked, is still judged as a commit in a directory the guard
-    cannot know when this holds, because an executor the walk does not model (`trap`,
-    `cmd /c`, a shell reading stdin, an alias, `python -c`) may run that text. The guard
-    did the same before it had a parser. The text is read twice: with backslashes deleted,
-    so `g\\it` is `git`, and with each taken as `/`, so `C:\\Git\\cmd\\git.exe` keeps `git`
-    as a word. Separate searches, not one pattern with `.*` between the words, keep it
-    linear in the length of the command.
+    could not be parsed or walked, is still judged as a commit when this holds and the
+    walk saw something that may run text it does not read (`_Walk.runs_text`), because an
+    executor the walk does not model (`trap`, `cmd /c`, a shell reading stdin, an alias,
+    `python -c`) may run that text. The guard did the same before it had a parser. The
+    text is read twice: with backslashes deleted, so `g\\it` is `git`, and with each taken
+    as `/`, so `C:\\Git\\cmd\\git.exe` keeps `git` as a word. Separate searches, not one
+    pattern with `.*` between the words, keep it linear in the length of the command.
     """
     readings = (_loosen(text), _loosen(text.replace("\\", "/")))
     return any(_GIT_WORD.search(t) for t in readings) and \
@@ -1955,6 +1988,11 @@ class _Walk:
     def __init__(self, base: pathlib.Path):
         self.base = base
         self.commits: list[pathlib.Path | _Maybe | None] = []
+        #: Where the shell may run text the walk does not read: a program outside
+        #: `_RUNS_NO_TEXT`, a word that is not literal, a compound that is not only a
+        #: sequence. Empty means every word in the command is data, so the net in
+        #: `commit_directories` has nothing that could run what it names.
+        self.runs_text: list[pathlib.Path | None] = []
         self.vars: dict[str, str | None] = {}
         self.funcs: dict[str, tuple] = {}  # name: (body, defined only on some paths)
         self.steps = 0
@@ -2027,9 +2065,15 @@ class _Walk:
         self.globs_changed = True  # and any glob option (STAKES-003)
 
     def _maybe_commit(self, *directories: pathlib.Path | None) -> None:
-        """Text that may run a commit the walk cannot see: judge where it starts, and MAYBE."""
+        """Text that may run a commit the walk cannot see: judge where it starts, as a
+        commit there and as text that may move on from there (`_Maybe`)."""
         self.commits.extend(directories)
-        self.commits.append(MAYBE)
+        self.commits.extend(_Maybe(directory) for directory in directories)
+
+    def _note_text(self, states: set, program: str | None, words: list) -> None:
+        """Record where text the walk does not read may run (`runs_text`)."""
+        if program not in _RUNS_NO_TEXT or not _literal(words):
+            self.runs_text.extend(state[0] for state in states)
 
     def _nested(self, script: tuple[str, bool], dialect: str,
                 directory: pathlib.Path | None, state: tuple) -> None:
@@ -2124,6 +2168,8 @@ class _Walk:
         if self.steps > _MAX_STEPS or time.monotonic() > self.deadline:
             raise RuntimeError("command too complex to model")
         kind = node[0]
+        if kind not in _SEQUENCING:
+            self._note_text(states, None, [])
         if kind == "simple":
             return self._simple(node, states)
         if kind == "ps":
@@ -2421,6 +2467,8 @@ class _Walk:
 
         def one(state: tuple) -> set:
             fields = [f for w in words for f in self._fields(w, state)]
+            self._note_text({state}, _program(fields[0]) if fields else "cd",
+                            assigns + words + extra)
             if fields:
                 # `D=v cmd`: a function or `eval` sees D=v and an external program does not,
                 # and bash restores D after. Rather than model which, D is unknown from here.
@@ -2707,6 +2755,7 @@ class _Walk:
                 self.vars[key] = None
                 return out
             fields = [f for w in words for f in self._fields(w, state, split=False)]
+            self._note_text({state}, _program(fields[0]) if fields else "cd", words)
             return self._ps_run(fields, state, called) if fields else {state[:3] + ("S",)}
 
         return self._per_state(states, one)
@@ -2812,13 +2861,14 @@ def commit_directories(command: str, base: pathlib.Path,
     """The directory each `git commit` in `command` would run in, starting from `base`.
 
     Empty when no commit would run. None stands for a commit whose directory the command
-    does not let us know, MAYBE for text that may run a commit the walk cannot see
+    does not let us know, a `_Maybe` for text that may run a commit the walk cannot see
     (`_commit_roots` judges the two differently). `dialect` is `bash` or `ps`
     (PowerShell). Fails closed twice over: when the walk raises (a bound, recursion, its
     deadline), the commits it already found are kept and None is added, since the
     directory it had reached is lost; when it finds no commit but the text names one
-    (`_names_a_commit`), MAYBE is returned, because something the walk does not model may
-    run it.
+    (`_names_a_commit`), a `_Maybe` is returned for each place the walk saw that may run
+    text it does not read (`_Walk.runs_text`), starting where that place runs. Text that
+    reaches only programs that run none (`cat > notes.md <<'EOF'`) is data, so it is not.
     """
     walk = _Walk(base)
     try:
@@ -2826,7 +2876,7 @@ def commit_directories(command: str, base: pathlib.Path,
     except Exception:  # noqa: BLE001 (a fault in the model must not hide a commit)
         walk.commits.append(None)  # where the walk had got to is lost: judge every open run
     if not walk.commits and _names_a_commit(command):
-        walk.commits.append(MAYBE)
+        walk.commits.extend(_Maybe(directory) for directory in walk.runs_text)
     return list(dict.fromkeys(walk.commits))
 
 
