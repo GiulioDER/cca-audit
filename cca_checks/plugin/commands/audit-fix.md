@@ -1611,6 +1611,14 @@ finding of its L2.5, P1 included: none of them was fixed. It is a CCA run like a
 owes every layer a fixing run of its tier owes, and the commit guard and the Stop hook hold it to that. What differs
 is where its findings come from and how they are verified.
 
+A first run closed before 0.18.2 left a summary with no `prior_attempts`: its parked findings were
+left out of its pool and counted in its `human_pending`. Each time such a summary is read,
+`pipeline deferred`, `--write` and `start` add them to the pool from the ledger's parked rows and
+the run's stored L4, with their `attempts` as `prior_attempts`, and take one per parked fix off
+`human_pending`; the stored file is left as that close wrote it. Those rows predate `attempts`, so
+until each parked fix's last row carries them (§ Step 6: append the row again), that run alone is
+not offered, and `--write` and `start` refuse it with the reason. Other runs are unaffected.
+
 If `no-fix` was passed, run `python -m cca_checks pipeline deferred`, report what it prints, and
 stop. Never edit or commit.
 

@@ -28,6 +28,7 @@ from conftest import (
     write_output,
 )
 
+from cca_checks import deferred
 from cca_checks import pipeline_state as ps
 
 
@@ -1209,6 +1210,160 @@ def test_a_deferred_run_leaves_a_parked_finding_to_a_human(git_repo):
     _close_child(git_repo)
     s = _summary_of(git_repo, "child")
     assert s["pool"] == [] and s["prior_attempts"] == {} and s["human_pending"] == 1
+
+
+def _closed_before_0182(repo, *, resupplied=True):
+    """The closed run `parent` as 0.18.1 left it: a summary with no `prior_attempts`, whose pool
+    lacks the finding F-1 its parked fix FIX-0 left unfixed and whose `human_pending` counts that
+    fix, and a parked outcome row without attempts. With `resupplied`, the row is then appended
+    again with them, as the refusal below says to. Returns the summary as stored."""
+    closed_parent(repo, human=1, parked=1)
+    path = repo / ".claude/audits/runs/parent/summary.json"
+    s = json.loads(path.read_text(encoding="utf-8"))
+    del s["prior_attempts"]
+    s["pool"] = [i for i in s["pool"] if i != "F-1"]
+    s["human_pending"] += 1
+    path.write_text(json.dumps(s, indent=2) + "\n", encoding="utf-8")
+    ledger = repo / ".claude/audits/AUDITOR_SCORECARD.jsonl"
+    rows = [json.loads(line) for line in ledger.read_text(encoding="utf-8").splitlines()]
+    for row in rows:
+        row.pop("attempts", None)
+    ledger.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    if resupplied:
+        append_ledger(repo, "parent", 0, outcome_rows=1, outcome_result="parked",
+                      attempts=PARKED_ATTEMPTS)
+    return s
+
+
+def test_a_summary_from_before_0182_offers_its_parked_findings(git_repo):
+    """A run closed before parked findings joined the pool has them added when its summary is
+    read: the offer and the L1 file hold them with their attempts, and they no longer wait on a
+    human. The stored summary is left as that close wrote it.
+
+    Red 2026-12-09, two mutations in cca_checks/deferred.py. `found.append(_with_parked_pool(
+    root, raw))` became `found.append(raw)` in load_summaries; failed at `assert [f["id"] for f
+    in offer.pool] == ["F-3", "F-4", "F-5", "F-1"]` (F-1 missing). `- fixes_parked` became
+    `- len(_parked_rows(root, run_id))`, one per row, in _with_parked_pool; failed at `assert
+    offer.human_pending == 1` (0 == 1).
+    """
+    stored = _closed_before_0182(git_repo)
+    offer, path = ps.write_deferred(".claude/audits/out/L1.json", root=git_repo)
+    assert [f["id"] for f in offer.pool] == ["F-3", "F-4", "F-5", "F-1"]
+    assert offer.human_pending == 1
+    rows = {r["id"]: r for r in json.loads(pathlib.Path(path).read_text(encoding="utf-8"))}
+    assert list(rows) == ["F-3", "F-4", "F-5", "F-1"]
+    assert rows["F-1"]["prior_attempts"] == PARKED_ATTEMPTS
+    assert "prior_attempts" not in rows["F-3"]
+    assert _summary_of(git_repo, "parent") == stored
+
+
+def test_a_summary_with_prior_attempts_is_used_as_stored(git_repo):
+    """A summary 0.18.2 or later wrote already says what was parked, so a parked row appended
+    after its close changes nothing.
+
+    Red 2026-12-09: mutation `if "prior_attempts" in raw or raw.get("mode") == "DEFERRED":`
+    became `if raw.get("mode") == "DEFERRED":` in deferred._with_parked_pool; failed at
+    `assert [f["id"] for f in offer.pool] == ["F-2", "F-3", "F-4"]` (F-1 appended).
+    """
+    closed_parent(git_repo)
+    path = git_repo / ".claude/audits/runs/parent/L4.json"
+    path.write_text(json.dumps([{"fix_id": "FIX-0", "finding": "F-1"}]), encoding="utf-8")
+    append_ledger(git_repo, "parent", 0, outcome_rows=1, outcome_result="parked",
+                  attempts=PARKED_ATTEMPTS)
+    offer = ps.deferred_report(root=git_repo)
+    assert [f["id"] for f in offer.pool] == ["F-2", "F-3", "F-4"]
+    assert offer.human_pending == 0
+
+
+def test_a_summary_from_before_0182_without_attempts_is_refused_alone(git_repo):
+    """A parked row of an old run that gives no attempts refuses that run's pool, naming the
+    cause and the remedy, at the offer, `--write` and `start`; another run's summary still loads
+    and is still offered.
+
+    Red 2026-12-09, two mutations in cca_checks/deferred.py, each failing at `assert not
+    offer.offered` (True, recommendation SKIP on the stored pool): `return raw` inserted before
+    the PARKED_REFUSED return of the `with_parked` handler in _with_parked_pool, and `return
+    str(refused)` became `pass` in why_not_offered.
+    """
+    _closed_before_0182(git_repo, resupplied=False)
+    runs = git_repo / ".claude/audits/runs"
+    (runs / "other").mkdir()
+    (runs / "other" / "L2.json").write_bytes((runs / "parent" / "L2.json").read_bytes())
+    other = {**_summary_of(git_repo, "parent"), "run_id": "other", "prior_attempts": {},
+             "human_pending": 0, "completed_utc": "2000-01-01T00:00:00Z"}
+    (runs / "other" / "summary.json").write_text(json.dumps(other), encoding="utf-8")
+    offer = ps.deferred_report("parent", root=git_repo)
+    assert not offer.offered
+    assert "gives no attempts" in offer.reasons[0]
+    assert "Append the row again" in offer.reasons[0]
+    assert offer.other_pools == ["other"] and offer.unreadable == []
+    with pytest.raises(ps.RecordRefused, match="gives no attempts"):
+        ps.write_deferred(".claude/audits/out/L1.json", run_id="parent", root=git_repo)
+    with pytest.raises(ps.RecordRefused, match="gives no attempts"):
+        ps.start("STANDARD", mode="DEFERRED", parent="parent", root=git_repo)
+    assert ps.load(git_repo) is None
+    assert ps.deferred_report("other", root=git_repo).offered
+
+
+def _deferred_l2(repo, ids):
+    """An L2 file holding the stored L2 objects of run `parent` for `ids`, in that order."""
+    stored = {f["id"]: f for f in json.loads(
+        (repo / ".claude/audits/runs/parent/L2.json").read_bytes())}
+    return write_output(repo, [stored[i] for i in ids])
+
+
+def test_a_deferred_run_after_a_summary_from_before_0182_holds_its_parked_findings(git_repo):
+    """`start --mode DEFERRED` takes the rebuilt pool: its L2 must hold the parked finding too.
+
+    Red 2026-12-09: mutation `found.append(_with_parked_pool(root, raw))` became
+    `found.append(raw)` in deferred.load_summaries; failed at the first
+    `pytest.raises(ps.RecordRefused, match="lacks F-1")` (DID NOT RAISE RecordRefused).
+    """
+    _closed_before_0182(git_repo)
+    ps.start("STANDARD", mode="DEFERRED", parent="parent", run_id="child", root=git_repo)
+    ps.record("L1", output=write_output(git_repo), root=git_repo)
+    with pytest.raises(ps.RecordRefused, match="lacks F-1"):
+        ps.record("L2", counts={"unique": 3},
+                  output=_deferred_l2(git_repo, ["F-3", "F-4", "F-5"]), root=git_repo)
+    ps.record("L2", counts={"unique": 4},
+              output=_deferred_l2(git_repo, ["F-3", "F-4", "F-5", "F-1"]), root=git_repo)
+
+
+def test_a_deferred_run_refuses_l2_when_its_parents_parked_row_loses_its_attempts(git_repo):
+    """A parked row appended without attempts after the deferred run started refuses its L2
+    with the cause, rather than holding it to a pool without the parked finding.
+
+    Red 2026-12-09: mutation `if summary.get(deferred.PARKED_REFUSED):` became `if False:` in
+    pipeline_state._held_to_pool; failed at `pytest.raises(ps.RecordRefused, match="gives no
+    attempts")` (DID NOT RAISE RecordRefused: the L2 matched the stored pool).
+    """
+    _closed_before_0182(git_repo)
+    ps.start("STANDARD", mode="DEFERRED", parent="parent", run_id="child", root=git_repo)
+    ps.record("L1", output=write_output(git_repo), root=git_repo)
+    append_ledger(git_repo, "parent", 0, outcome_rows=1, outcome_result="parked")
+    with pytest.raises(ps.RecordRefused, match="gives no attempts"):
+        ps.record("L2", counts={"unique": 3},
+                  output=_deferred_l2(git_repo, ["F-3", "F-4", "F-5"]), root=git_repo)
+
+
+def test_a_deferred_runs_summary_from_before_0182_is_not_rebuilt(git_repo):
+    """A deferred run's parked finding waits on a human, so its old summary is read as stored.
+
+    Red 2026-12-09: mutation `if "prior_attempts" in raw or raw.get("mode") == "DEFERRED":`
+    became `if "prior_attempts" in raw:` in deferred._with_parked_pool; failed at `assert
+    loaded == stored` (the loaded summary carried `parked_refused`).
+    """
+    closed_parent(git_repo)
+    _child_to_l5(git_repo, "parent")
+    append_ledger(git_repo, "child", 0, outcome_rows=1, outcome_result="parked",
+                  attempts=PARKED_ATTEMPTS)
+    _close_child(git_repo)
+    path = git_repo / ".claude/audits/runs/child/summary.json"
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    del stored["prior_attempts"]
+    path.write_text(json.dumps(stored), encoding="utf-8")
+    loaded = next(s for s in deferred.load_summaries(git_repo)[0] if s["run_id"] == "child")
+    assert loaded == stored
 
 
 def test_abort_writes_no_summary(git_repo):

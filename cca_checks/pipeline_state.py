@@ -1030,6 +1030,11 @@ def _held_to_pool(state: PipelineState, findings: list, root) -> None:
             ".claude/audits/runs/, so this deferred run's L2 cannot be checked against its pool; "
             "restore that summary, or abort this run"
         )
+    if summary.get(deferred.PARKED_REFUSED):
+        raise layer_outputs.ShapeError(
+            f"the pool of parent run {state.parent} cannot be loaded "
+            f"({summary[deferred.PARKED_REFUSED]})"
+        )
     try:
         pool = {f["id"]: f.get("priority") for f in deferred.findings_for(root, summary)}
     except LookupError as exc:
@@ -1546,12 +1551,14 @@ def _write_summary(state: PipelineState, root) -> None:
     made as `prior_attempts`, and no longer waits on a human. A deferred run is never offered
     another pass, so what it parks still does.
     """
+    pool = deferred.pool_ids(_stored_json(state, "L2.5", root),
+                             _stored_json(state, "L3", root), no_fix=state.no_fix)
     parked: dict[str, list[dict]] = {}
     if state.mode != "DEFERRED":
         l4 = _stored_json(state, "L4", root)
         try:
-            parked = deferred.parked_attempts(
-                root, state.run_id, layer_outputs.l4_fixes(l4) if l4 is not None else [])
+            pool, parked = deferred.with_parked(
+                root, state.run_id, pool, layer_outputs.l4_fixes(l4) if l4 is not None else [])
         except ValueError as exc:
             raise RecordRefused(str(exc)) from exc
     summary = {
@@ -1560,10 +1567,7 @@ def _write_summary(state: PipelineState, root) -> None:
         "base_tree": state.base_tree,
         "commit": _commit_of(root, "HEAD"), "parent": state.parent,
         "completed_utc": core.now(),
-        "pool": list(dict.fromkeys(
-            deferred.pool_ids(_stored_json(state, "L2.5", root),
-                              _stored_json(state, "L3", root), no_fix=state.no_fix)
-            + list(parked))),
+        "pool": pool,
         "prior_attempts": parked,
         "human_pending": (_layer_count(state, "L2.5", "uncertain") or 0)
         + (deferred.parked_count(root, state.run_id) if state.mode == "DEFERRED" else 0)
