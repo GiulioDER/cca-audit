@@ -183,10 +183,22 @@ def pool_output(repo, parent="parent") -> tuple[str, list[str]]:
     return write_output(repo, [stored[i] for i in pool]), list(pool)
 
 
+#: The repair cycles a parked outcome row reports, as Step 6 of audit-fix.md writes them.
+PARKED_ATTEMPTS = [
+    {"attempt": 1, "gate": "L5", "changed": "app.py:1", "verdict": "FAIL",
+     "reject_reason": "test_app failed: the guard returned early"},
+    {"attempt": 2, "gate": "L5.5", "changed": "app.py:1", "verdict": "REGRESSION_RISK",
+     "reject_reason": "the new branch skips the lock"},
+    {"attempt": 3, "gate": "L6", "changed": "app.py:2", "verdict": "REVISE",
+     "reject_reason": "the fix moves the check past the write"},
+]
+
+
 def append_ledger(repo, run_id, n, *, outcome_rows=0, outcome_result="fixed",
-                  verdict="CONFIRMED") -> None:
+                  verdict="CONFIRMED", attempts=None) -> None:
     """`n` verdict rows (each `verdict`) and `outcome_rows` outcome rows for `run_id` in the
-    disposition ledger. L2.5 tallies the rows per verdict, so each must match its count."""
+    disposition ledger. L2.5 tallies the rows per verdict, so each must match its count. An
+    outcome row carries `attempts` when it is given."""
     path = pathlib.Path(repo) / ".claude" / "audits" / "AUDITOR_SCORECARD.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as fh:
@@ -195,14 +207,18 @@ def append_ledger(repo, run_id, n, *, outcome_rows=0, outcome_result="fixed",
                                  "category": "x", "verdict": verdict,
                                  "fix_id": f"FIX-{i}"}) + "\n")
         for i in range(outcome_rows):
-            fh.write(json.dumps({"run_id": run_id, "fix_id": f"FIX-{i}",
-                                 "result": outcome_result,
-                                 "architect_verdict": "APPROVED"}) + "\n")
+            row = {"run_id": run_id, "fix_id": f"FIX-{i}", "result": outcome_result,
+                   "architect_verdict": "APPROVED"}
+            if attempts is not None:
+                row["attempts"] = attempts
+            fh.write(json.dumps(row) + "\n")
 
 
-def closed_parent(repo, *, run_id="parent", p2_deferred=0, p3=3, human=0, parked=0) -> str:
+def closed_parent(repo, *, run_id="parent", p2_deferred=0, p3=3, human=0, parked=0,
+                  attempts=PARKED_ATTEMPTS) -> str:
     """A closed STANDARD run: fixes F-1, defers `p2_deferred` CONFIRMED P2s at L3 and `p3` P3s
-    at L2.5, leaves `human` UNCERTAIN, and logs `parked` parked outcomes. Returns its run id."""
+    at L2.5, and leaves `human` UNCERTAIN. With `parked` (0 or 1) its fix FIX-0 of F-1 is
+    parked, the outcome row carrying `attempts`. Returns its run id."""
     # Imported here, not at the top: this module's docstring promises that the hole tests run
     # unchanged against a baseline where `cca_checks.pipeline_state` does not exist.
     from cca_checks import pipeline_state as ps
@@ -225,14 +241,16 @@ def closed_parent(repo, *, run_id="parent", p2_deferred=0, p3=3, human=0, parked
               output=plan_output(repo, to_fix=1, deferred=p2_deferred), root=repo)
     app = pathlib.Path(repo) / "app.py"
     app.write_text(app.read_text(encoding="utf-8") + f"# fixed by {run_id}\n", encoding="utf-8")
-    ps.record("L4", fixes=1, output=write_output(repo), root=repo)
+    l4 = [{"fix_id": "FIX-0", "finding": finding_id(1)}] if parked else None
+    ps.record("L4", fixes=1, output=write_output(repo, l4), root=repo)
     ps.record("L5", detail="green", root=repo)
     ps.record("L5.4", detail="fix audit", source="tool", root=repo)
     ps.record("L5.5", detail="all SAFE", root=repo)
     ps.record("L5.6", detail="1 RED", source="tool", root=repo)
     ps.record("L6", detail="APPROVED", root=repo)
     _git(repo, "commit", "-qam", f"fix: audit fixes from CCA ({run_id})")
-    append_ledger(repo, run_id, 0, outcome_rows=parked, outcome_result="parked")
+    append_ledger(repo, run_id, 0, outcome_rows=parked, outcome_result="parked",
+                  attempts=attempts)
     ps.close(root=repo)
     return run_id
 

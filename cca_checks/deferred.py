@@ -40,8 +40,8 @@ def pool_ids(l25, l3, *, no_fix: bool = False) -> list[str]:
     return list(dict.fromkeys(ids))
 
 
-def parked_count(root, run_id: str) -> int:
-    """Outcome rows for `run_id` whose result is `parked`: findings left to a human at Step 6.
+def _parked_rows(root, run_id: str) -> list[dict]:
+    """Outcome rows for `run_id` whose result is `parked`, in ledger order.
 
     Read as `utf-8-sig`, like the pipeline's own ledger reader: a ledger created by Windows
     PowerShell 5.1 starts with a BOM, which would make its first row unparseable here.
@@ -50,8 +50,8 @@ def parked_count(root, run_id: str) -> int:
     try:
         lines = path.read_text(encoding="utf-8-sig").splitlines()
     except OSError:
-        return 0
-    count = 0
+        return []
+    rows = []
     for line in lines:
         try:
             row = json.loads(line)
@@ -59,8 +59,48 @@ def parked_count(root, run_id: str) -> int:
             continue
         if isinstance(row, dict) and "verdict" not in row and \
                 str(row.get("run_id")) == run_id and row.get("result") == "parked":
-            count += 1
-    return count
+            rows.append(row)
+    return rows
+
+
+def parked_count(root, run_id: str) -> int:
+    """Outcome rows for `run_id` whose result is `parked`: in a deferred run, findings left to a
+    human at Step 6."""
+    return len(_parked_rows(root, run_id))
+
+
+def _attempt_rows(value) -> bool:
+    """Whether `value` is a non-empty list of journal rows, each naming its gate and why the
+    attempt was rejected: what a later try needs in order not to repeat it."""
+    return isinstance(value, list) and bool(value) and all(
+        isinstance(r, dict) and all(isinstance(r.get(k), str) and r[k]
+                                    for k in ("gate", "reject_reason"))
+        for r in value)
+
+
+def parked_attempts(root, run_id: str, fixes: list[dict]) -> dict[str, list[dict]]:
+    """Each finding a parked fix of `run_id` left unfixed, mapped to the attempts that fix made.
+
+    `fixes` is the run's L4 as `layer_outputs.l4_fixes` reads it; a parked fix stays in L4, so
+    it names the findings. The last outcome row of a fix id counts, so a row appended again
+    corrects an earlier one in this append-only ledger. Raises ValueError for a parked fix L4
+    does not hold, or whose row gives no attempts: the deferred pass would retry it blind.
+    """
+    latest = {str(r.get("fix_id")): r for r in _parked_rows(root, run_id)}
+    out: dict[str, list[dict]] = {}
+    for fix_id, row in latest.items():
+        findings = [f["finding"] for f in fixes if str(f.get("fix_id")) == fix_id]
+        if not findings:
+            raise ValueError(f"parked fix {fix_id} is not in this run's L4, so the findings "
+                             "it leaves unfixed are unknown; record L4 with it")
+        if not _attempt_rows(row.get("attempts")):
+            raise ValueError(
+                f"the parked outcome row of {fix_id} gives no attempts: a list of its "
+                "FIX_JOURNAL rows, each with a gate and a reject_reason. Append the row "
+                "again with them; the last row of a fix id counts")
+        for finding in findings:
+            out[finding] = row["attempts"]
+    return out
 
 
 def load_summaries(root) -> tuple[list[dict], list[str]]:
@@ -78,17 +118,26 @@ def load_summaries(root) -> tuple[list[dict], list[str]]:
         # loaded: `findings_for` builds a path from its run id, so trusting the file's word
         # over its directory would let one run's summary read another run's L2 file. Nor is
         # one whose pool holds a non-string or whose `human_pending` is not an int (`bool`
-        # is not one): the rules below would raise TypeError on it.
+        # is not one): the rules below would raise TypeError on it. Nor one whose
+        # `prior_attempts` are not attempt rows of pool findings: `findings_for` hands them on.
         if not isinstance(raw, dict) or not isinstance(raw.get("run_id"), str) \
                 or not isinstance(raw.get("pool"), list) \
                 or not all(isinstance(i, str) for i in raw["pool"]) \
                 or type(raw.get("human_pending")) is not int \
+                or not _prior_attempts_fit(raw) \
                 or raw["run_id"] != path.parent.name or raw.get("schema") != SUMMARY_SCHEMA:
             unreadable.append(path.as_posix())
             continue
         found.append(raw)
     found.sort(key=lambda s: (str(s.get("completed_utc", "")), s["run_id"]))
     return found, unreadable
+
+
+def _prior_attempts_fit(raw: dict) -> bool:
+    """Whether a summary's `prior_attempts`, absent before it existed, map pool ids to attempts."""
+    prior = raw.get("prior_attempts", {})
+    return isinstance(prior, dict) and all(
+        i in raw["pool"] and _attempt_rows(rows) for i, rows in prior.items())
 
 
 def consumed_by(parent: str, summaries) -> str | None:
@@ -118,7 +167,8 @@ def why_not_offered(summary: dict, summaries) -> str | None:
 
 
 def findings_for(root, summary: dict) -> list[dict]:
-    """The run's stored L2 objects for exactly its pool ids, in pool order.
+    """The run's stored L2 objects for exactly its pool ids, in pool order; a finding parked at
+    the repair cap also carries `prior_attempts`, the brief of what its fix tried.
 
     Parsed from bytes, as `record` parsed the file: `json.loads` on bytes accepts a UTF-8
     BOM (Windows PowerShell 5.1 writes one) and on text it does not, and `_store_output`
@@ -139,7 +189,9 @@ def findings_for(root, summary: dict) -> list[dict]:
     missing = [i for i in summary["pool"] if i not in by_id]
     if missing:
         raise LookupError(f"run {summary['run_id']}'s L2 file lacks pool ids {', '.join(missing)}")
-    return [by_id[i] for i in summary["pool"]]
+    prior = summary.get("prior_attempts", {})
+    return [{**by_id[i], "prior_attempts": prior[i]} if i in prior else by_id[i]
+            for i in summary["pool"]]
 
 
 @dataclass

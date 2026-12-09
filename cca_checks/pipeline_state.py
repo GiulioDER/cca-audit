@@ -1541,17 +1541,33 @@ def _write_summary(state: PipelineState, root) -> None:
     judges STALE against it: `commit` already holds this run's own fixes, so a finding those
     fixes removed would read there as never present. Readers use `.get`, so the key is an
     addition within schema 1.
+
+    A finding parked at the repair cap joins the pool of a first run, with the attempts its fix
+    made as `prior_attempts`, and no longer waits on a human. A deferred run is never offered
+    another pass, so what it parks still does.
     """
+    parked: dict[str, list[dict]] = {}
+    if state.mode != "DEFERRED":
+        l4 = _stored_json(state, "L4", root)
+        try:
+            parked = deferred.parked_attempts(
+                root, state.run_id, layer_outputs.l4_fixes(l4) if l4 is not None else [])
+        except ValueError as exc:
+            raise RecordRefused(str(exc)) from exc
     summary = {
         "schema": deferred.SUMMARY_SCHEMA, "run_id": state.run_id, "tier": state.tier,
         "mode": state.mode, "no_fix": state.no_fix, "base_commit": state.base_commit,
         "base_tree": state.base_tree,
         "commit": _commit_of(root, "HEAD"), "parent": state.parent,
         "completed_utc": core.now(),
-        "pool": deferred.pool_ids(_stored_json(state, "L2.5", root),
-                                  _stored_json(state, "L3", root), no_fix=state.no_fix),
+        "pool": list(dict.fromkeys(
+            deferred.pool_ids(_stored_json(state, "L2.5", root),
+                              _stored_json(state, "L3", root), no_fix=state.no_fix)
+            + list(parked))),
+        "prior_attempts": parked,
         "human_pending": (_layer_count(state, "L2.5", "uncertain") or 0)
-        + deferred.parked_count(root, state.run_id) + len(disputed_fps(state, root)),
+        + (deferred.parked_count(root, state.run_id) if state.mode == "DEFERRED" else 0)
+        + len(disputed_fps(state, root)),
         # False positives the L6 architect rejected: reported as disputed, UNCERTAIN → human.
         "disputed_fp": disputed_fps(state, root),
         "prior_block": prior_block_counts(state, root),
