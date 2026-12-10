@@ -24,6 +24,9 @@ JOURNAL = "fixaudit-journal.jsonl"
 LEDGER = pathlib.Path(".claude/audits/FIXAUDIT_LEDGER.jsonl")
 #: A finding that stays CONFIRMED through this many repair cycles is parked, not retried.
 CAP = 3
+#: A finding the first run parked at CAP gets this many more cycles in the deferred run that
+#: retries it with the brief of its attempts; past that it is left to a human.
+CARRIED_CAP = 1
 
 
 def _append(path: pathlib.Path, rows: list[dict]) -> None:
@@ -89,9 +92,22 @@ def cycles(root: pathlib.Path, run_id: str) -> dict[str, int]:
     return counts
 
 
+def caps(root: pathlib.Path, run_id: str) -> dict[str, int]:
+    """The cap of each finding that does not have the full CAP: in a deferred run, each finding
+    its parent parked at the cap, whose count would otherwise start again at zero."""
+    from . import deferred
+    state = pipeline_state.load(root)
+    if state is None or state.run_id != run_id or state.mode != "DEFERRED" or not state.parent:
+        return {}
+    summaries, _ = deferred.load_summaries(root)
+    parent = next((s for s in summaries if s["run_id"] == state.parent), {})
+    return dict.fromkeys(parent.get("prior_attempts", {}), CARRIED_CAP)
+
+
 def parked(root: pathlib.Path, run_id: str) -> set[str]:
-    """Findings that reached the cap, plus any the journal parks outright."""
-    held = {finding for finding, n in cycles(root, run_id).items() if n >= CAP}
+    """Findings that reached their cap, plus any the journal parks outright."""
+    cap = caps(root, run_id)
+    held = {finding for finding, n in cycles(root, run_id).items() if n >= cap.get(finding, CAP)}
     return held | {row["finding"] for row in _rows(root, run_id) if row.get("verdict") == "PARKED"}
 
 
@@ -424,8 +440,9 @@ def _journal_cli(root: pathlib.Path, state, a: argparse.Namespace) -> list[str]:
             _blocking(f) and f["fix_id"] == a.fix_id
             for f in kept.get(a.pass_no, {}).get("findings", [])):
         reasons.append(f"pass {a.pass_no} confirmed no P1 or P2 in {a.fix_id}")
-    if a.verdict == "PARKED" and cycles(root, state.run_id).get(a.finding, 0) < CAP:
-        reasons.append(f"{a.finding} is parked only after {CAP} confirmed cycles; it has "
+    cap = caps(root, state.run_id).get(a.finding, CAP)
+    if a.verdict == "PARKED" and cycles(root, state.run_id).get(a.finding, 0) < cap:
+        reasons.append(f"{a.finding} is parked only after {cap} confirmed cycles; it has "
                        f"{cycles(root, state.run_id).get(a.finding, 0)}")
     if not a.reason.strip():
         reasons.append("--reason is empty")

@@ -9,6 +9,7 @@ import pytest
 from conftest import (
     _git,
     append_ledger,
+    closed_parent,
     findings_output,
     load_hook,
     plan_output,
@@ -61,6 +62,23 @@ def test_the_third_cycle_parks_the_finding(tmp_path):
     _j(tmp_path, "F-1", "CONFIRMED", 3)
     _j(tmp_path, "F-2", "PARKED", 1)
     assert fr.parked(tmp_path, RUN) == {"F-1", "F-2"}
+
+
+def test_a_finding_parked_in_the_first_run_parks_after_one_deferred_cycle(git_repo):
+    """Invariant: a finding the first run parked at the cap gets one more repair cycle in the
+    deferred run that retries it, not a fresh three; a finding new to the deferred pool keeps
+    the full cap. Failure mode (marimo run 20261209T151602Z): the deferred pass restarted the
+    count, so BUG-001, already parked after three cycles, entered another three-cycle loop.
+    Red 2026-12-10, tests/test_fixaudit_record.py::test_a_finding_parked_in_the_first_run_parks_after_one_deferred_cycle:
+    against 3577bb4 (`parked` held a finding only at `n >= CAP`); failed
+    `assert set() == {'F-1'}`."""
+    closed_parent(git_repo, parked=1)
+    ps.start("STANDARD", mode="DEFERRED", parent="parent", run_id="child", root=git_repo)
+    fr.journal(git_repo, "child", finding="F-1", fix_id="FIX-1", pass_no=1,
+               verdict="CONFIRMED", reason="r")
+    fr.journal(git_repo, "child", finding="F-3", fix_id="FIX-2", pass_no=1,
+               verdict="CONFIRMED", reason="r")
+    assert fr.parked(git_repo, "child") == {"F-1"}
 
 
 def test_side_ledger_rows_never_reach_the_disposition_ledger(tmp_path):
