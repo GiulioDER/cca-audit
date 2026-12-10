@@ -401,3 +401,23 @@ def test_every_l54_handoff_passes_the_skipped_reasons():
     codex = _flat(CODEX)
     assert "other hunks still reach `delta_hunks`" in codex
     assert "hand the skipped paths with their reasons" in codex
+
+
+def test_step_4_gives_each_fix_its_own_agent():
+    """Invariant: Step 4 dispatches one fixer agent per fix, those with disjoint files in one
+    message. Failure mode (marimo deferred run, 2026-12-09): Step 4 named no dispatch, so one
+    agent took every SQL fix and every other fix waited on it.
+    Red 2026-12-10: against audit-fix.md at 3577bb4; failed
+    `assert '**One fixer agent per fix.**' in ...`."""
+    step = _flat(_section(PIPELINE, "## Step 4", "## Step 5"))
+    assert "**One fixer agent per fix.**" in step
+    assert "files do not overlap in ONE message" in step
+    assert "each still get their own agent, run one after another" in step
+
+
+def test_the_cap_prose_states_the_carried_cap_the_code_uses():
+    """Invariant: the prose's deferred-run budget is the code's CARRIED_CAP.
+    Red 2026-12-10: against audit-fix.md at 3577bb4; failed
+    `assert 'gets **1** more cycle there' in ...`."""
+    budget = _flat(_section(PIPELINE, "## Fix Attempt Budget", "## Step 4"))
+    assert f"gets **{fixaudit_record.CARRIED_CAP}** more cycle there" in budget

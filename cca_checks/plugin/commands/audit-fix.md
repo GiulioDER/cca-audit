@@ -965,6 +965,9 @@ cannot ping-pong between gates and burn 3×3 cycles.
   fix audit finding, L5.5 REGRESSION_RISK/SCOPE_CREEP, L6 REVISE) sends that finding back for another
   edit. For L5.4 the code keeps its own count as well (§ Step 5.4, The cap).
 - Cap = **3 total** repair cycles per finding across ALL gates combined.
+- A finding the first run parked comes to the deferred run with its `prior_attempts` and gets
+  **1** more cycle there, not a fresh 3 (the code counts it the same way, § Step 5.4); when that
+  cycle fails it is `UNCERTAIN → human`.
 - On the 3rd exhausted attempt: **park** the finding: revert its partial edit, drop it from the
   active fix set, and **continue fixing the other findings.** In a first run (any mode but
   DEFERRED) a parked finding goes to the deferred pool, with its FIX_JOURNAL rows as the brief of
@@ -1006,7 +1009,15 @@ A red proof aimed at a sibling site names that directory:
 `--proof <FINDING>=<nodeid>@.claude/audits/.fixaudit_snapshot/siblings`. Siblings added later go in a
 new directory (`siblings-2`, ...), since a snapshot replaces its directory.
 
-Per fix: Read current file → apply via Edit → note which finding ID it resolves.
+**One fixer agent per fix.** Never hand several fixes to one agent: a single agent working
+through a cluster runs for the whole cluster's time, every other fix waits on it, and a repair
+for one finding lands in a tangle of edits for the others. Launch the fixers of fixes whose
+files do not overlap in ONE message (parallel Agent calls). Fixes that share a file each still
+get their own agent, run one after another, so two agents never edit one file at once. Each
+fixer gets its finding, its files, the Rules below, and the finding's FIX_JOURNAL rows or
+`prior_attempts` when it has them. It reads the current file, applies the fix via Edit, and
+returns its L4 entry (below); you write L4.json from the entries.
+
 
 Rules:
 - Minimal diffs — fix ONLY what was CONFIRMED. No refactoring of unrelated code. No test-structure

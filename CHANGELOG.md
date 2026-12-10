@@ -19,6 +19,16 @@ ledger's parked rows and the run's stored L4, and take one per parked fix off `h
 the stored file is not rewritten. Such a run's parked rows predate `attempts`, so until each is
 appended again with them, that run alone is refused with the reason, and other runs still load.
 
+**A deferred run gives a finding its parent parked one more repair cycle, not three.** The
+cap restarted at zero in the deferred run, so a finding parked after three confirmed cycles
+could go through three more. `fixaudit_record.caps` now gives each finding in the parent's
+`prior_attempts` a cap of `CARRIED_CAP` (1); after it, the finding is parked and left to a human.
+
+**Step 4 of `/audit-fix` gives each fix its own fixer agent.** It named no dispatch, so one
+agent could take a whole cluster of fixes while every other fix waited on it. Fixes whose files
+do not overlap now get parallel agents in one message; fixes that share a file get one agent
+each, run one after another.
+
 ## [0.18.2] - 2026-12-09
 
 **0.18.1 was tagged on GitHub but never published to PyPI;** its publish run was cancelled
