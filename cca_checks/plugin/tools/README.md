@@ -54,6 +54,14 @@ can fail pre-fix with a domain exception (an injection test failing with
 `OperationalError` *is* the defect manifesting); only symbol-resolution failures
 mean the test never reached the code under test.
 
+A proof of an `access-control` fix (the run's L2 and L4 say which) has a fourth
+verdict, `UNPROVEN`: it stays `RED` only when it declares `--route`,
+`--intruder`, `--owner` and `--control`, the refusal test's source names the
+route and the intruder, the control's names the route and the owner, and the
+control passes before and after the fix. A handler called directly reads
+`UNPROVEN`, as does a target with no route harness. Step 5.6 of `audit-fix.md`
+has the command.
+
 ## Run the tests
 
 They are in this directory, not under `tests/`, because they import the modules

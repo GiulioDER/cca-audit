@@ -224,6 +224,34 @@ an `attach` match goes to `fp-check` with the record as evidence. Never show the
 Layer 1 auditor, and never mark a finding `PRIOR_FP` yourself: `record L2.5` runs the matcher again
 over the recorded L2 and `fp-records.json`, and refuses any PRIOR_FP it does not derive.
 
+### Checkpoint L2.5 findings
+
+Use one finding per verification dispatch, including on deferred runs. The primary agent writes
+checkpoints sequentially. Before starting a finding's check or panel, run
+`python -m cca_checks pipeline checkpoint <id> --begin`. Write its final verdict row as one JSON
+object under `.claude/audits/` and immediately run
+`python -m cca_checks pipeline checkpoint <id> --output <file>`. Save that same row when a finding
+is disposed of without a dispatch. Retain the individual panel and check artifacts required by
+the canonical pipeline.
+
+If Codex flags a finding and control returns, record the observed interruption with
+`python -m cca_checks pipeline checkpoint <id> --blocked "<reason>"`. Continue checks for
+independent findings within their original scope. Leave any work that depends on the blocked
+check pending. A platform flag supplies no finding verdict.
+
+After a turn ends unexpectedly, read `pipeline status` in the same worktree. If the run is paused,
+use `pipeline resume`. Both return the checkpoints. Reuse complete rows with `current: true`.
+An `in_progress` row identifies an unfinished check. If the host identifies that check as
+flagged, record its block and leave it pending for review. If the flag cannot be attributed to one finding, preserve the
+unfinished checkpoints and report the interruption without assigning a cause to a finding.
+Start a fresh check for stale evidence before recording a new result.
+
+After all independent checks are saved, attempt `pipeline record L2.5`. It pauses if a required
+finding is blocked, or if a checkpoint is unfinished or stale, even if the combined verdict file
+is incomplete. Report the paused gate and affected IDs. A blocked finding may be recorded as
+`DEFERRED` only if the existing tier and mode allow it. Build the combined file from the exact
+completed checkpoint rows and follow the existing ledger and gate rules.
+
 Keep verification independent:
 
 1. Give each findings verifier the raw finding and code scope, not another verifier's conclusion.
@@ -242,9 +270,14 @@ Keep verification independent:
 Do not edit during audit or verification. After consolidation, implement only findings eligible
 under the selected tier and arguments.
 
-Keep workspace writes under primary agent control. Delegate a repair only when its files are
-disjoint from every other active repair, give it exactly one confirmed finding, and review its diff
-before accepting it. Use the canonical red then green regression proof for every P1.
+Assign one fixer subagent to each planned fix. Give each fixer its finding, designated files,
+and any applicable journal rows or prior attempts. Run fixes with disjoint files in parallel
+through the subagent queue. Run fixes that share a file in sequence, with a separate fixer for
+each fix. Review the finished fixer's diff before dispatching another fixer that touches those
+files. Use the canonical red then green regression proof for every P1. The proof of
+an `access-control` fix requests the real route as a user who must be refused, with a control test
+where the owner's same request succeeds, and `tautology verify` declares them with `--route`,
+`--intruder`, `--owner` and `--control`; without a route harness it reads UNPROVEN, never passed.
 
 Snapshot only the production files a fix changes, never a test file you add or edit: `tautology
 verify` restores a snapshotted test to its pre-fix content, or deletes it when new, so its proof
@@ -283,9 +316,11 @@ summary, run:
 python -m cca_checks pipeline status --require-complete
 ```
 
-Exit 2 means the run still owes the layers listed under `outstanding_to_close`. Run them, or retire
-the run on the record with `python -m cca_checks pipeline abort --reason "<why>"`. When the only item
-is the instruction to close the run, every layer is done: run `python -m cca_checks pipeline close`,
+Exit 2 means the run remains open. If status shows a paused gate, report the reason and saved
+checkpoints and leave the run open for resume. Otherwise, run the layers listed under
+`outstanding_to_close` or retire the run on the record with
+`python -m cca_checks pipeline abort --reason "<why>"`. When the only item is the instruction
+to close the run, every layer is done. Run `python -m cca_checks pipeline close`,
 then run the status check again. Never report a run this command refuses as complete. This is weaker than the Claude Code Stop hook, which enforces the
 same check without relying on the orchestrator to call it.
 

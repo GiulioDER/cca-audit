@@ -22,6 +22,10 @@ Three verdicts, not two — because "did not pass" is not the same as "proved th
                                                              test imports a symbol the fix
                                                              introduced). Must be reported,
                                                              never counted as proof.
+  UNPROVEN      an access-control proof that does not  -> the red state may come from a
+                request the real route as a refused       direct handler call or a broken
+                user, with the owner's same request       request, not from the missing
+                passing before and after the fix          check. Not proof.
 
 SAFETY: the working tree is mutated only between the stash and the restore, both
 guarded by try/finally, and the restore is verified by hash. The fixed content is
@@ -31,6 +35,7 @@ kill — the recovery path is printed if the hash check ever fails.
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import json
 import os
@@ -49,6 +54,10 @@ MANIFEST = "manifest.json"
 IN_PROGRESS = "verify-in-progress"
 
 RED, TAUTOLOGICAL, INCONCLUSIVE = "RED", "TAUTOLOGICAL", "INCONCLUSIVE"
+UNPROVEN = "UNPROVEN"
+
+#: What an access-control proof declares, one `--<name> KEY=VALUE` flag each.
+ACCESS_FIELDS = ("route", "intruder", "owner", "control")
 
 
 def _sha(p: Path) -> str:
@@ -62,6 +71,7 @@ class ProofResult:
     verdict: str
     detail: str
     snapdir: str = ""   # the snapshot it was judged against; empty for a proof judged elsewhere
+    access: dict | None = None   # an access-control proof's route, users and control
 
     @property
     def is_proof(self) -> bool:
@@ -324,6 +334,127 @@ def verify(proofs: list[tuple[str, str] | tuple[str, str, Path | None]],
     return [ordered[i] for i in sorted(ordered)]
 
 
+# ---------------------------------------------------------------- access control
+
+def _test_source(nodeid: str) -> str | None:
+    """The source of the test function `nodeid` names, signature and fixtures included;
+    None when it is not a Python test this can find."""
+    path, *names = nodeid.split("::")
+    if not names or not path.endswith(".py"):
+        return None
+    names[-1] = names[-1].split("[", 1)[0]          # a parametrize id is not part of the name
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+        tree = ast.parse(text)
+    except (OSError, SyntaxError, ValueError):
+        return None
+    scope: list[ast.stmt] = tree.body
+    found: ast.AST | None = None
+    for name in names:
+        found = next((n for n in scope if isinstance(
+            n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.name == name), None)
+        if found is None:
+            return None
+        scope = found.body
+    return ast.get_source_segment(text, found) if found is not None else None
+
+
+def _access_problem(result: ProofResult, decl: dict[str, str]) -> str | None:
+    """Why the declaration does not show a route-level refusal; None when its text does.
+
+    Checked from the declaration and the two tests' source, before anything runs: the refusal
+    test must request the declared route as the intruder, and the control must request it as
+    the owner, so a test that calls the handler directly never counts.
+    """
+    missing = [f"--{name}" for name in ACCESS_FIELDS if not decl.get(name, "").strip()]
+    if missing:
+        return (f"access-control finding with no route proof declared (missing "
+                f"{', '.join(missing)}): its test must request the real route as a user who "
+                "must be refused, with the owner's same request as a control. A target with "
+                "no route harness leaves this fix unproven")
+    route, intruder, owner, control = (decl[name].strip() for name in ACCESS_FIELDS)
+    if intruder == owner:
+        return f"--intruder and --owner must name two different users, both are {intruder!r}"
+    if control == result.nodeid:
+        return "--control must be another test than the refusal itself, not its own test"
+    for nodeid, user, role in ((result.nodeid, intruder, "refusal"),
+                               (control, owner, "control")):
+        source = _test_source(nodeid)
+        if source is None:
+            return f"cannot read the source of the {role} test {nodeid} to check its request"
+        for needle, what in ((route, "route"), (user, "user")):
+            if needle not in source:
+                return (f"the {role} test {nodeid} never names the declared {what} "
+                        f"{needle!r}; it must make the request through the route as that user")
+    return None
+
+
+def judge_access(results: list[ProofResult], decls: dict[str, dict[str, str]],
+                 keys: set[str], snapdir: Path = DEFAULT_SNAPDIR) -> list[ProofResult]:
+    """Hold each proof of an access-control fix to the route rule; others come back unchanged.
+
+    `keys` are the proof keys (fix and finding ids, upper case) of the run's access-control
+    findings; a proof that declares any field in `decls` is judged too. A RED proof stays RED
+    only when its declaration holds (`_access_problem`) and its control test passes against
+    the pre-fix code and against the fixed code: the owner's request works before the fix,
+    so the red state is the missing check, and still works after it, so the fix did not refuse
+    everyone. Otherwise it is UNPROVEN, never passed.
+    """
+    out: list[ProofResult] = []
+    for r in results:
+        key = r.finding.strip().upper()
+        decl = decls.get(key, {})
+        if key not in keys and not decl:
+            out.append(r)
+            continue
+        access = {name: decl[name].strip() for name in ACCESS_FIELDS if decl.get(name)}
+        judged = ProofResult(r.finding, r.nodeid, r.verdict, r.detail, r.snapdir, access)
+        if r.verdict == RED:
+            problem = _access_problem(r, decl) or _control_problem(r, access["control"],
+                                                                   snapdir)
+            if problem is not None:
+                judged.verdict, judged.detail = UNPROVEN, problem
+        out.append(judged)
+    return out
+
+
+def _control_problem(r: ProofResult, control: str, snapdir: Path) -> str | None:
+    """Why the owner's control does not pass before and after the fix; None when it does."""
+    where = Path(r.snapdir) if r.snapdir else snapdir
+    [before] = verify([(r.finding, control, where)], snapdir)
+    if before.verdict != TAUTOLOGICAL:          # TAUTOLOGICAL here means it passed pre-fix
+        return (f"the owner's control {control} does not pass before the fix ({before.detail}), "
+                "so the refusal is not shown to come from the missing check")
+    after, detail = _run_one(control, [], _target_python())
+    if after != TAUTOLOGICAL:
+        return (f"the owner's control {control} does not pass after the fix ({detail}): "
+                "the fix refuses the owner too")
+    return None
+
+
+def _access_control_keys() -> set[str]:
+    """The proof keys of the open run's access-control findings, upper case: each L2 finding
+    of `defect_class` access-control and every L4 fix id that answers one.
+
+    Empty with no open run or no package. Raises ValueError (a ShapeError) when the run's
+    stored L2 or L4 cannot be read, since then no proof can be shown to owe nothing.
+    """
+    try:
+        from cca_checks import layer_outputs, pipeline_state
+    except ImportError:
+        return set()
+    state = pipeline_state.load(".")
+    if state is None:
+        return set()
+    findings = {str(f["id"]).strip().upper() for f in pipeline_state._stored_l2(state, ".")
+                if f.get("defect_class") == "access-control"}
+    stored = pipeline_state._stored_json(state, "L4", ".")
+    fixes = layer_outputs.l4_fixes(stored) if stored is not None else []
+    answering = {str(f["fix_id"]).strip().upper() for f in fixes
+                 if f.get("fix_id") and str(f.get("finding", "")).strip().upper() in findings}
+    return findings | answering
+
+
 def render(results: list[ProofResult]) -> str:
     out = [f"{'finding':<12} {'verdict':<14} nodeid"]
     for r in results:
@@ -341,6 +472,11 @@ def render(results: list[ProofResult]) -> str:
         out.append("  WARN — these could not run against the pre-fix code (error/not collected). "
                    "Not proof; a human must look:")
         out.extend(f"    {r.finding}: {r.nodeid} — {r.detail}" for r in inc)
+    unproven = [r for r in results if r.verdict == UNPROVEN]
+    if unproven:
+        out.append("  FAIL: these access-control proofs do not show a refusal through the "
+                   "real route. Not proof:")
+        out.extend(f"    {r.finding}: {r.nodeid}: {r.detail}" for r in unproven)
     return "\n".join(out)
 
 
@@ -348,8 +484,10 @@ def _l5_6_entry(results: list[ProofResult]) -> tuple[str, str]:
     red = sum(r.verdict == RED for r in results)
     taut = sum(r.verdict == TAUTOLOGICAL for r in results)
     inc = sum(r.verdict == INCONCLUSIVE for r in results)
-    status = "done" if taut == 0 and inc == 0 else "failed"
-    return status, f"{red} RED, {taut} tautological, {inc} inconclusive"
+    unproven = sum(r.verdict == UNPROVEN for r in results)
+    status = "done" if taut == 0 and inc == 0 and unproven == 0 else "failed"
+    detail = f"{red} RED, {taut} tautological, {inc} inconclusive"
+    return status, detail + (f", {unproven} unproven" if unproven else "")
 
 
 def _planned_p1() -> int:
@@ -445,6 +583,8 @@ def _save_proofs(results: list[ProofResult]) -> None:
         for row, r in zip(rows, results, strict=True):
             if r.snapdir:
                 row["snapdir"] = r.snapdir
+            if r.access:
+                row.update(r.access)
         # A REVISE cycle may re-run only some proofs: keep the earlier verdicts of the rest.
         rerun = {r.finding for r in results}
         try:
@@ -496,6 +636,17 @@ def main(argv: list[str] | None = None) -> int:
                         "pass's) instead of --snapdir. The text after the LAST @ is read as "
                         "SNAPDIR only when it names an existing directory holding a snapshot "
                         "manifest; otherwise the whole text is the node id")
+    for name, what in (("route", "the route the refusal test requests, as the test writes it "
+                                 "(a path such as /orders/ or a route name)"),
+                       ("intruder", "the user the refusal test signs in as, who must be "
+                                    "refused, as the test names it"),
+                       ("owner", "the user who owns the resource, as the control test names "
+                                 "it"),
+                       ("control", "the node id of the test where the owner makes the same "
+                                   "request and succeeds")):
+        v.add_argument(f"--{name}", action="append", default=[], metavar="FINDING=VALUE",
+                       help=f"repeatable; required for the proof of an access-control fix: "
+                            f"{what}")
     v.add_argument("--snapdir", type=Path, default=DEFAULT_SNAPDIR)
     v.add_argument("--json", action="store_true")
     v.add_argument("--record", action="store_true",
@@ -556,8 +707,20 @@ def main(argv: list[str] | None = None) -> int:
             proofs.append((f, n))
     if not proofs:
         raise SystemExit("verify needs at least one --proof FINDING=NODEID")
+    decls: dict[str, dict[str, str]] = {}
+    for name in ACCESS_FIELDS:
+        for spec in getattr(a, name):
+            if "=" not in spec:
+                raise SystemExit(f"--{name} needs FINDING=VALUE, got {spec!r}")
+            key, value = spec.split("=", 1)
+            decls.setdefault(key.strip().upper(), {})[name] = value
+    try:
+        keys = _access_control_keys()
+    except ValueError as exc:
+        raise SystemExit(f"cannot tell which proofs answer an access-control finding: {exc}"
+                         ) from None
 
-    results = verify(proofs, a.snapdir)
+    results = judge_access(verify(proofs, a.snapdir), decls, keys, a.snapdir)
     if a.json:
         print(json.dumps([asdict(r) for r in results], indent=2))
     else:

@@ -128,6 +128,7 @@ class PipelineState:
     client: str | None = None
     auditors: list[str] = field(default_factory=list)
     profile: str = "full"
+    checkpoints: dict = field(default_factory=dict)
 
     def to_json(self) -> dict:
         return {
@@ -140,6 +141,7 @@ class PipelineState:
             "base_commit": self.base_commit, "parent": self.parent,
             "owner_session": self.owner_session,
             "client": self.client, "auditors": self.auditors, "profile": self.profile,
+            "checkpoints": self.checkpoints,
         }
 
     @classmethod
@@ -174,6 +176,7 @@ class PipelineState:
             ),
             client=raw.get("client"), auditors=raw.get("auditors", []),
             profile=str(raw.get("profile", "full")),
+            checkpoints=raw.get("checkpoints", {}),
         )
 
     @property
@@ -990,6 +993,90 @@ def _stored_l2(state: PipelineState, root) -> list:
         ) from exc
 
 
+def finding_checkpoints(state: PipelineState, tree: str | None) -> dict:
+    """Expose the saved evidence and whether it is current for this L2 and tree."""
+    l2_seq = state.layers.get("L2", {}).get("seq")
+    return {
+        finding_id: {
+            **entry,
+            "current": tree is not None and entry["tree"] == tree and entry["l2_seq"] == l2_seq,
+        }
+        for finding_id, entry in state.checkpoints.items()
+    }
+
+
+def checkpoint_finding(finding_id: str, *, blocked: str | None = None, output=None,
+                       root: str | pathlib.Path = ".") -> dict:
+    """Save an in-flight check, a platform block, or the final L2.5 verdict row."""
+    state = load(root)
+    if state is None or state.legacy or "L2" not in state.layers or "L2.5" in state.layers:
+        raise RecordRefused("finding checkpoints require an open run between L2 and L2.5")
+    if state.paused:
+        raise RecordRefused(_PAUSED)
+    try:
+        if finding_id not in {row["id"] for row in _stored_l2(state, root)}:
+            raise RecordRefused(f"{finding_id} was not recorded at L2")
+    except layer_outputs.ShapeError as exc:
+        raise RecordRefused(str(exc)) from exc
+
+    tree = current_tree(state, root)
+    if tree is None:
+        raise RecordRefused("the working tree could not be fingerprinted")
+    entry = {"state": "in_progress", "tree": tree, "l2_seq": state.layers["L2"]["seq"]}
+    if blocked is not None:
+        reason = " ".join(blocked.split())
+        if not reason:
+            raise RecordRefused("a blocked checkpoint needs the observed reason")
+        entry.update(state="blocked", reason=reason)
+    if output is not None:
+        previous = finding_checkpoints(state, tree).get(finding_id)
+        if previous is not None and not previous["current"]:
+            raise RecordRefused(f"{finding_id} checkpoint is stale; begin a fresh check")
+        result = json.loads(_read_output("L2.5", output, root))
+        verdict = result.get("verdict") if isinstance(result, dict) else None
+        if not isinstance(verdict, str) or verdict not in layer_outputs.COUNT_OF:
+            raise RecordRefused("a completed checkpoint needs one L2.5 verdict object")
+        if result.get("id") != finding_id:
+            raise RecordRefused(f"the verdict object must name {finding_id}")
+        entry.update(state="complete", result=result)
+    state.checkpoints[finding_id] = entry
+    _write(state, root)
+    return entry
+
+
+def _check_checkpoint_gate(state: PipelineState, tree: str | None, root) -> None:
+    if not state.checkpoints:
+        return
+    findings = {row["id"]: row for row in _stored_l2(state, root)}
+    checkpoints = finding_checkpoints(state, tree)
+    waiting = [
+        finding_id for finding_id, entry in checkpoints.items()
+        if finding_id in findings
+        and (not entry["current"] or entry["state"] != "complete")
+        and not (
+            entry["current"] and entry["state"] == "blocked" and state.mode != "DEFERRED"
+            and _deferrable(state.tier, findings[finding_id])
+        )
+    ]
+    if waiting:
+        reason = f"L2.5 is waiting for finding checkpoints: {', '.join(waiting)}"
+        if "L2.5" not in state.layers:
+            _pause(state, reason, tree, root)
+        raise RecordRefused(reason)
+
+
+def _check_checkpoint_results(state: PipelineState, value: list) -> None:
+    results = {row["id"]: row for row in value}
+    for finding_id, entry in state.checkpoints.items():
+        row = results.get(finding_id)
+        if row is None:
+            continue
+        if entry["state"] == "complete" and row != entry["result"]:
+            raise RecordRefused(f"L2.5 changes the checkpointed verdict row for {finding_id}")
+        if entry["state"] == "blocked" and row["verdict"] != "DEFERRED":
+            raise RecordRefused(f"L2.5 must report blocked {finding_id} as DEFERRED")
+
+
 def _stored_l25(state: PipelineState, root, l2_ids: list) -> dict[str, str]:
     """L2.5's stored verdicts (id to verdict), held to the shape and counts it was recorded with."""
     l25 = _stored_json(state, "L2.5", root)
@@ -1093,6 +1180,7 @@ def _check_shape(layer: str, state: PipelineState, counts: dict, data: bytes, ro
                     f"no behaviour change ({', '.join(layer_outputs.DEFERRABLE_P3_CLASSES)}) "
                     "may be passed on unverified, and on FAST any P2 or P3"
                 )
+            _check_checkpoint_results(state, value)
             _check_prior_fp(state, value, root)
         elif layer == "L3":
             l2 = _stored_l2(state, root)
@@ -1189,8 +1277,7 @@ def record(layer: str, *, status: str = "done", detail: str = "", fixes: int | N
             raise RecordRefused(
                 f"{layer} is recorded by its tool, not by hand: {core.TOOL_LAYERS[layer]}"
             )
-        if isinstance(tree, _Unset):
-            tree = core.fingerprint(root)
+        tree = _tree(state, root, tree)
         raw = state.to_json()
         owed = core.fixes_owed(raw, tree) or (fixes or 0) > 0
         missing = [p for p in core.predecessors(layer, raw, owed) if p not in state.layers]
@@ -1213,6 +1300,11 @@ def record(layer: str, *, status: str = "done", detail: str = "", fixes: int | N
                 "L0.4 did not read PASS; a hunt that fails viability is aborted with "
                 "`pipeline abort --reason`, never continued"
             )
+        if layer == "L2.5":
+            try:
+                _check_checkpoint_gate(state, tree, root)
+            except layer_outputs.ShapeError as exc:
+                raise RecordRefused(str(exc)) from exc
         counts = {k: v for k, v in (counts or {}).items() if v is not None}
         _check_counts(layer, state, counts, root)
         if layer in OUTPUT_LAYERS:
@@ -1246,6 +1338,8 @@ def record(layer: str, *, status: str = "done", detail: str = "", fixes: int | N
         entry["output"] = _store_output(state, layer, data, root)
     if fp_anchors is not None:
         _store_run_file(state, FP_ANCHORS, fp_anchors, root)
+    if layer == "L2.5" and state.checkpoints:
+        _store_run_file(state, "L2.5-checkpoints.json", state.checkpoints, root)
     state.layers[layer] = entry
     if fixes is not None:
         state.fixes_applied = int(fixes)
@@ -1647,10 +1741,14 @@ def pause(reason: str, root: str | pathlib.Path = ".") -> PipelineState:
         )
     if state.paused:
         raise RecordRefused(_PAUSED)
-    state.paused = {"at": core.now(), "reason": reason, "tree": core.fingerprint(root)}
+    _pause(state, reason, core.fingerprint(root), root)
+    return state
+
+
+def _pause(state: PipelineState, reason: str, tree: str | None, root) -> None:
+    state.paused = {"at": core.now(), "reason": reason, "tree": tree}
     _write(state, root)
     core.append_log(root, f"| {state.paused['at']} | run {state.run_id} | PAUSED | {reason} |")
-    return state
 
 
 def resume(root: str | pathlib.Path = ".") -> dict:
@@ -1687,6 +1785,8 @@ def resume(root: str | pathlib.Path = ".") -> dict:
         },
         "outstanding": [] if state.legacy else core.outstanding(raw, tree),
     }
+    if state.checkpoints:
+        result["checkpoints"] = finding_checkpoints(state, tree)
     _write(state, root)
     changed = ", tree changed while paused" if result["tree_changed"] else ""
     core.append_log(

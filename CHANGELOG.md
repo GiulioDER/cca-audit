@@ -19,6 +19,24 @@ reason naming the hop, and it refuses while the fixes edit one. Before, a siblin
 its fix's `files`, so its removed lines gave the next check new patterns and new hits; on a
 marimo run each sibling fix fed the next sweep.
 
+**The red proof of an access-control fix must request the real route, as a second user.** A
+test that calls the handler directly passes with and without a check that lives in the route,
+its middleware or its decorator, yet L5.6 counted it RED. `tautology verify` now finds the run's
+`access-control` findings from its L2 and L4 and holds their proofs to more: each declares
+`--route`, `--intruder`, `--owner` and `--control`; the refusal test's source must name the route
+and the intruder, the control's the route and the owner; and the control, the owner's same
+request, must pass against the pre-fix and the fixed code. A proof that falls short, a target
+with no route harness included, reads the new verdict UNPROVEN, which fails L5.6 as INCONCLUSIVE
+does. `runs/<run_id>/L5.6.json` keeps the four values. Step 4, Step 5.6, the architect gate, the
+security auditor and the Codex skill ask for the same proof.
+
+**Codex assigns a separate fixer to each planned fix.** Fixers for disjoint files can run in
+parallel. Fixes that share a file run in sequence so each fixer sees the preceding edits.
+
+**Codex audits checkpoint each Layer 2.5 finding.** A platform interruption leaves pending
+checks and completed evidence in the run. Independent checks can finish, and a required
+blocked check pauses the verification gate. Status and resume return the saved checkpoints.
+
 **The fix audit is scoped to the run's own diff, and what lies outside goes to a backlog.** A
 fix audit finding on a line the run changed (a hunk of the whole fix diff against `prefix_tree`,
 context included, or a listed sibling site) is now fixed in the same run whatever its priority:
