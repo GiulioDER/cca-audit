@@ -150,6 +150,23 @@ def backlog(root: pathlib.Path, run_id: str) -> list[dict]:
             for k_pass, p in fixaudit.kept_passes(root, run_id).items()
             for row in p["findings"] if row["verdict"] == "OUT_OF_SCOPE"]
 
+
+def sibling_backlog(report: dict, fixes: list[dict]) -> list[dict]:
+    """The sites the sweep found only from a sibling fix (hop 2), each with the hop 1 site it
+    was found from: the sweep stops at one hop, so they are left to the backlog, unverified."""
+    finding = {f["fix_id"]: f["finding"] for f in fixes}
+    hop1 = {s["hit_id"]: s for s in report["siblings"]["sites"]["hop1"]}
+    rows = []
+    for site in report["siblings"]["beyond"]:
+        via = hop1.get(site["origin"], {"path": "?", "text": site["origin"]})
+        rows.append({"id": site["hit_id"], "fix_id": site["fix_id"],
+                     "finding": finding.get(site["fix_id"]), "file": site["path"],
+                     "line": site["line"], "hop": 2, "pattern": site["pattern"],
+                     "reason": f"hop 2: found by {site['pattern']!r} from the sibling fix at "
+                               f"{via['path']} ({via['text']}); the sibling sweep stops at one "
+                               "hop"})
+    return rows
+
 JOURNAL_VERDICTS = (*layer_outputs.FA_VERDICTS, "PARKED")
 #: The kept passes whose verdicts reached the side ledger, so a retry appends none twice.
 APPENDED = "fixaudit-appended.json"
@@ -345,6 +362,11 @@ def _evaluate(root: pathlib.Path, state, audit: pathlib.Path | None
     for hit in report["siblings"]["hits"]:
         reasons += [f"{hit['fix_id']}: sibling {hit['path']}:{hit['line']}: {why}"
                     for why in fixaudit.check_dispositions([hit], dispositions.get("hits", {}))]
+    # A sibling fix starts no sweep of its own, so a site found from one is not this run's.
+    reasons += [f"{site['hit_id']}: {site['path']} ({site['text']}) is a hop 2 site, found from "
+                "a sibling fix, and the fixes edit it: the sibling sweep stops at one hop, so "
+                "restore that line; the site goes to the run's backlog"
+                for site in report["siblings"]["past_hop"]]
     # No check and no auditor reads a skipped edit, so a person must say why it needs none.
     acknowledged = dispositions.get("skipped", {})
     reasons += [f'{p} is skipped (a binary file, or a hunk holding U+FFFD; its other hunks are '
@@ -424,7 +446,9 @@ def record(root: pathlib.Path, audit: pathlib.Path | None = None) -> list[str]:
     detail = f"FAST checks: {checks}" if state.tier == "FAST" else \
         f"pass {max(passes)}: {checks}, {sum(len(p['findings']) for p in passes.values())} findings"
     pipeline_state.record("L5.4", detail=detail, source="tool", root=root, tree=report["tree"])
-    pipeline_state._store_run_file(state, BACKLOG, backlog(root, state.run_id), root)
+    pipeline_state._store_run_file(
+        state, BACKLOG, backlog(root, state.run_id)
+        + sibling_backlog(report, fixaudit.stored_fixes(root, state)), root)
     for k, p in passes.items():
         if k in appended:
             continue
@@ -492,6 +516,7 @@ def _run(a: argparse.Namespace, root: pathlib.Path) -> list[str]:
         "report": f".claude/audits/runs/{state.run_id}/{fixaudit.REPORT}", "tree": report["tree"],
         "sibling_hits": len(report["siblings"]["hits"]),
         "too_broad": len(report["siblings"]["too_broad"]),
+        "beyond_hop": len(report["siblings"]["beyond"]),
         "mechanisms": len(report["mechanisms"]),
         "oversized": [s["fix_id"] for s in report["sizes"] if s["over"]],
         "skipped": report["skipped"],

@@ -288,7 +288,9 @@ that is not already in the Step 4 snapshot, run `python -m cca_checks tautology 
 new directory (`siblings-2`, ...), since a snapshot replaces its directory.
 
 Run the detected tests and linters after repairs. Then run the canonical Step 5.4 fix audit before
-any reviewer: `python -m cca_checks fixaudit check` in the primary agent, the sibling dispositions,
+any reviewer: `python -m cca_checks fixaudit check` in the primary agent, the sibling dispositions
+(the sweep stops at one hop: a sibling fix starts no sweep of its own, so leave the sites under
+`siblings.beyond` unedited for the backlog; `fixaudit record` refuses while the fixes edit one),
 and on FAST `python -m cca_checks fixaudit record` with no `--audit`. On STANDARD and DEEP, dispatch
 the auditors the report names (at most four; `bug-auditor:DAT` is the bug auditor role given the
 canonical DAT- scope; the bug auditor when it names none) as read only subagents through the six slot queue, then one `fp-check` subagent

@@ -10,6 +10,15 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**The fix audit's sibling sweep stops at one hop.** A sibling site found from the original fix
+is still a hit the run fixes or disposes of, but a sibling fix no longer starts a sweep of its
+own: a call head that only a fixed sibling's line had is no pattern of the fix, and the sites it
+matches are listed under `siblings.beyond` with `"hop": 2` and the sibling they came from. They
+owe no disposition, `fixaudit record` writes each to `runs/<run_id>/fixaudit-backlog.json` with a
+reason naming the hop, and it refuses while the fixes edit one. Before, a sibling's file joined
+its fix's `files`, so its removed lines gave the next check new patterns and new hits; on a
+marimo run each sibling fix fed the next sweep.
+
 **The red proof of an access-control fix must request the real route, as a second user.** A
 test that calls the handler directly passes with and without a check that lives in the route,
 its middleware or its decorator, yet L5.6 counted it RED. `tautology verify` now finds the run's

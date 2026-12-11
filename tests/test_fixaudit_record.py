@@ -1140,3 +1140,58 @@ def test_a_confirmed_finding_at_a_listed_sibling_site_stays_in_the_loop(git_repo
                                    "unresolved: fix it and have the next pass re-verify it "
                                    "RESOLVED"]
     assert sorted(fixaudit.kept_passes(git_repo, run)) == [1]
+
+
+def _relist(repo, files):
+    """L4 again with FIX-1 listing `files` (a sibling fix joins its fix), then L5 again."""
+    ps.record("L4", fixes=1, output=write_output(repo, [_entry(1, files)]), root=repo)
+    ps.record("L5", detail="green", root=repo)
+
+
+def test_a_sibling_fix_starts_no_sweep_of_its_own(git_repo):
+    """Invariant: the sibling sweep stops at one hop. A site found from the original fix is a
+    hit the run fixes or disposes of (hop 1); a site found only from that sibling fix's own edit
+    is no hit, goes to the run's backlog naming its hop, and an edit of it refuses the record.
+    Failure mode (marimo run, 2026-12-11): a sibling fix's removed line gave the sweep new call
+    heads, whose hits were fixed in turn, and each fix fed the next sweep.
+    Red 2026-12-11, tests/test_fixaudit_record.py::test_a_sibling_fix_starts_no_sweep_of_its_own,
+    each a mutation of cca_checks/fixaudit.py or fixaudit_record.py:
+    (1) `sibling_hits` `if (path, line) in known:` became `if False:` (today's sweep): far.py
+    became a hop 1 hit, failing `assert [{'fix_id': 'FIX-1', ..., 'path': 'far.py', ...}] == []`;
+    (2) `sibling_backlog` returned `[]`: failed the backlog assertion, `assert [] == [{...}]`;
+    (3) the `past_hop` reasons in `_evaluate` dropped: failed `assert [] == ['S-... is a hop 2
+    site ...']`."""
+    _commit(git_repo, {
+        "store.py": 'def load(p):\n    return p.read_text(encoding="utf-8")\n',
+        "readers.py": 'def other(q):\n    return q.read_text(encoding="utf-8") or opener("main")\n',
+        "far.py": 'x = opener("main")\n'})
+    run = _to_l5(git_repo, "FAST", [_entry(1, ["store.py"])], lambda: _put(
+        git_repo, "store.py",
+        'def load(p):\n    return p.read_text(encoding="utf-8", errors="replace")\n'))
+    (hit,) = _check(git_repo)["siblings"]["hits"]
+    assert (hit["path"], hit["line"], hit["hop"]) == ("readers.py", 2, 1)
+
+    _put(git_repo, "readers.py", 'def other(q):\n    return q.read_text(encoding="utf-8", '
+                                 'errors="replace") or opener("main")\n')
+    _relist(git_repo, ["store.py", "readers.py"])
+    report = _check(git_repo)
+    assert report["siblings"]["hits"] == []
+    (far,) = report["siblings"]["beyond"]
+    assert (far["path"], far["line"], far["hop"], far["origin"]) == (
+        "far.py", 1, 2, hit["hit_id"])
+    assert fr.record(git_repo) == []
+    backlog = git_repo / ".claude" / "audits" / "runs" / run / fr.BACKLOG
+    assert json.loads(backlog.read_text(encoding="utf-8")) == [{
+        "id": far["hit_id"], "fix_id": "FIX-1", "finding": "F-1", "file": "far.py", "line": 1,
+        "hop": 2, "pattern": 'opener("main"',
+        "reason": "hop 2: found by 'opener(\"main\"' from the sibling fix at readers.py "
+                  "(return q.read_text(encoding=\"utf-8\") or opener(\"main\")); the sibling "
+                  "sweep stops at one hop"}]
+
+    _put(git_repo, "far.py", 'x = opener("main", strict=True)\n')
+    _relist(git_repo, ["store.py", "readers.py", "far.py"])
+    _check(git_repo)
+    assert fr.record(git_repo) == [
+        f"{far['hit_id']}: far.py (x = opener(\"main\")) is a hop 2 site, found from a sibling "
+        "fix, and the fixes edit it: the sibling sweep stops at one hop, so restore that line; "
+        "the site goes to the run's backlog"]

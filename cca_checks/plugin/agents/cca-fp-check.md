@@ -90,7 +90,8 @@ For each finding, check against the ACTUAL code with Read/Grep:
      finding as "out of scope" after a hunt. STALE applies as above.
    - **MODE=FIXAUDIT**: ask this first. Is the cited line inside a hunk of `hunks`, the run's
      whole fix diff against its prefix tree (the new side range `new_start` to
-     `new_start + new_len - 1`, context lines included), or at a sibling site the sweep listed?
+     `new_start + new_len - 1`, context lines included), or at a sibling site the sweep listed
+     under `siblings.hits`? A hop 2 site under `siblings.beyond` is not one.
      Those are the lines this run changed. Outside both is **OUT_OF_SCOPE**: real or not, it goes
      to the run's backlog, never back into the fix loop and never to the deferred pass. Do not
      spend the existence and impact checks on it; cite the line and say why it is outside, and

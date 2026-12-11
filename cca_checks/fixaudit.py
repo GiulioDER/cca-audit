@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path, PurePosixPath
 
 from . import layer_outputs, pipeline_state
@@ -216,17 +216,21 @@ def _call_heads(line: str) -> list[str]:
     return heads
 
 
+def _source_lines(hunks: list[Hunk]) -> list[tuple[str, str]]:
+    """(path, stripped text) of the lines a fix's patterns come from: the removed lines of
+    non-test hunks, and the context line above a block that only adds lines (where a new guard
+    attaches)."""
+    return [(h.path, line.strip()) for h in hunks if not is_test_path(h.path)
+            for line in (*h.removed, *(text for _, text in h.anchors))]
+
+
 def auto_patterns(hunks: list[Hunk]) -> list[str]:
-    """The call heads of the removed lines of non-test hunks, and of the context line above a
-    block that only adds lines (where a new guard attaches). Deduplicated, in order."""
+    """The call heads of `_source_lines`, deduplicated, in order."""
     out: list[str] = []
-    for h in hunks:
-        if is_test_path(h.path):
-            continue
-        for line in (*h.removed, *(text for _, text in h.anchors)):
-            for head in _call_heads(line):
-                if head not in out:
-                    out.append(head)
+    for _, line in _source_lines(hunks):
+        for head in _call_heads(line):
+            if head not in out:
+                out.append(head)
     return out
 
 
@@ -288,6 +292,12 @@ class SiblingSweep:
     # auto patterns that matched more than MAX_HITS_PER_PATTERN sites and were dropped:
     # [{"fix_id", "pattern", "count"}]. Too common to say anything about one fix.
     too_broad: list[dict]
+    # sites found only from a sibling fix's own edit (hop 2): listed, never searched further,
+    # never owed a disposition; `fixaudit record` sends them to the run's backlog
+    beyond: list[dict] = field(default_factory=list)
+    # what every check of the run has listed, so a later check still knows a site once edited:
+    # {"hop1": [{"hit_id", "path", "text"}], "hop2": [...], "patterns": {fix_id: [patterns]}}
+    sites: dict = field(default_factory=dict)
 
 
 def _hit_id(fix_id: str, pattern: str, path: str, text: str, n: int) -> str:
@@ -297,7 +307,8 @@ def _hit_id(fix_id: str, pattern: str, path: str, text: str, n: int) -> str:
     return "S-" + hashlib.sha1(key.encode("utf-8")).hexdigest()[:10]
 
 
-def sibling_hits(repo_root: Path, hunks: list[Hunk], fixes: list[dict]) -> SiblingSweep:
+def sibling_hits(repo_root: Path, hunks: list[Hunk], fixes: list[dict],
+                 prior: dict | None = None) -> SiblingSweep:
     """Every other place a fix's patterns occur, so each can be fixed or justified.
 
     A fix's patterns are the call heads of its changes (auto_patterns) plus its declared
@@ -306,20 +317,40 @@ def sibling_hits(repo_root: Path, hunks: list[Hunk], fixes: list[dict]) -> Sibli
     needs a `sibling_reason`. A site on a line the fixes added is not a hit (it was edited), nor
     is the anchor line a guard was attached to. A declared pattern over MAX_HITS_PER_PATTERN
     hits is refused; an auto pattern over it is dropped into `too_broad`.
+
+    The sweep stops at one hop. `prior` is the `sites` an earlier check of the run returned. A
+    source line equal to a site an earlier check listed (same path, same text) is a sibling fix:
+    a call head only such a line has is no pattern of the fix, and the sites it matches are
+    listed under `beyond` (hop 2), for the backlog, never as hits.
     """
     for fix in fixes:
         declared = fix.get("sibling_patterns")
         if declared is None or (not declared and not str(fix.get("sibling_reason") or "").strip()):
             raise FixAuditRefused(
                 f"{fix['fix_id']}: give sibling_patterns, or a sibling_reason when there are none")
+    prior = prior or {}
+    known = {(s["path"], s["text"]): s["hit_id"] for s in prior.get("hop1", [])}
     edited = {(h.path, n) for h in hunks for n in h.added_at}
     out: list[dict] = []
     too_broad: list[dict] = []
+    beyond: list[dict] = []
+    patterns: dict[str, list[str]] = {}
     for fix in fixes:
         files = _files_of(hunks, fix)
         own = [h for h in hunks if h.path in files]
         skip = edited | {(h.path, n) for h in own for n, _ in h.anchors}
-        auto = auto_patterns(own)
+        heads = auto_patterns(own)
+        # a head a sibling line also has stays a pattern once an earlier check had it as one
+        was = set(prior.get("patterns", {}).get(fix["fix_id"], []))
+        origin: dict[str, str] = {}
+        for path, line in _source_lines(own):
+            for head in _call_heads(line):
+                if (path, line) in known:
+                    origin.setdefault(head, known[(path, line)])
+                else:
+                    was.add(head)
+        auto = [h for h in heads if h in was]
+        patterns[fix["fix_id"]] = auto
         seen: set[tuple[str, int]] = set()
         for pattern in auto + [d for d in fix["sibling_patterns"] if d not in auto]:
             found = [x for x in _grep(repo_root, pattern) if x[:2] not in skip]
@@ -336,8 +367,40 @@ def sibling_hits(repo_root: Path, hunks: list[Hunk], fixes: list[dict]) -> Sibli
                     seen.add((path, line))
                     out.append({"hit_id": _hit_id(fix["fix_id"], pattern, path, text, n),
                                 "fix_id": fix["fix_id"], "pattern": pattern, "path": path,
-                                "line": line, "text": text})
-    return SiblingSweep(out, too_broad)
+                                "line": line, "text": text, "hop": 1})
+        skip |= seen
+        for pattern in [h for h in heads if h not in was and h not in fix["sibling_patterns"]]:
+            found = [x for x in _grep(repo_root, pattern) if x[:2] not in skip]
+            if len(found) > MAX_HITS_PER_PATTERN:
+                too_broad.append({"fix_id": fix["fix_id"], "pattern": pattern,
+                                  "count": len(found), "hop": 2})
+                continue
+            for path, line, text, n in found:
+                skip.add((path, line))
+                beyond.append({"hit_id": _hit_id(fix["fix_id"], pattern, path, text, n),
+                               "fix_id": fix["fix_id"], "pattern": pattern, "path": path,
+                               "line": line, "text": text, "hop": 2, "origin": origin[pattern]})
+
+    hop1 = {(h["path"], h["line"]) for h in out}
+    beyond = [b for b in beyond if (b["path"], b["line"]) not in hop1]
+
+    def union(old: list[dict], new: list[dict]) -> list[dict]:
+        rows = {s["hit_id"]: s for s in old}
+        rows.update({h["hit_id"]: {k: h[k] for k in ("hit_id", "path", "text")} for h in new})
+        return sorted(rows.values(), key=lambda s: s["hit_id"])
+
+    sites = {"hop1": union(prior.get("hop1", []), out),
+             "hop2": union(prior.get("hop2", []), beyond), "patterns": patterns}
+    return SiblingSweep(out, too_broad, beyond, sites)
+
+
+def past_hop(hunks: list[Hunk], sites: dict) -> list[dict]:
+    """The hop 2 sites an edit of the fix diff removed: a sibling fix made from a sibling fix,
+    which the sweep's one hop cap refuses. A site that is also a hop 1 site is not one."""
+    hop1 = {(s["path"], s["text"]) for s in sites.get("hop1", [])}
+    removed = {(path, line) for path, line in _source_lines(hunks)}
+    return [s for s in sites.get("hop2", [])
+            if (s["path"], s["text"]) in removed and (s["path"], s["text"]) not in hop1]
 
 
 def check_dispositions(hits: list[dict], dispositions: dict) -> list[str]:
@@ -531,14 +594,19 @@ def build_report(root: Path, state, tree: str) -> dict:
         # An edit no fix owns escapes the size check, the sweep and the revert check.
         raise FixAuditRefused(f"the fixes edit {', '.join(unlisted)}, which no L4 entry lists in "
                               '"files"; add each to the fix that made it and record L4 again')
-    sweep = sibling_hits(root, hunks, fixes)
+    stored = Path(root) / ".claude" / "audits" / "runs" / state.run_id / REPORT
+    # the last check's sites: a report from before the one hop cap has none
+    prior = (json.loads(stored.read_bytes()).get("siblings", {}).get("sites")
+             if stored.is_file() else None)
+    sweep = sibling_hits(root, hunks, fixes, prior)
     flags = mechanism_flags(hunks, fixes)
     passes = kept_passes(root, state.run_id)
     delta = fix_hunks(root, passes[max(passes)]["audited_tree"], tree)[0] if passes else hunks
     return {
         "tree": tree, "prefix_tree": state.prefix_tree,
         "hunks": [{"id": h.id, **asdict(h)} for h in hunks],
-        "siblings": {"hits": sweep.hits, "too_broad": sweep.too_broad},
+        "siblings": {"hits": sweep.hits, "too_broad": sweep.too_broad, "beyond": sweep.beyond,
+                     "past_hop": past_hop(hunks, sweep.sites), "sites": sweep.sites},
         "mechanisms": flags, "sizes": size_report(hunks, fixes), "skipped": skipped,
         "auditors": auditors_for(fixes, flags, finding_auditors(root, state)),
         # with their text: a later pass audits the diff since the last audited tree, not the fix

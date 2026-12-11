@@ -1199,6 +1199,19 @@ checks, and each blocks the record:
    and when the sibling class is real, declare a narrower pattern. A hit id is derived from the
    fix, the pattern, the file and the line's text, so a disposition keeps its hit through later
    checks while that line is unchanged.
+
+   **The sweep stops at one hop.** A site found from the original fix's own edit is a hit (hop 1,
+   `"hop": 1`): fix it in this run or dispose of it. A sibling fix starts no sweep of its own. When
+   an edit removes a line an earlier check listed as a hit, a call head only that line has is no
+   pattern of the fix, and the sites it matches are listed under `siblings.beyond` (`"hop": 2`,
+   with `origin`, the hit id of the sibling they were found from). They need no disposition and
+   are not this run's to fix: `fixaudit record` writes each to the run's backlog with a reason
+   naming its hop. Do not edit one, and do not declare a `sibling_patterns` entry for what only a
+   sibling's line shows: `fixaudit record` refuses while the fixes edit a hop 2 site (it lists
+   them under `siblings.past_hop`), so restore that line. A hop 2 pattern over 50 sites is listed
+   under `siblings.too_broad` with `"hop": 2` and needs nothing. The check keeps the sites every
+   earlier check listed, in `siblings.sites` of `fixaudit.json`, so an edited sibling is still
+   known as one.
 2. **New mechanism flags** (`mechanisms`). An added non-test line of a `.py` file that launches a
    process, takes a lock, sets a timeout or wait, parses untrusted input, or writes a file, or a
    `.sh` or `.ps1` line with a `trap`, `$ErrorActionPreference` or a `2>` redirection, flags its fix.
@@ -1343,8 +1356,11 @@ the run directory. That ledger and the journal below are append-only: never edit
 **Scope and backlog.** An OUT_OF_SCOPE finding is not fixed in this run and does not block. Once
 L5.4 is recorded, `fixaudit record` writes every OUT_OF_SCOPE row of the kept passes to
 `runs/<run_id>/fixaudit-backlog.json` (FA id, pass, fix, original finding, priority, file, line,
-claim). That file is the run's backlog: list each item under Backlog in the report and in the
-commit message's `Backlog:` lines (FA id, priority, file:line, claim), never under `Deferred:`,
+claim), then every hop 2 sibling site (`siblings.beyond`: its S id, fix, finding, file, line,
+`"hop": 2`, pattern, and a reason naming the hop and the sibling it was found from). That file is
+the run's backlog: list each item under Backlog in the report and in the commit message's
+`Backlog:` lines (FA id, priority, file:line, claim; for a sibling site, S id, hop 2, file:line,
+reason), never under `Deferred:`,
 because the deferred pass reads `Deferred:` lines back as its pool. `pipeline deferred` builds its
 pool from L2.5 and L3 only, so no backlog item enters the deferred pass, and fp-check never
 verifies one there: a backlog item is unverified, and whoever takes the backlog (a later hunt over
@@ -1592,6 +1608,7 @@ Deferred:
 - <id> <priority> <file:line> <claim>, for every DEFERRED finding, every id L3 deferred and every finding parked at the cap
 Backlog:
 - <FA id> <priority> <file:line> <claim>, for every item of runs/<run_id>/fixaudit-backlog.json
+  (a hop 2 sibling site: <S id> hop 2 <file:line> <reason>)
 
 Audit: <tier>, <K> auditors (STAKES/NUM/DAT/DEP/DEPLOY conditional) → X raw → Y unique → V confirmed
 (F false-positives dropped) → Z fixed. Regression diff: clean. Architect: APPROVED.
