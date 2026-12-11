@@ -168,7 +168,9 @@ lists, per fix: every other site of the pattern it changed (each one fixed, or j
 `not_applicable`), every new mechanism it adds (a process launch, a lock, a timeout, a parser, a file
 write; each needs a test of its own failure), and whether it is much larger than its finding needs
 (then it says why). On STANDARD/DEEP, up to 4 auditors then read only the fix hunks, `fp-check`
-verifies what they report, and a confirmed P1/P2 goes back to Step 4. The loop is capped at 3 cycles
+verifies what they report. The audit is scoped to the run's own diff: a confirmed finding of any
+priority on a line the fix diff changed (or at a listed sibling site) goes back to Step 4, and one
+anywhere else goes to the run's backlog, never into the loop. The loop is capped at 3 cycles
 per finding, counted by code; a finding at the cap has its fix reverted and goes to the deferred
 pass with a brief of its attempts (to a human when the cap is reached in the deferred pass itself).
 `python -m cca_checks fixaudit record` records the layer only when every check holds.

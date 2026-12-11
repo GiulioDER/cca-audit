@@ -1129,6 +1129,15 @@ for want of a `prefix_tree`). It is a fix verdict: recorded against the tree, st
 A repair made for an L5.4 finding changes the tree, so L5 and L5.4 are owed again: that is the loop,
 and the gate enforces it. Only its tool records it; `pipeline record L5.4` is refused.
 
+**The scope is the run's own diff.** The lines this run changed are the new side ranges of the
+hunks of the whole fix diff (`hunks` in `fixaudit.json`: the working tree against `prefix_tree`,
+context lines included, so a removal is covered by the lines around it), plus the sibling sites
+the sweep listed, which the run disposed of itself. A fix audit finding on such a line is fixed in
+this run, whatever its priority: a CONFIRMED P3 there blocks like a P2 and is never deferred,
+because a later pass would only meet it again. A finding anywhere else is OUT_OF_SCOPE: it goes to
+the run's backlog (§ Scope and backlog below), never back into the loop, so each repair cannot
+pull more old code into the next pass.
+
 **Part 1: the deterministic checks (every tier).**
 
 ```bash
@@ -1216,15 +1225,16 @@ Your scope, and nothing else:
     .claude/audits/out/L5.4-siblings.json;
   - the FIX_JOURNAL rows of these fixes.
 Report bugs in the lines these hunks add or change: a sibling site left with the defect, a new bug in
-a new mechanism, a code or doc defect the fix introduced. Anything else you notice is OUT_OF_SCOPE:
-report it labelled so, never as a finding of this pass.
+a new mechanism, a code or doc defect the fix introduced. Any priority counts: a P3 on these lines
+is fixed in this run. Anything else you notice is OUT_OF_SCOPE: report it labelled so, never as a
+finding of this pass; it goes to the run's backlog.
 Each finding: file (repo-relative POSIX path), line, priority P1|P2|P3, fix_id, the original finding
 id, claim, and evidence quoting the line. Read-only. Return a JSON array as the FIRST thing in your
 reply.
 ```
 
 *Verification.* One `fp-check` in MODE=FIXAUDIT (its agent file says how) over every finding of this
-pass, P3 included, and, from pass 2 on, every CONFIRMED P1 or P2 of an earlier pass not yet
+pass, P3 included, and, from pass 2 on, every CONFIRMED finding of an earlier pass not yet
 RESOLVED, to be re-verified at the current tree. An auditor's guess never costs a repair cycle.
 
 ```
@@ -1233,8 +1243,9 @@ MODE=FIXAUDIT, pass <k>, tree <the tree fixaudit check printed>. You are given f
 and the skipped paths with their reasons (the "skipped" map of L5.4-siblings.json).
 For each finding, verify against ACTUAL code via Read/Grep:
   (a) does the issue exist at the cited file:line at the current tree?
-  (b) is it in a line a hunk of delta_hunks added or changed, or at a listed sibling site?
-      Outside both ⇒ OUT_OF_SCOPE.
+  (b) first: is the cited line inside a hunk of `hunks` (the whole fix diff, from new_start for
+      new_len lines), or at a listed sibling site? Outside both ⇒ OUT_OF_SCOPE: it goes to the
+      run's backlog unverified, so skip (a) and (c) for it and cite the line.
   (c) is the stated impact real, or already mitigated?
 For each earlier CONFIRMED finding handed to you: is the defect gone now? Gone ⇒ RESOLVED, a new
 row of this pass with `resolves` naming the earlier id; present ⇒ CONFIRMED again, a new row.
@@ -1259,7 +1270,8 @@ file:line evidence.
   them from the finding it resolves; an OUT_OF_SCOPE row names the fix whose pass raised it.
 - `verdict` is the verifier's: `CONFIRMED`, `FALSE_POSITIVE`, `UNCERTAIN`, `RESOLVED` or
   `OUT_OF_SCOPE`. `fix_id` and `finding` are a pair L4 has. `file` is a repo-relative POSIX path, and
-  a CONFIRMED P1 or P2 must sit in a file the current fix diff touches.
+  a CONFIRMED row of any priority must sit on a line the run changed (a hunk of the current fix
+  diff, or a listed sibling site); `record` refuses one elsewhere and asks for OUT_OF_SCOPE.
 - A `RESOLVED` row is a new row of this pass carrying `resolves`, the id of the earlier pass's
   CONFIRMED finding it re-verified, about the same `fix_id`. It is refused at the tree that pass
   audited: nothing edited since means nothing fixed. A finding re-verified as still present is
@@ -1272,7 +1284,8 @@ python -m cca_checks fixaudit record --audit .claude/audits/out/L5.4.json
 `fixaudit record` refuses unless, at the current tree: `fixaudit.json` is current; every sibling hit
 has a valid disposition; every flagged fix names an existing `failure_test` and every oversized fix
 a `size_reason`; and, on STANDARD/DEEP, the verdict file passes the rules above and no CONFIRMED
-P1 or P2 of any kept pass is unresolved (RESOLVED in a later pass, or parked with its fix reverted).
+finding of any kept pass, of any priority, is unresolved (RESOLVED in a later pass, or parked with
+its fix reverted).
 When the verdict file passes every check except that last one, `record` keeps it as pass k
 (`runs/<run_id>/fixaudit-pass-<k>.json`) and still refuses. A kept pass is never replaced: the next
 pass is measured from it and its RESOLVED rows point into it. A pass is kept only when the
@@ -1280,7 +1293,7 @@ deterministic checks hold, so settle those first. Once L5.4 is recorded, each ke
 are appended once to `.claude/audits/FIXAUDIT_LEDGER.jsonl`, and the sibling dispositions are kept in
 the run directory. That ledger and the journal below are append-only: never edit either by hand.
 
-**The loop.** When the pass just kept holds a CONFIRMED P1 or P2:
+**The loop.** When the pass just kept holds a CONFIRMED finding, of any priority:
 
 1. Journal one cycle for each original finding those findings name (one row per original finding
    and pass, however many of its fix audit findings the pass confirmed):
@@ -1291,7 +1304,7 @@ the run directory. That ledger and the journal below are append-only: never edit
    ```
 
    It writes `runs/<run_id>/fixaudit-journal.jsonl`, and refuses a pass that is not kept, a pass that
-   confirmed no P1 or P2 in that fix, a second row for the same finding and pass, and a pass at the
+   confirmed no finding in that fix, a second row for the same finding and pass, and a pass at the
    tree an earlier confirmed pass of that finding already audited (a cycle needs a repair in
    between). Append the FIX_JOURNAL.md row too, with gate `L5.4`, and increment `attempts[FIX-id]`.
 2. Before the first repair edit for pass k, snapshot every production file the repairs of this pass will change (never a test file, for the
@@ -1305,13 +1318,19 @@ the run directory. That ledger and the journal below are append-only: never edit
    change and record L4 again, then Step 5, then this step again: pass k+1 audits the new
    `delta_hunks` and re-verifies.
 
-A CONFIRMED P3 and an OUT_OF_SCOPE finding are not fixed in this run and do not block: list each
-under Deferred in the report and in the commit message's `Deferred:` lines (FA id, priority,
-file:line, claim). `pipeline deferred` builds its pool from L2.5 and L3 only, so it does not carry
-them; the commit message is where they survive. UNCERTAIN goes to a human; FALSE_POSITIVE is dropped.
+**Scope and backlog.** An OUT_OF_SCOPE finding is not fixed in this run and does not block. Once
+L5.4 is recorded, `fixaudit record` writes every OUT_OF_SCOPE row of the kept passes to
+`runs/<run_id>/fixaudit-backlog.json` (FA id, pass, fix, original finding, priority, file, line,
+claim). That file is the run's backlog: list each item under Backlog in the report and in the
+commit message's `Backlog:` lines (FA id, priority, file:line, claim), never under `Deferred:`,
+because the deferred pass reads `Deferred:` lines back as its pool. `pipeline deferred` builds its
+pool from L2.5 and L3 only, so no backlog item enters the deferred pass, and fp-check never
+verifies one there: a backlog item is unverified, and whoever takes the backlog (a later hunt over
+those files, or a person) verifies it first. A deferred run's own fix audit follows the same rule.
+UNCERTAIN goes to a human; FALSE_POSITIVE is dropped.
 
 **The cap.** The tool counts, per original finding, its CONFIRMED journal rows and the distinct
-trees of kept passes that confirmed a P1 or P2 in its fix, and takes the larger. At 3 the finding is
+trees of kept passes that confirmed a finding in its fix, P3 included, and takes the larger. At 3 the finding is
 parked: revert every fix of it, every file their L4 entries list, back to the pre-fix tree
 (`git restore --source <prefix_tree> --worktree -- <files>`, with `prefix_tree` from `fixaudit.json`;
 delete a file the fix created), and park the original finding as § Fix Attempt Budget says. Three CONFIRMED rows already park it in the journal; to state the decision there as well,
@@ -1333,6 +1352,7 @@ RESOLVED, since the code they named is gone. No run commits a fix with a known b
 **Red proof.** The repair of a CONFIRMED fix audit P1 or P2 is a behaviour fix and owes a red proof
 like any other. Its baseline is the pass snapshot taken in step 2, not the Step 4 snapshot: the bug
 did not exist before L4, so every honest test would read TAUTOLOGICAL there. § Step 5.6 says how.
+The repair of a CONFIRMED P3 is fixed and re-verified like any other, and owes no red proof.
 
 Then re-read § Step 5.5 and § Step 5.6.
 
@@ -1525,6 +1545,8 @@ P2:
 - <fix, finding ID>
 Deferred:
 - <id> <priority> <file:line> <claim>, for every DEFERRED finding, every id L3 deferred and every finding parked at the cap
+Backlog:
+- <FA id> <priority> <file:line> <claim>, for every item of runs/<run_id>/fixaudit-backlog.json
 
 Audit: <tier>, <K> auditors (STAKES/NUM/DAT/DEP/DEPLOY conditional) → X raw → Y unique → V confirmed
 (F false-positives dropped) → Z fixed. Regression diff: clean. Architect: APPROVED.
@@ -1570,7 +1592,7 @@ genuinely must be abandoned, abandon it on the record with
 | 3. Fix Plan | DONE: Z planned (P1:A P2:B); D deferred (L2.5 and L3) |
 | 4. Implementation | DONE — Z applied (P1 red→green tests: <m>) |
 | 5. Re-verify | DONE — tests pass, lint clean |
-| 5.4 Fix Audit | DONE, recorded by the tool: <H> sibling hits disposed, <M> mechanism flags; <P> passes, <C> confirmed, <R> resolved, <K> parked (FAST: checks only) |
+| 5.4 Fix Audit | DONE, recorded by the tool: <H> sibling hits disposed, <M> mechanism flags; <P> passes, <C> confirmed, <R> resolved, <K> parked, <B> to the backlog (FAST: checks only) |
 | 5.5 Regression Diff | DONE — all hunks SAFE |
 | 5.6 Red-State Proof | DONE, recorded by the tool: <N> RED (STANDARD/DEEP) |
 | 6. Architect Gate | APPROVED — all P1/P2 mapped |
@@ -1580,6 +1602,7 @@ genuinely must be abandoned, abandon it on the record with
 ### Suppressed as Prior False Positives (PRIOR_FP, each with its record's citation)
 ### Uncertain, needs human   ### Disputed false positives, needs human (L6 REJECT)
 ### Deferred (the pool)
+### Backlog (fix audit findings outside the run's diff, from runs/<run_id>/fixaudit-backlog.json, each with file:line)
 ```
 
 ### Offer the deferred pass

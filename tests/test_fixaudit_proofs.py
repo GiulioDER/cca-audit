@@ -452,7 +452,8 @@ def _repaired_run(repo, monkeypatch):
                         _fa("FA-1-3", "FALSE_POSITIVE", priority="P1")])
     assert fr.record(repo) != []
     _edit_and_test(repo, "app.py", "x = 3\n")  # the repair of FA-1-1
-    _verdicts(repo, 2, [_fa("FA-2-1", "RESOLVED", resolves="FA-1-1")])
+    _verdicts(repo, 2, [_fa("FA-2-1", "RESOLVED", resolves="FA-1-1"),
+                        _fa("FA-2-2", "RESOLVED", resolves="FA-1-2", priority="P3")])
     assert fr.record(repo) == []
     ps.record("L5.5", detail="all SAFE", root=repo)
 
@@ -536,9 +537,9 @@ def test_a_parked_fix_left_in_a_shared_file_still_owes_its_proof(git_repo, monke
         _put(git_repo, "lib.py", "y = 2\n")
 
     _to_l5(git_repo, "STANDARD", [_entry(1, ["app.py", "lib.py"]), _entry(2, ["lib.py"])], edit)
-    _three_cycles(git_repo, line=50)
+    _three_cycles(git_repo)
     _edit_and_test(git_repo, "app.py", "x = 1\n")  # app.py reverted; lib.py is FIX-2's too
-    _verdicts(git_repo, 4, [_fa(f"FA-4-{k}", "RESOLVED", resolves=f"FA-{k}-1", line=50)
+    _verdicts(git_repo, 4, [_fa(f"FA-4-{k}", "RESOLVED", resolves=f"FA-{k}-1")
                             for k in (1, 2, 3)])
     assert fr.record(git_repo) == []
     ps.record("L5.5", detail="all SAFE", root=git_repo)

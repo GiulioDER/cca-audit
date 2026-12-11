@@ -448,7 +448,7 @@ def test_a_torn_line_in_the_shared_ledger_does_not_block_record(git_repo):
     ledger.parent.mkdir(parents=True)
     ledger.write_bytes(b'{"run_id": "other", "ver')
     _app_run(git_repo, "STANDARD")
-    _verdicts(git_repo, 1, [_fa("FA-1-1", priority="P3")])
+    _verdicts(git_repo, 1, [_fa("FA-1-1", "OUT_OF_SCOPE", priority="P3")])
     assert fr.main(["record", "--root", str(git_repo)]) == 0
     lines = ledger.read_text(encoding="utf-8").splitlines()
     assert lines[0] == '{"run_id": "other", "ver'
@@ -496,9 +496,12 @@ def test_a_parked_finding_blocks_until_its_fix_is_reverted(git_repo):
     `assert [] == [_parked_but_present(k) for k in (1, 2, 3)]`. `if row["finding"] not in held:`
     became `if True:`; failed the same assertion with 'FA-1-1 ... is unresolved ...' in its place.
     Round 2: `_reverted` is now file level, so `elif not _reverted(row, fixes, changed):` as
-    `elif False:` and the held mutation were re-run, with the same failures."""
+    `elif False:` and the held mutation were re-run, with the same failures.
+    2026-12-11 (rows moved to line 1, inside the hunk, since a confirmed row must sit on a changed
+    line): `_reverted` `return not (files | ...` became `return True or not (files | ...`; failed
+    `assert [] == [_parked_but_present(k) for k in (1, 2, 3)]`."""
     run = _app_run(git_repo, "STANDARD")
-    _three_cycles(git_repo, line=50)  # outside every hunk: only the file clause can block
+    _three_cycles(git_repo)  # the revert check is file level: only the file clause can block
     assert fr.parked(git_repo, run) == {"F-1"}
     assert fr.record(git_repo) == [_parked_but_present(k) for k in (1, 2, 3)]
     _edit_and_test(git_repo, "app.py", "x = 1\n")  # FIX-1 reverted whole
@@ -525,8 +528,8 @@ def test_a_parked_finding_blocks_while_its_line_is_in_a_fix_hunk(git_repo):
 @pytest.mark.parametrize("spelling", ["./lib.py", "lib.py/", "sub\\lib.py", "../lib.py",
                                       "/lib.py", "C:/lib.py"])
 def test_a_verdict_row_file_must_be_spelt_as_the_diff_spells_it(git_repo, spelling):
-    """Invariant: every FA row's file, a P3 too, is a canonical repo-relative POSIX path. A P3
-    row isolates this check: the in-scope check applies only to a confirmed P1 or P2.
+    """Invariant: every FA row's file, a P3 too, is a canonical repo-relative POSIX path. An
+    OUT_OF_SCOPE P3 row isolates this check: the in-scope check applies only to a CONFIRMED row.
     Red 2026-11-22, tests/test_fixaudit_record.py::test_a_verdict_row_file_must_be_spelt_as_the_diff_spells_it:
     all six cases against the round 1 code (2d6ad3a's fixaudit_record.py) failed
     `assert ['FA-1-1 (P2, FIX-1) was confirmed ...'] == ["FA-1-1 file ... spells it"]` (then a P2
@@ -534,7 +537,7 @@ def test_a_verdict_row_file_must_be_spelt_as_the_diff_spells_it(git_repo, spelli
     `if not fixaudit.canonical(row["file"]):` became `if False:` (re-proved 2026-11-22 at
     2b269bd plus the final fix wave): all six failed `assert [] == ["FA-1-1 file ... spells it"]`."""
     _two_fix_run(git_repo)
-    _verdicts(git_repo, 1, [_fa("FA-1-1", file=spelling, priority="P3")])
+    _verdicts(git_repo, 1, [_fa("FA-1-1", "OUT_OF_SCOPE", file=spelling, priority="P3")])
     assert fr.record(git_repo) == [f"FA-1-1 file {spelling!r} is not a repo-relative POSIX "
                                    "path as the fix diff spells it"]
 
@@ -557,20 +560,24 @@ def test_the_reviewers_probe_a_second_spelling_is_refused_and_not_kept(git_repo)
 
 
 def test_a_confirmed_row_must_name_a_file_of_the_fix_or_its_diff(git_repo):
-    """Invariant: a confirmed P2 sits in the fix diff or in its fix's files; a P3 elsewhere is
-    allowed (it goes to the deferred pool).
+    """Invariant: a confirmed row sits on a line the run changed, whatever its priority; a P3
+    elsewhere is refused too (since 2026-12-11 it goes to the backlog as OUT_OF_SCOPE).
     Red 2026-11-22, tests/test_fixaudit_record.py::test_a_confirmed_row_must_name_a_file_of_the_fix_or_its_diff:
     against the round 1 code (2d6ad3a's fixaudit_record.py), and with the in-scope `elif` as
     `elif False and ...`, it failed `assert ['FA-1-1 (P2, FIX-1) was confirmed in pass 1 ...'] ==
     ["FA-1-1 is a confirmed P2 in other.py, which neither ..."]`. Round 3 (R7: the diff only):
     the expected message changed; the in-scope `elif` re-run as `elif False and ...` fails the same
-    assertion."""
+    assertion. 2026-12-11 (the check is line level, every priority): with the in-scope `elif` as
+    `elif False and not fixaudit.in_run_diff(...)` it failed
+    `assert ['FA-1-1 (P2, FIX-1) was confirmed in pass 1 ...'] == ["FA-1-1 is a confirmed P2 at other.py:1, ..."]`."""
     _commit(git_repo, {"other.py": "z = 1\n"})
     _two_fix_run(git_repo)
     _verdicts(git_repo, 1, [_fa("FA-1-1", file="other.py"),
                             _fa("FA-1-2", file="other.py", priority="P3")])
-    assert fr.record(git_repo) == ["FA-1-1 is a confirmed P2 in other.py, which the fix diff "
-                                   "does not touch"]
+    assert fr.record(git_repo) == [
+        f"FA-1-{n} is a confirmed {p} at other.py:1, outside the lines this run changed: "
+        "verify it OUT_OF_SCOPE, which sends it to the run's backlog"
+        for n, p in ((1, "P2"), (2, "P3"))]
 
 
 def test_a_confirmed_row_in_a_listed_but_unedited_file_is_refused(git_repo):
@@ -580,13 +587,16 @@ def test_a_confirmed_row_in_a_listed_but_unedited_file_is_refused(git_repo):
     against 311d1e1's fixaudit.py and fixaudit_record.py, and with the in-scope clause back to
     `not in changed | {that fix's files}` (round 2's rule), it failed
     `assert ['FA-1-1 (P2, FIX-1) was confirmed in pass 1 ...'] == ['FA-1-1 is a confirmed P2 in
-    lib.py, which the fix diff does not touch']`."""
+    lib.py, which the fix diff does not touch']`. 2026-12-11 (line level): with the in-scope `elif`
+    as `elif False and not fixaudit.in_run_diff(...)` it failed
+    `assert ['FA-1-1 (P2, FIX-1) was confirmed in pass 1 ...'] == ["FA-1-1 is a confirmed P2 at lib.py:1, ..."]`."""
     _commit(git_repo, {"lib.py": "y = 1\n"})
     _to_l5(git_repo, "STANDARD", [_entry(1, ["app.py", "lib.py"])],
            lambda: _put(git_repo, "app.py", "x = 2\n"))
     _verdicts(git_repo, 1, [_fa("FA-1-1", file="lib.py")])
-    assert fr.record(git_repo) == ["FA-1-1 is a confirmed P2 in lib.py, which the fix diff "
-                                   "does not touch"]
+    assert fr.record(git_repo) == ["FA-1-1 is a confirmed P2 at lib.py:1, outside the lines "
+                                   "this run changed: verify it OUT_OF_SCOPE, which sends it to "
+                                   "the run's backlog"]
 
 
 def test_the_reviewers_second_probe_an_l4_spelling_the_diff_never_uses(git_repo):
@@ -673,6 +683,9 @@ def test_a_parked_fix_sharing_a_file_blocks_while_that_file_differs(git_repo):
     Red 2026-11-22, tests/test_fixaudit_record.py::test_a_parked_fix_sharing_a_file_blocks_while_that_file_differs:
     against the round 1 code (2d6ad3a's fixaudit_record.py), and with `_reverted`'s `files`
     minus the other fixes' files (the round 1 rule), it failed
+    `assert [] == [_parked_but_present(k) for k in (1, 2, 3)]`.
+    2026-12-11 (rows moved to line 1, inside the hunk, since a confirmed row must sit on a changed
+    line): `_reverted` `return not (files | ...` became `return True or not (files | ...`; failed
     `assert [] == [_parked_but_present(k) for k in (1, 2, 3)]`."""
     _commit(git_repo, {"lib.py": "y = 1\n"})
 
@@ -681,7 +694,7 @@ def test_a_parked_fix_sharing_a_file_blocks_while_that_file_differs(git_repo):
         _put(git_repo, "lib.py", "y = 2\n")
 
     _to_l5(git_repo, "STANDARD", [_entry(1, ["app.py", "lib.py"]), _entry(2, ["lib.py"])], edit)
-    _three_cycles(git_repo, line=50)
+    _three_cycles(git_repo)
     _edit_and_test(git_repo, "app.py", "x = 1\n")  # app.py reverted; lib.py still differs
     _verdicts(git_repo, 4, [])
     assert fr.record(git_repo) == [_parked_but_present(k) for k in (1, 2, 3)]
@@ -691,7 +704,10 @@ def test_a_parked_fix_with_a_skipped_binary_file_blocks_while_it_differs(git_rep
     """Invariant: a binary file the diff skips still counts as changed for the revert check.
     Red 2026-11-22, tests/test_fixaudit_record.py::test_a_parked_fix_with_a_skipped_binary_file_blocks_while_it_differs:
     against the round 1 code (2d6ad3a's fixaudit_record.py), and with `| set(report["skipped"])`
-    dropped from `_changed`, it failed `assert [] == [_parked_but_present(k) for k in (1, 2, 3)]`."""
+    dropped from `_changed`, it failed `assert [] == [_parked_but_present(k) for k in (1, 2, 3)]`.
+    2026-12-11 (rows moved to line 1, inside the hunk, since a confirmed row must sit on a changed
+    line): `_reverted` `return not (files | ...` became `return True or not (files | ...`; failed
+    `assert [] == [_parked_but_present(k) for k in (1, 2, 3)]`."""
     (git_repo / "blob.bin").write_bytes(b"\x00\x01")
     _git(git_repo, "add", "-A")
     _git(git_repo, "commit", "-qm", "binary")
@@ -704,7 +720,7 @@ def test_a_parked_fix_with_a_skipped_binary_file_blocks_while_it_differs(git_rep
     # the skipped binary is acknowledged, so only the revert check can block
     _put(git_repo, fr.SIBLINGS.as_posix(),
          json.dumps({"run_id": run, "hits": {}, "skipped": {"blob.bin": "a test fixture"}}))
-    _three_cycles(git_repo, line=50)
+    _three_cycles(git_repo)
     _edit_and_test(git_repo, "app.py", "x = 1\n")
     report = _verdicts(git_repo, 4, [])
     assert report["skipped"] == ["blob.bin"]
@@ -954,12 +970,15 @@ def test_three_confirming_passes_park_a_finding_with_no_journal_row(git_repo):
     not only the journal rows the agent chose to write, so three such passes park the finding.
     Red 2026-11-22, tests/test_fixaudit_record.py::test_three_confirming_passes_park_a_finding_with_no_journal_row:
     baseline 023a1b5 (`cycles` counted journal rows only); failed
-    `assert set() == {'F-1'}` at `fr.parked(...)`."""
+    `assert set() == {'F-1'}` at `fr.parked(...)`.
+    2026-12-11 (rows moved to line 1, inside the hunk, since a confirmed row must sit on a changed
+    line): `_reverted` `return not (files | ...` became `return True or not (files | ...`; failed
+    `assert [] == [_parked_but_present(k) for k in (1, 2, 3)]`."""
     run = _app_run(git_repo, "STANDARD")
     for k in (1, 2, 3):
         if k > 1:
             _edit_and_test(git_repo, "app.py", f"x = {k + 1}\n")
-        _verdicts(git_repo, k, [_fa(f"FA-{k}-1", line=50)])
+        _verdicts(git_repo, k, [_fa(f"FA-{k}-1")])
         assert fr.record(git_repo) != []
     assert fr.parked(git_repo, run) == {"F-1"}
     assert fr.cycles(git_repo, run) == {"F-1": 3}
@@ -986,10 +1005,10 @@ def test_parking_a_finding_reverts_every_fix_of_it(git_repo):
     assert fr.record(git_repo) != []
     _edit_and_test(git_repo, "lib.py", "y = 3\n")  # repairs FA-1-1 in FIX-2
     _verdicts(git_repo, 2, [_fa("FA-2-1", "RESOLVED", resolves="FA-1-1", **lib),
-                            _fa("FA-2-2", line=50)])
+                            _fa("FA-2-2")])
     assert fr.record(git_repo) != []
     _edit_and_test(git_repo, "app.py", "x = 3\n")
-    _verdicts(git_repo, 3, [_fa("FA-3-1", line=50)])
+    _verdicts(git_repo, 3, [_fa("FA-3-1")])
     assert fr.record(git_repo) != []
     assert fr.parked(git_repo, run) == {"F-1"}
     _edit_and_test(git_repo, "app.py", "x = 1\n")  # FIX-1 reverted; FIX-2 still in the tree
@@ -1008,10 +1027,10 @@ def test_a_resolved_pass_after_the_cap_does_not_keep_the_parked_fix(git_repo):
     Red 2026-11-25 against v0.17.0 (fb4ff30): failed `assert fr.record(git_repo) == [left]`
     with []."""
     run = _app_run(git_repo, "STANDARD")
-    _three_cycles(git_repo, line=50)
+    _three_cycles(git_repo)
     assert fr.parked(git_repo, run) == {"F-1"}
     _edit_and_test(git_repo, "app.py", "x = 9\n")  # a fourth repair instead of the revert
-    _verdicts(git_repo, 4, [_fa(f"FA-4-{k}", "RESOLVED", resolves=f"FA-{k}-1", line=50)
+    _verdicts(git_repo, 4, [_fa(f"FA-4-{k}", "RESOLVED", resolves=f"FA-{k}-1")
                             for k in (1, 2, 3)])
     left = "F-1 is parked, but FIX-1 is still in the tree (app.py); revert every fix of F-1 whole"
     assert fr.record(git_repo) == [left]
@@ -1033,8 +1052,91 @@ def test_a_parked_fix_may_leave_a_file_a_live_fix_shares_once_resolved(git_repo)
         _put(git_repo, "lib.py", "y = 2\n")
 
     _to_l5(git_repo, "STANDARD", [_entry(1, ["app.py", "lib.py"]), _entry(2, ["lib.py"])], edit)
-    _three_cycles(git_repo, line=50)
+    _three_cycles(git_repo)
     _edit_and_test(git_repo, "app.py", "x = 1\n")  # app.py reverted; lib.py is FIX-2's too
-    _verdicts(git_repo, 4, [_fa(f"FA-4-{k}", "RESOLVED", resolves=f"FA-{k}-1", line=50)
+    _verdicts(git_repo, 4, [_fa(f"FA-4-{k}", "RESOLVED", resolves=f"FA-{k}-1")
                             for k in (1, 2, 3)])
     assert fr.record(git_repo) == []
+
+
+# --- the fix audit is scoped to the run's own diff ------------------------------------------
+
+_LONG = "".join(f"v{n} = {n}\n" for n in range(1, 21))
+
+
+def _long_file_run(repo):
+    """A STANDARD run whose FIX-1 edits line 1 of the 20 line long.py, so the fix diff's one
+    hunk covers lines 1 to 4 (the edit and three lines of context) and line 15 lies outside."""
+    _commit(repo, {"long.py": _LONG})
+    return _to_l5(repo, "STANDARD", [_entry(1, ["long.py"])],
+                  lambda: _put(repo, "long.py", _LONG.replace("v1 = 1", "v1 = 0")))
+
+
+def test_a_confirmed_p3_on_a_changed_line_stays_in_the_loop(git_repo):
+    """Invariant: a fix audit finding on a line the run changed is fixed in that run, whatever
+    its priority: a CONFIRMED P3 there blocks L5.4 until a later pass re-verifies it RESOLVED,
+    never deferred. Failure mode (A11.2 rerun, RE-call PR 1780): six P3s the run's own fixes
+    wrote were deferred, so each later pass met them again and the loop never ended.
+    Red 2026-12-11, tests/test_fixaudit_record.py::test_a_confirmed_p3_on_a_changed_line_stays_in_the_loop:
+    against d06dc98 (`BLOCKING = ("P1", "P2")`); failed
+    `assert [] == ['FA-1-1 (P3, FIX-1) was confirmed in pass 1 and is unresolved: ...']`."""
+    _long_file_run(git_repo)
+    _verdicts(git_repo, 1, [_fa("FA-1-1", priority="P3", file="long.py", line=1)])
+    assert fr.record(git_repo) == ["FA-1-1 (P3, FIX-1) was confirmed in pass 1 and is "
+                                   "unresolved: fix it and have the next pass re-verify it "
+                                   "RESOLVED"]
+    assert "L5.4" not in ps.load(git_repo).layers
+    _edit_and_test(git_repo, "long.py", _LONG.replace("v1 = 1", "v1 = -1"))
+    _verdicts(git_repo, 2, [_fa("FA-2-1", "RESOLVED", resolves="FA-1-1", priority="P3",
+                                file="long.py", line=1)])
+    assert fr.record(git_repo) == []
+
+
+@pytest.mark.parametrize("priority", ["P2", "P3"])
+def test_a_finding_outside_the_changed_lines_goes_to_the_backlog(git_repo, priority):
+    """Invariant: a fix audit finding outside the lines the run changed never enters the fix
+    loop. CONFIRMED there is refused, OUT_OF_SCOPE is accepted without blocking, and the
+    recorded run keeps it in its backlog with file and line, for the final report.
+    Failure mode (A11.2 rerun): findings in older code next to a fix were fed back into the
+    loop, or deferred to the next pass, which audited them again.
+    Red 2026-12-11, tests/test_fixaudit_record.py::test_a_finding_outside_the_changed_lines_goes_to_the_backlog:
+    against d06dc98 (the scope check was file level, for P1 and P2 only); [P3] failed
+    `assert [] == ["FA-1-1 is a confirmed P3 at long.py:15, outside ..."]`, and [P2] failed
+    `assert ['FA-1-1 (P2, FIX-1) was confirmed in pass 1 and is unresolved: ...'] ==
+    ["FA-1-1 is a confirmed P2 at long.py:15, outside ..."]`. With `backlog` filtering on
+    `"CONFIRMED"` in place of `"OUT_OF_SCOPE"`, both cases failed `assert [] == [{'id': 'FA-1-1', ...}]`."""
+    run = _long_file_run(git_repo)
+    outside = _fa("FA-1-1", priority=priority, file="long.py", line=15)
+    _verdicts(git_repo, 1, [outside])
+    assert fr.record(git_repo) == [
+        f"FA-1-1 is a confirmed {priority} at long.py:15, outside the lines this run changed: "
+        "verify it OUT_OF_SCOPE, which sends it to the run's backlog"]
+    assert fixaudit.kept_passes(git_repo, run) == {}
+    _verdicts(git_repo, 1, [{**outside, "verdict": "OUT_OF_SCOPE"}])
+    assert fr.record(git_repo) == []
+    backlog = git_repo / ".claude" / "audits" / "runs" / run / fr.BACKLOG
+    assert json.loads(backlog.read_text(encoding="utf-8")) == [{
+        "id": "FA-1-1", "pass": 1, "fix_id": "FIX-1", "finding": "F-1", "priority": priority,
+        "file": "long.py", "line": 15, "claim": "c"}]
+
+
+def test_a_confirmed_finding_at_a_listed_sibling_site_stays_in_the_loop(git_repo):
+    """Invariant: a sibling hit the sweep listed belongs to the run's own fix (the run disposed
+    of it), so a confirmed finding there is in scope though no hunk covers its line.
+    Red 2026-12-11, tests/test_fixaudit_record.py::test_a_confirmed_finding_at_a_listed_sibling_site_stays_in_the_loop:
+    against d06dc98 (a P3 never blocked); failed
+    `assert [] == ['FA-1-1 (P3, FIX-1) was confirmed in pass 1 and is unresolved: ...']`. And with
+    `fixaudit.in_run_diff`'s sibling clause as `return False and any(...)`, it failed
+    `assert ["FA-1-1 is a confirmed P3 at readers.py:2, outside ..."] == ['FA-1-1 (P3, FIX-1) ...']`."""
+    _commit(git_repo, {"store.py": 'def load(p):\n    return p.read_text(encoding="utf-8")\n',
+                       "readers.py": 'def other(q):\n    return q.read_text(encoding="utf-8")\n'})
+    run = _to_l5(git_repo, "STANDARD", [_entry(1, ["store.py"])], lambda: _put(
+        git_repo, "store.py",
+        'def load(p):\n    return p.read_text(encoding="utf-8", errors="replace")\n'))
+    (hit,) = _check(git_repo)["siblings"]["hits"]
+    _dispose(git_repo, run, [hit["hit_id"]])
+    _verdicts(git_repo, 1, [_fa("FA-1-1", priority="P3", file="readers.py", line=2)])
+    assert fr.record(git_repo) == ["FA-1-1 (P3, FIX-1) was confirmed in pass 1 and is "
+                                   "unresolved: fix it and have the next pass re-verify it "
+                                   "RESOLVED"]
+    assert sorted(fixaudit.kept_passes(git_repo, run)) == [1]

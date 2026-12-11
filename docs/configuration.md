@@ -133,6 +133,7 @@ they are part of the run. Paths are relative to `.claude/audits/`.
 | `runs/<run_id>/fixaudit.json` | `fixaudit check` | The deterministic report at one tree: fix hunks, sibling hits, mechanism flags, sizes, the auditors to dispatch, and the hunks changed since the last pass |
 | `runs/<run_id>/fixaudit-pass-<k>.json` | `fixaudit record` | Each auditor pass's verdict file as kept; the next pass's delta and its `RESOLVED` rows are measured from it |
 | `runs/<run_id>/fixaudit-journal.jsonl` | `fixaudit journal` | Append-only, one row per repair cycle; the 3-cycle cap is counted from it |
+| `runs/<run_id>/fixaudit-backlog.json` | `fixaudit record` | The run's backlog: every OUT_OF_SCOPE row of its kept passes (FA id, pass, fix, finding, priority, file, line, claim), the findings outside the lines the run changed; kept out of the fix loop and the deferred pool, and listed in the final report |
 | `runs/<run_id>/fixaudit-appended.json` | `fixaudit record` | The pass numbers whose verdicts already reached the side ledger, so a retry appends none twice |
 | `runs/<run_id>/L5.4-siblings.json` | `fixaudit record` | The run's copy of the sibling dispositions it recorded with |
 | `.fixaudit_snapshot/pass-<k>/` | `tautology snapshot --snapdir` | The files pass `k`'s repairs edit, as that pass audited them: the baseline of each fix audit finding's red proof (`--proof FA-<k>-<n>=<node>@<snapdir>`) |
