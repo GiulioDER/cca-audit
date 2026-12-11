@@ -738,3 +738,30 @@ def test_the_size_threshold_stays_140_until_a_per_fix_re_measure():
     `fixaudit.SIZE_THRESHOLD`: failed at the assert (35 != 140).
     """
     assert fixaudit.SIZE_THRESHOLD == 140
+
+
+def test_a_hop_1_pattern_stays_one_when_a_sibling_line_shares_it(git_repo):
+    """Invariant: a call head the original fix's own edit gave stays a hop 1 pattern after a
+    sibling fix removes an identical line, so its other unfixed sites stay hits owed a
+    disposition and do not slip to the backlog as hop 2.
+    Red 2026-12-11, tests/test_fixaudit_checks.py::test_a_hop_1_pattern_stays_one_when_a_sibling_line_shares_it:
+    in `sibling_hits`, `was = set(prior.get("patterns", {}).get(fix["fix_id"], []))` became
+    `was = set()`; failed `assert [] == [('b.py', 1)]`."""
+    line = 'v = f("k", 1)\n'
+    _write(git_repo, "a.py", line + "pad\n" + line)
+    _write(git_repo, "b.py", 'w = f("k", 2)\n')
+    _git(git_repo, "add", "-A")
+    _git(git_repo, "commit", "-qm", "feature")
+    prefix = core.fingerprint(git_repo)
+
+    def sweep(text, prior=None):
+        _write(git_repo, "a.py", text)
+        _git(git_repo, "add", "-A")  # git grep searches tracked files
+        hunks, _ = fix_hunks(git_repo, prefix, core.fingerprint(git_repo))
+        return fixaudit.sibling_hits(git_repo, hunks, [_fix()], prior)
+
+    first = sweep("v = g()\npad\n" + line)
+    assert sorted((h["path"], h["line"]) for h in first.hits) == [("a.py", 3), ("b.py", 1)]
+    second = sweep("v = g()\npad\nv = g()\n", first.sites)
+    assert [(h["path"], h["line"]) for h in second.hits] == [("b.py", 1)]
+    assert second.beyond == []

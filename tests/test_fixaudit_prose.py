@@ -421,3 +421,22 @@ def test_the_cap_prose_states_the_carried_cap_the_code_uses():
     `assert 'gets **1** more cycle there' in ...`."""
     budget = _flat(_section(PIPELINE, "## Fix Attempt Budget", "## Step 4"))
     assert f"gets **{fixaudit_record.CARRIED_CAP}** more cycle there" in budget
+
+
+def test_the_sibling_sweep_stops_at_one_hop_in_every_reader():
+    """Invariant: the agents are told what `sibling_hits` and `fixaudit record` enforce: a
+    sibling fix starts no sweep, its sites (`siblings.beyond`, hop 2) go to the backlog unedited,
+    and fp-check scopes a finding by `siblings.hits` only. Failure mode (marimo run, 2026-12-11):
+    a fixer chased the sites a sibling fix's line showed, and each fix fed the next sweep.
+    Red 2026-12-11: against audit-fix.md, SKILL.md and cca-fp-check.md at da658ca; failed
+    `assert '**The sweep stops at one hop.**' in ...`."""
+    step = _flat(_step_54())
+    assert "**The sweep stops at one hop.**" in step
+    assert "A sibling fix starts no sweep of its own." in step
+    assert "`siblings.beyond` (`\"hop\": 2`" in step
+    assert "a reason naming its hop" in step
+    assert "refuses while the fixes edit a hop 2 site" in step
+    assert "every hop 2 sibling site (`siblings.beyond`" in step
+    assert "<S id> hop 2 <file:line> <reason>" in PIPELINE
+    assert "a sibling fix starts no sweep of its own" in _flat(CODEX)
+    assert "A hop 2 site under `siblings.beyond` is not one." in _flat(FP_CHECK)
