@@ -81,6 +81,14 @@ def add_parser(sub) -> None:
     )
     pl_record.add_argument("--root", default=".")
 
+    pl_checkpoint = plsub.add_parser("checkpoint", help="save one L2.5 finding check")
+    pl_checkpoint.add_argument("finding_id")
+    checkpoint_action = pl_checkpoint.add_mutually_exclusive_group(required=True)
+    checkpoint_action.add_argument("--begin", action="store_true", help="record dispatch intent")
+    checkpoint_action.add_argument("--blocked", metavar="REASON", help="record an observed block")
+    checkpoint_action.add_argument("--output", metavar="FILE", help="save one L2.5 verdict object")
+    pl_checkpoint.add_argument("--root", default=".")
+
     pl_status = plsub.add_parser("status", help="print the open run and what it still owes")
     pl_status.add_argument(
         "--require-complete", action="store_true",
@@ -89,7 +97,7 @@ def add_parser(sub) -> None:
     pl_status.add_argument("--root", default=".")
 
     pl_pause = plsub.add_parser(
-        "pause", help="pause the open run right after a record, to resume in a later session"
+        "pause", help="pause after saving a layer or finding checkpoint"
     )
     pl_pause.add_argument("--reason", required=True)
     pl_pause.add_argument("--root", default=".")
@@ -194,6 +202,17 @@ def run(a) -> int:
             }))
             return 0
 
+        if a.pipeline_cmd == "checkpoint":
+            try:
+                entry = pipeline_state.checkpoint_finding(
+                    a.finding_id, blocked=a.blocked, output=a.output, root=a.root,
+                )
+            except pipeline_state.RecordRefused as exc:
+                print(json.dumps({"refused": "checkpoint", "reason": str(exc)}), file=sys.stderr)
+                return 2
+            print(json.dumps({"finding_id": a.finding_id, **entry}))
+            return 0
+
         if a.pipeline_cmd == "status":
             state = pipeline_state.load(a.root)
             tree = pipeline_state.current_tree(state, a.root) if state else None
@@ -213,6 +232,7 @@ def run(a) -> int:
                 "open": state is not None,
                 "run": state.to_json() if state else None,
                 "paused": state.paused if state else None,
+                "checkpoints": pipeline_state.finding_checkpoints(state, tree) if state else {},
                 "required": list(required),
                 "commit_allowed": decision.allowed,
                 "outstanding": decision.reasons if not decision.allowed else [],

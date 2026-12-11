@@ -33,6 +33,7 @@ This is a DETERMINISTIC workflow — follow every step exactly.
 | 6 | **architect gate** | `pipeline record L6 --detail APPROVED\|REVISE\|BLOCKED [--output .claude/audits/out/L6.json]` *(the file: ACCEPT or REJECT per false positive)* |
 | 7 | commit | `pipeline close`, then `pipeline deferred` to offer the deferred pass (§ Output Summary) |
 | D | deferred pass *(the `deferred` argument)* | `pipeline deferred --write .claude/audits/out/L1.json`, then `pipeline start --mode DEFERRED --from <run_id> --tier <TIER>`; then layers 1 to 7 as § Second Pass says |
+| 2.5 checkpoint | save a finding check | `pipeline checkpoint <id> --begin\|--blocked <reason>\|--output <file>` |
 | any | pause / resume | `pipeline pause --reason "<why>"`, later `pipeline resume` |
 
 Every command above is prefixed `python -m cca_checks ` (the three tool rows show it in full): the
@@ -55,10 +56,9 @@ under audit and would make the fix layers owed. L6 takes `--output` too, the arc
 REJECT for each false positive, and requires it for APPROVED whenever L2.5 has a FALSE_POSITIVE.
 
 **Pausing a run.** When the machine has to stop, pause with
-`python -m cca_checks pipeline pause --reason "<why>"`, and only immediately after a `record`
-returned: never while auditors, verifiers or edits are still in flight, because the run learns
-about a layer only when it is recorded, and work in flight is lost. While paused, `record`, `close`
-and `git commit` are refused and the Stop hook lets the session end. To continue, in any session,
+`python -m cca_checks pipeline pause --reason "<why>"` after saving the current layer or its
+finding checkpoints. Work without a saved result remains pending. While paused,
+`record`, `close` and `git commit` are refused and the Stop hook lets the session end. To continue, in any session,
 run `python -m cca_checks pipeline resume`: it prints the next owed layer and its heading, and
 the output files of every recorded layer. Re-read that heading and load those files before doing
 anything else. An edit made while paused makes every later verdict stale, and `resume` lists them
@@ -720,6 +720,17 @@ environment turns every suppression into an attachment, for the day the match ru
 Without the server, skip this step: write no match file, and no finding is `PRIOR_FP`.
 
 ## Step 2.5: Layer 2.5, Findings Verification (ANTI-HALLUCINATION), every tier
+
+A caller using finding checkpoints can record a pending check with `pipeline checkpoint <id>
+--begin`, a platform block with `--blocked <reason>`, or the final verdict row and its evidence
+with `--output <file>`. The output file contains one JSON object. The checkpoint belongs to
+the open run, the current L2 record and the working tree. A finished checkpoint can be reused
+with its original verdict row from `pipeline status` or `pipeline resume`.
+
+Finish independent finding checks before attempting to record L2.5. A pending or stale
+checkpoint pauses L2.5. A blocked checkpoint also pauses it unless the tier and mode allow
+that finding through as `DEFERRED`. The usual counts, ledger, and evidence checks still apply.
+The run retains its checkpoints alongside the accepted layer output.
 
 Verify P1/P2 are real before any fix, and every P3 whose `defect_class` claims a behaviour change:
 a P3 of any class except `performance`, `test-weakness`, `doc-drift`, `duplication` and

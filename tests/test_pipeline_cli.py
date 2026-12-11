@@ -832,3 +832,105 @@ def test_cli_start_passes_the_profile_to_the_run(git_repo):
     assert code == 0
     raw = json.loads((git_repo / ".claude/audits/run-state.json").read_text(encoding="utf-8"))
     assert raw["profile"] == "bugs"
+
+
+def test_finding_checkpoint_keeps_independent_result_and_pauses_gate(capsys, git_repo):
+    """A blocked P1 pauses L2.5 after the independent finding is checkpointed.
+
+    Red 2026-12-11 by mutation of `pipeline_state`: `_check_checkpoint_gate` returning at once
+    failed `assert (2 == 2 and 'F-1' in 'L2.5 needs --fp <N>')`; `_check_checkpoint_results`
+    with `results = {}` failed `assert (0 == 2)` at the changed F-2 row.
+    """
+    root = ("--root", str(git_repo))
+    _cli(capsys, "start", "--tier", "FAST", "--no-fix", *root)
+    _cli(capsys, "record", "L1", "--output", write_output(git_repo), *root)
+    l2 = findings_output(git_repo, 2, priorities={"F-1": "P1", "F-2": "P1"})
+    _cli(capsys, "record", "L2", "--unique", "2", "--output", l2, *root)
+
+    assert _cli(capsys, "checkpoint", "F-1", "--begin", *root)[0] == 0
+    assert _cli(capsys, "checkpoint", "F-1", "--blocked", "Codex safety flag", *root)[0] == 0
+    result = {"id": "F-2", "verdict": "CONFIRMED", "evidence": "independent check"}
+    assert _cli(capsys, "checkpoint", "F-2", "--output", write_output(git_repo, result),
+                *root)[0] == 0
+    fabricated = write_output(git_repo, [{"id": "F-1", "verdict": "UNCERTAIN"}, result])
+    code, _, err = _cli(capsys, "record", "L2.5", "--confirmed", "1", "--uncertain", "1",
+                        "--output", fabricated, *root)
+    assert code == 2 and "F-1" in err["reason"]
+    _, status, _ = _cli(capsys, "status", *root)
+    assert status["paused"] and "L2.5" not in status["run"]["layers"]
+    assert _cli(capsys, "close", *root)[0] == 2
+
+    _, resumed, _ = _cli(capsys, "resume", *root)
+    assert resumed["next"] == "L2.5"
+    assert resumed["checkpoints"]["F-2"]["result"] == result
+    assert resumed["checkpoints"]["F-1"]["state"] == "blocked"
+    resolved = {"id": "F-1", "verdict": "CONFIRMED", "evidence": "source review"}
+    assert _cli(capsys, "checkpoint", "F-1", "--output", write_output(git_repo, resolved),
+                *root)[0] == 0
+    flags = ("--confirmed", "2", "--fp", "0", "--uncertain", "0", "--duplicate", "0")
+    changed = write_output(git_repo, [resolved, {**result, "evidence": "changed"}])
+    code, _, err = _cli(capsys, "record", "L2.5", *flags, "--output", changed, *root)
+    assert code == 2 and "changes the checkpointed verdict row for F-2" in err["reason"]
+    final = write_output(git_repo, [resolved, result])
+    assert _cli(capsys, "record", "L2.5", *flags, "--output", final, *root)[0] == 0
+    assert _cli(capsys, "close", *root)[0] == 0
+
+
+def test_checkpoint_tree_change_pauses_gate_until_rechecked(capsys, git_repo):
+    """A partial verdict from an older tree cannot satisfy L2.5.
+
+    Red 2026-12-11 by mutation of `pipeline_state`: `finding_checkpoints` with the tree
+    comparison dropped from `current` failed `assert True is False`; `_check_checkpoint_gate`
+    returning at once failed `assert 0 == 2` at the first `record L2.5`.
+    """
+    root = ("--root", str(git_repo))
+    _cli(capsys, "start", "--tier", "FAST", "--no-fix", *root)
+    _cli(capsys, "record", "L1", "--output", write_output(git_repo), *root)
+    _cli(capsys, "record", "L2", "--unique", "1", "--output", findings_output(git_repo, 1),
+         *root)
+    row = {"id": "F-1", "verdict": "CONFIRMED"}
+    single = write_output(git_repo, row)
+    _cli(capsys, "checkpoint", "F-1", "--output", single, *root)
+    (git_repo / "app.py").write_text("value = 1\n", encoding="utf-8")
+    _, status, _ = _cli(capsys, "status", *root)
+    assert status["checkpoints"]["F-1"]["current"] is False
+    assert _cli(capsys, "checkpoint", "F-1", "--output", single, *root)[0] == 2
+
+    final = write_output(git_repo, [row])
+    flags = ("--confirmed", "1", "--fp", "0", "--uncertain", "0", "--duplicate", "0",
+             "--output", final)
+    assert _cli(capsys, "record", "L2.5", *flags, *root)[0] == 2
+    assert _cli(capsys, "resume", *root)[0] == 0
+    assert _cli(capsys, "checkpoint", "F-1", "--begin", *root)[0] == 0
+    _, status, _ = _cli(capsys, "status", *root)
+    assert status["checkpoints"]["F-1"]["state"] == "in_progress"
+    assert _cli(capsys, "record", "L2.5", *flags, *root)[0] == 2
+
+    assert _cli(capsys, "resume", *root)[0] == 0
+    assert _cli(capsys, "checkpoint", "F-1", "--output", single, *root)[0] == 0
+    assert _cli(capsys, "record", "L2.5", *flags, *root)[0] == 0
+
+
+def test_blocked_deferrable_checkpoint_survives_close(capsys, git_repo):
+    """A blocked FAST P2 is deferred and its block remains in the run artifact.
+
+    Red 2026-12-11 by mutation of `pipeline_state._check_checkpoint_results`: with
+    `results = {}` it failed `assert (0 == 2)` where the blocked F-1 must be DEFERRED.
+    """
+    root = ("--root", str(git_repo))
+    _cli(capsys, "start", "--tier", "FAST", "--no-fix", "--run-id", "blocked-p2", *root)
+    _cli(capsys, "record", "L1", "--output", write_output(git_repo), *root)
+    _cli(capsys, "record", "L2", "--unique", "1", "--output", findings_output(git_repo, 1),
+         *root)
+    reason = "Codex safety flag"
+    assert _cli(capsys, "checkpoint", "F-1", "--blocked", reason, *root)[0] == 0
+    fabricated = verdicts_output(git_repo, confirmed=1)
+    code, _, err = _cli(capsys, "record", "L2.5", "--confirmed", "1", "--fp", "0",
+                        "--uncertain", "0", "--duplicate", "0", "--output", fabricated, *root)
+    assert code == 2 and "must report blocked F-1 as DEFERRED" in err["reason"]
+    final = verdicts_output(git_repo, unverified=1)
+    assert _cli(capsys, "record", "L2.5", "--confirmed", "0", "--fp", "0", "--uncertain", "0",
+                "--duplicate", "0", "--unverified", "1", "--output", final, *root)[0] == 0
+    assert _cli(capsys, "close", *root)[0] == 0
+    path = git_repo / ".claude/audits/runs/blocked-p2/L2.5-checkpoints.json"
+    assert json.loads(path.read_bytes())["F-1"]["reason"] == reason
