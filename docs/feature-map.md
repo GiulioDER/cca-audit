@@ -30,7 +30,7 @@ The deterministic layer and the pipeline's recorder (`cca_checks/__main__.py`).
 | `capabilities` | says which claim types can be settled about a file on this machine | `docs/configuration.md` | `tests/test_capabilities.py` |
 | `domains` | computes the Step 0.5 domain flags (`RUN_STAKES`, `RUN_NUM`, `RUN_DAT`, `RUN_DEP`, `RUN_DEPLOY`) from path lists and content patterns, with the hit behind each | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_domains.py` |
 | `bugs` | the ledger of bugs CCA fixed across projects, and the prior bugs brief for L1 | `docs/local-auditor-memory.md` | `tests/test_bugs_prior_cli.py` |
-| `pipeline` | records and enforces each layer of an `/audit-fix` run | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_cli.py` |
+| `pipeline` | records and enforces layer progress, including finding checkpoints with `pipeline checkpoint` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_cli.py` |
 | `qwen-tests` | bounded remote test runs and signed proof receipts | `docs/qwen-tests.md` | `tests/test_qwen_tests.py` |
 | `fixaudit` | the fix audit layer L5.4: `check`, `journal`, `record` | `docs/configuration.md` | `tests/test_fixaudit_record.py` |
 | `scorecard` | runs the packaged `cca_scorecard.py`, the Step 2.6 precision scorecard | `cca_checks/plugin/tools/README.md` | `cca_checks/plugin/tools/test_cca_scorecard.py` |

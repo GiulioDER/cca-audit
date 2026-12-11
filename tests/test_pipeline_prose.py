@@ -1016,3 +1016,16 @@ def test_fp_check_holds_a_default_to_the_value_its_docs_and_siblings_state():
     assert "documented value is part of the contract" in impact
     assert "the same setting" in impact
     assert "even when every current caller passes the value explicitly" in impact
+
+
+def test_codex_assigns_one_fixer_per_fix_and_serializes_overlapping_files():
+    """The Codex adapter must carry the shared Layer 4 scheduling rules.
+
+    Red 2026-12-10 on the checkpoint worktree before the fixer prompt change. The assertion
+    for one fixer subagent per planned fix failed.
+    """
+    section = CODEX.split("## Apply fixes safely", 1)[1].split("## Gate before reporting", 1)[0]
+    flat = " ".join(section.split())
+    assert "Assign one fixer subagent to each planned fix" in flat
+    assert "Run fixes that share a file in sequence, with a separate fixer for each fix" in flat
+    assert "Run fixes with disjoint files in parallel through the subagent queue" in flat

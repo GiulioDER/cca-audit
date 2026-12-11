@@ -10,6 +10,13 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**Codex assigns a separate fixer to each planned fix.** Fixers for disjoint files can run in
+parallel. Fixes that share a file run in sequence so each fixer sees the preceding edits.
+
+**Codex audits checkpoint each Layer 2.5 finding.** A platform interruption leaves pending
+checks and completed evidence in the run. Independent checks can finish, and a required
+blocked check pauses the verification gate. Status and resume return the saved checkpoints.
+
 **The fix audit is scoped to the run's own diff, and what lies outside goes to a backlog.** A
 fix audit finding on a line the run changed (a hunk of the whole fix diff against `prefix_tree`,
 context included, or a listed sibling site) is now fixed in the same run whatever its priority:
