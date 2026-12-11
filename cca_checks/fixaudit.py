@@ -368,14 +368,15 @@ def sibling_hits(repo_root: Path, hunks: list[Hunk], fixes: list[dict],
                     out.append({"hit_id": _hit_id(fix["fix_id"], pattern, path, text, n),
                                 "fix_id": fix["fix_id"], "pattern": pattern, "path": path,
                                 "line": line, "text": text, "hop": 1})
+        skip |= seen
         for pattern in [h for h in heads if h not in was and h not in fix["sibling_patterns"]]:
-            found = [x for x in _grep(repo_root, pattern) if x[:2] not in skip | seen]
+            found = [x for x in _grep(repo_root, pattern) if x[:2] not in skip]
             if len(found) > MAX_HITS_PER_PATTERN:
                 too_broad.append({"fix_id": fix["fix_id"], "pattern": pattern,
                                   "count": len(found), "hop": 2})
                 continue
             for path, line, text, n in found:
-                seen.add((path, line))
+                skip.add((path, line))
                 beyond.append({"hit_id": _hit_id(fix["fix_id"], pattern, path, text, n),
                                "fix_id": fix["fix_id"], "pattern": pattern, "path": path,
                                "line": line, "text": text, "hop": 2, "origin": origin[pattern]})
