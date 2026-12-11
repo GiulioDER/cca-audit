@@ -30,6 +30,10 @@ with no route harness included, reads the new verdict UNPROVEN, which fails L5.6
 does. `runs/<run_id>/L5.6.json` keeps the four values. Step 4, Step 5.6, the architect gate, the
 security auditor and the Codex skill ask for the same proof.
 
+**The installer sees a guard that a dispatcher script runs.** A hook that runs one script,
+which runs the commit guard among others, now counts as registering it. Before, `install`
+warned that the guard was not registered, and adding the printed hook ran it twice per call.
+
 **Codex assigns a separate fixer to each planned fix.** Fixers for disjoint files can run in
 parallel. Fixes that share a file run in sequence so each fixer sees the preceding edits.
 

@@ -339,6 +339,10 @@ def _registered_guards(root: pathlib.Path) -> tuple[bool, bool]:
     one of those shapes would report a correctly armed guard as missing. The cost
     of the loose check is a false "registered" if the name appears in a comment,
     which produces no warning rather than a wrong one.
+
+    A guard can also run behind a dispatcher: a hook that names one script, which
+    runs the guard among others. The text searched therefore includes every script
+    a hook names (`_scripts_run_by_hooks`), one level deep.
     """
     candidates = [
         root / ".claude" / "settings.json",
@@ -351,9 +355,45 @@ def _registered_guards(root: pathlib.Path) -> tuple[bool, bool]:
             text = path.read_text(encoding="utf-8")
         except OSError:
             continue
-        commit = commit or _GUARD_NAME in text
-        stop = stop or _STOP_GUARD_NAME in text
+        texts = [text, *_scripts_run_by_hooks(text)]
+        commit = commit or any(_GUARD_NAME in t for t in texts)
+        stop = stop or any(_STOP_GUARD_NAME in t for t in texts)
     return commit, stop
+
+
+_SCRIPT_TOKEN = re.compile(r"""[^\s"']+\.py\b""")
+
+
+def _scripts_run_by_hooks(settings_text: str) -> list[str]:
+    """The text of each existing `.py` file a hook in this settings file names.
+
+    A hook names a script in its `command` or in its exec-form `args`; an argument is a
+    whole path, so it may hold spaces. Only files that exist are read, so a path to
+    nowhere arms nothing.
+    """
+    try:
+        data = json.loads(settings_text)
+    except ValueError:
+        return []
+    events = data.get("hooks") if isinstance(data, dict) else None
+    texts: list[str] = []
+    for groups in (events.values() if isinstance(events, dict) else ()):
+        for group in groups if isinstance(groups, list) else ():
+            hooks = group.get("hooks") if isinstance(group, dict) else None
+            for hook in hooks if isinstance(hooks, list) else ():
+                if not isinstance(hook, dict):
+                    continue
+                args = hook.get("args")
+                tokens = _SCRIPT_TOKEN.findall(str(hook.get("command", "")))
+                tokens += [str(a) for a in (args if isinstance(args, list) else ())
+                           if str(a).endswith(".py")]
+                for token in tokens:
+                    script = pathlib.Path(os.path.expanduser(token))
+                    try:
+                        texts.append(script.read_text(encoding="utf-8"))
+                    except (OSError, UnicodeDecodeError):
+                        continue
+    return texts
 
 
 def _short_guard_timeouts(root: pathlib.Path) -> list[str]:
