@@ -274,7 +274,10 @@ Assign one fixer subagent to each planned fix. Give each fixer its finding, desi
 and any applicable journal rows or prior attempts. Run fixes with disjoint files in parallel
 through the subagent queue. Run fixes that share a file in sequence, with a separate fixer for
 each fix. Review the finished fixer's diff before dispatching another fixer that touches those
-files. Use the canonical red then green regression proof for every P1.
+files. Use the canonical red then green regression proof for every P1. The proof of
+an `access-control` fix requests the real route as a user who must be refused, with a control test
+where the owner's same request succeeds, and `tautology verify` declares them with `--route`,
+`--intruder`, `--owner` and `--control`; without a route harness it reads UNPROVEN, never passed.
 
 Snapshot only the production files a fix changes, never a test file you add or edit: `tautology
 verify` restores a snapshotted test to its pre-fix content, or deletes it when new, so its proof
