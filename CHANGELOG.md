@@ -10,6 +10,12 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-11
+
+**Upgrade note: reinstall both clients.** After `pip install -U cca-audit`, run `cca-audit
+install` and `cca-audit install-codex`: the `/audit-fix` command, three agent prompts, the
+red proof tool and the Codex skill changed in this release.
+
 **The fix audit's sibling sweep stops at one hop.** A sibling site found from the original fix
 is still a hit the run fixes or disposes of, but a sibling fix no longer starts a sweep of its
 own: a call head that only a fixed sibling's line had is no pattern of the fix, and the sites it
