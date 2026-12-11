@@ -260,8 +260,10 @@ and on FAST `python -m cca_checks fixaudit record` with no `--audit`. On STANDAR
 the auditors the report names (at most four; `bug-auditor:DAT` is the bug auditor role given the
 canonical DAT- scope; the bug auditor when it names none) as read only subagents through the six slot queue, then one `fp-check` subagent
 in MODE=FIXAUDIT over their findings, write `.claude/audits/out/L5.4.json`, and record with
-`fixaudit record --audit .claude/audits/out/L5.4.json`. A confirmed P1 or P2 in the fix code goes
-back to repair through `fixaudit journal`, as the canonical loop says: the repair takes the pass
+`fixaudit record --audit .claude/audits/out/L5.4.json`. The fix audit is scoped to the run's own
+diff: a confirmed finding of any priority on a line the run changed goes back to repair through
+`fixaudit journal`, as the canonical loop says, and one outside those lines is OUT_OF_SCOPE and
+goes to the run's backlog, never into the loop: the repair takes the pass
 snapshot, never a second Step 4 snapshot. Then dispatch the read only
 differential reviewer and architect reviewer, handing both the sibling list as the canonical Steps
 5.5 and 6 say. Repeat the canonical revise loop when required. Respect `no-fix` as an absolute

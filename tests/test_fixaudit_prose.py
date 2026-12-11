@@ -230,7 +230,7 @@ def test_a_fix_audit_repair_never_retakes_the_step_4_snapshot():
     step4 = _flat(_section(PIPELINE, "## Step 4:", "## Step 5: "))
     assert "once per run, before the first L4 edit" in step4
     loop = _flat(_step_54())
-    loop = loop[loop.find("3. Go back to § Step 4"):loop.find("A CONFIRMED P3")]
+    loop = loop[loop.find("3. Go back to § Step 4"):loop.find("**Scope and backlog.**")]
     assert "never re-take its snapshot" in loop
     assert "pass snapshot of step 2 replaces it" in loop
 

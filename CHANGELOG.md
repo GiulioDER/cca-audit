@@ -10,6 +10,16 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**The fix audit is scoped to the run's own diff, and what lies outside goes to a backlog.** A
+fix audit finding on a line the run changed (a hunk of the whole fix diff against `prefix_tree`,
+context included, or a listed sibling site) is now fixed in the same run whatever its priority:
+a CONFIRMED P3 there blocks L5.4 and counts toward the 3-cycle cap like a P2, and only P1 and P2
+repairs owe a red proof. `fixaudit record` refuses a CONFIRMED row anywhere else and asks for
+OUT_OF_SCOPE; those rows are written to `runs/<run_id>/fixaudit-backlog.json` and listed in the
+report and the commit's `Backlog:` lines, never in `Deferred:`, so they reach neither the loop nor
+the deferred pass. The A11.2 rerun showed why: P3s in the run's own new code were deferred and
+older code beside each fix was audited again, so the loop never ended.
+
 **A run closed before 0.18.2 now offers its parked findings to the deferred pass.** 0.18.2 put a
 parked finding in the pool only while `pipeline close` wrote the summary, and close deletes the
 run state it reads, so an older run's summary kept them out of its pool and counted them in

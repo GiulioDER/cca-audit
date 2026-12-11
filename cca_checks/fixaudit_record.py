@@ -76,8 +76,8 @@ def journal(root: pathlib.Path, run_id: str, *, finding: str, fix_id: str, pass_
 def cycles(root: pathlib.Path, run_id: str) -> dict[str, int]:
     """Per original finding, how many fix audit passes confirmed a defect in its fix: the larger
     of its CONFIRMED journal rows and the distinct audited trees of kept passes holding a
-    CONFIRMED P1 or P2 about it. The agent writes the journal; `record` keeps the passes, so a
-    run that never journals still reaches the cap."""
+    CONFIRMED finding about it, of any priority. The agent writes the journal; `record` keeps
+    the passes, so a run that never journals still reaches the cap."""
     counts: dict[str, int] = {}
     for row in _rows(root, run_id):
         if row.get("verdict") == "CONFIRMED":
@@ -122,13 +122,33 @@ def append_verdicts(root: pathlib.Path, run_id: str, audit: dict) -> int:
 
 AUDIT = pathlib.Path(".claude/audits/out/L5.4.json")
 SIBLINGS = pathlib.Path(".claude/audits/out/L5.4-siblings.json")
-#: A confirmed fix audit finding of these priorities blocks L5.4; a P3 goes to the deferred pool.
-BLOCKING = ("P1", "P2")
+#: The run's backlog: the fix audit findings outside the lines the run changed, kept out of the
+#: fix loop and out of the deferred pool, and listed in the final report.
+BACKLOG = "fixaudit-backlog.json"
+#: The repair of a confirmed fix audit finding of these priorities is a behaviour fix and owes a
+#: Step 5.6 red proof; a P3 repair is fixed in the run all the same, without one.
+PROOF_PRIORITIES = ("P1", "P2")
 
 
 def _blocking(row: dict) -> bool:
-    """A kept fix audit row that blocks L5.4 until resolved, and whose repair owes a proof."""
-    return row["verdict"] == "CONFIRMED" and row["priority"] in BLOCKING
+    """A kept fix audit row that blocks L5.4 until resolved or parked, and counts toward the
+    cap. Every CONFIRMED row does: `_pass_reasons` admits one only on a line the run changed,
+    and such a finding is fixed in the run, never deferred."""
+    return row["verdict"] == "CONFIRMED"
+
+
+def _owes_proof(row: dict) -> bool:
+    """A kept fix audit row whose repair owes a Step 5.6 proof while its fix is in the tree."""
+    return _blocking(row) and row["priority"] in PROOF_PRIORITIES
+
+
+def backlog(root: pathlib.Path, run_id: str) -> list[dict]:
+    """The OUT_OF_SCOPE rows of the run's kept passes: findings outside the lines the run
+    changed, each with its pass, file and line."""
+    keys = ("id", "fix_id", "finding", "priority", "file", "line", "claim")
+    return [{**{k: row[k] for k in keys}, "pass": k_pass}
+            for k_pass, p in fixaudit.kept_passes(root, run_id).items()
+            for row in p["findings"] if row["verdict"] == "OUT_OF_SCOPE"]
 
 JOURNAL_VERDICTS = (*layer_outputs.FA_VERDICTS, "PARKED")
 #: The kept passes whose verdicts reached the side ledger, so a retry appends none twice.
@@ -198,7 +218,6 @@ def _pass_reasons(data: dict, passes: dict[int, dict], report: dict, fixes: list
     if missing:
         reasons.append(f"L5.4 pass {k} does not cover the changed hunks {', '.join(missing)}")
     pairs = {(f["fix_id"], f["finding"]) for f in fixes}
-    changed = _changed(report)
     for row in data["findings"]:
         if (row["fix_id"], row["finding"]) not in pairs:
             # The cap and the revert are found through this pair; a wrong one escapes both.
@@ -209,9 +228,12 @@ def _pass_reasons(data: dict, passes: dict[int, dict], report: dict, fixes: list
         if not fixaudit.canonical(row["file"]):
             reasons.append(f"{row['id']} file {row['file']!r} is not a repo-relative POSIX path "
                            "as the fix diff spells it")
-        elif _blocking(row) and row["file"] not in changed:
-            reasons.append(f"{row['id']} is a confirmed {row['priority']} in {row['file']}, which "
-                           "the fix diff does not touch")
+        elif _blocking(row) and not fixaudit.in_run_diff(report, row["file"], row["line"]):
+            # Outside the run's own lines a finding would never leave the loop: each repair
+            # touches more old code, and the next pass audits that too.
+            reasons.append(f"{row['id']} is a confirmed {row['priority']} at {row['file']}:"
+                           f"{row['line']}, outside the lines this run changed: verify it "
+                           "OUT_OF_SCOPE, which sends it to the run's backlog")
         if row["verdict"] != "RESOLVED":
             continue
         p = int(row["resolves"].split("-")[1])
@@ -244,10 +266,10 @@ def _reverted(row: dict, fixes: list[dict], changed: set[str]) -> bool:
 
 def _unresolved(passes: dict[int, dict], held: set[str], fixes: list[dict],
                 changed: set[str]) -> list[str]:
-    """A confirmed P1 or P2 blocks until a later pass resolves it, or until its finding is
-    parked at the cap and its fix reverted; a parked finding blocks until every fix of it is
-    reverted, except in a file a live fix also lists, which may keep hunks once the parked rows
-    are resolved: no run commits a fix with a known bug in it."""
+    """A confirmed finding, of any priority, blocks until a later pass resolves it, or until
+    its finding is parked at the cap and its fix reverted; a parked finding blocks until every
+    fix of it is reverted, except in a file a live fix also lists, which may keep hunks once the
+    parked rows are resolved: no run commits a fix with a known bug in it."""
     cleared = {row["resolves"] for p in passes.values() for row in p["findings"]
                if row["verdict"] == "RESOLVED"}
     out = []
@@ -293,7 +315,7 @@ def owed_proofs(root: pathlib.Path, state) -> list[str]:
     fixes = fixaudit.stored_fixes(root, state)
     changed = _changed(report)
     return sorted({row["id"] for p in passes.values() for row in p["findings"]
-                   if _blocking(row) and not _reverted(row, fixes, changed)})
+                   if _owes_proof(row) and not _reverted(row, fixes, changed)})
 
 
 def _evaluate(root: pathlib.Path, state, audit: pathlib.Path | None
@@ -402,6 +424,7 @@ def record(root: pathlib.Path, audit: pathlib.Path | None = None) -> list[str]:
     detail = f"FAST checks: {checks}" if state.tier == "FAST" else \
         f"pass {max(passes)}: {checks}, {sum(len(p['findings']) for p in passes.values())} findings"
     pipeline_state.record("L5.4", detail=detail, source="tool", root=root, tree=report["tree"])
+    pipeline_state._store_run_file(state, BACKLOG, backlog(root, state.run_id), root)
     for k, p in passes.items():
         if k in appended:
             continue
@@ -425,7 +448,7 @@ def _journal_cli(root: pathlib.Path, state, a: argparse.Namespace) -> list[str]:
         # The cap counts per original finding: a misspelt one would never reach it.
         reasons.append(f"L4 has no fix {a.fix_id} for finding {a.finding}")
     # The cap counts CONFIRMED rows, so each must be a real cycle: one per finding and pass,
-    # and only for a pass that confirmed a blocking defect in that fix.
+    # and only for a pass that confirmed a defect in that fix.
     rows = _rows(root, state.run_id)
     if any(r["finding"] == a.finding and r["pass"] == a.pass_no for r in rows):
         reasons.append(f"the journal already has a row for {a.finding} in pass {a.pass_no}")
@@ -439,7 +462,7 @@ def _journal_cli(root: pathlib.Path, state, a: argparse.Namespace) -> list[str]:
     if a.verdict == "CONFIRMED" and not any(
             _blocking(f) and f["fix_id"] == a.fix_id
             for f in kept.get(a.pass_no, {}).get("findings", [])):
-        reasons.append(f"pass {a.pass_no} confirmed no P1 or P2 in {a.fix_id}")
+        reasons.append(f"pass {a.pass_no} confirmed no finding in {a.fix_id}")
     cap = caps(root, state.run_id).get(a.finding, CAP)
     if a.verdict == "PARKED" and cycles(root, state.run_id).get(a.finding, 0) < cap:
         reasons.append(f"{a.finding} is parked only after {cap} confirmed cycles; it has "

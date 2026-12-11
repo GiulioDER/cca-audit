@@ -49,9 +49,9 @@ fixes), and the commit its diff was taken against, and `parent_mode`, that run's
 In MODE=FIXAUDIT (Step 5.4 of the pipeline, the fix audit) you verify what the fix audit auditors
 reported about the code this run's own fixes wrote: every finding of the pass, P3 included, each
 with its id `FA-<k>-<n>`, `fix_id`, the original finding id, file, line and claim. You are given the
-run's `fixaudit.json` (its `delta_hunks` with their text, the sibling list, the mechanism flags) and
-the tree it was written at. From pass 2 on you also receive every CONFIRMED P1 or P2 of an earlier
-pass not yet resolved, to re-verify at the current tree.
+run's `fixaudit.json` (its `hunks`, the whole fix diff, and its `delta_hunks` with their text, the
+sibling list, the mechanism flags) and the tree it was written at. From pass 2 on you also receive
+every CONFIRMED finding of an earlier pass not yet resolved, to re-verify at the current tree.
 
 ## Verdict per Finding
 
@@ -88,10 +88,15 @@ For each finding, check against the ACTUAL code with Read/Grep:
      outside `git diff <base_commit>`. Ask the MODE=HUNT question instead, is it already
      known upstream, with the same searches and the same bar for DUPLICATE. Never refute a
      finding as "out of scope" after a hunt. STALE applies as above.
-   - **MODE=FIXAUDIT**: is the cited code in a line a fix hunk of `delta_hunks` added or changed,
-     or at a sibling site the sweep listed? Outside both is **OUT_OF_SCOPE**: real or not, it is not
-     this pass's finding, so it is reported as deferred and never sent back to repair. An earlier
-     pass's finding handed to you for re-verification keeps the scope its own pass gave it.
+   - **MODE=FIXAUDIT**: ask this first. Is the cited line inside a hunk of `hunks`, the run's
+     whole fix diff against its prefix tree (the new side range `new_start` to
+     `new_start + new_len - 1`, context lines included), or at a sibling site the sweep listed?
+     Those are the lines this run changed. Outside both is **OUT_OF_SCOPE**: real or not, it goes
+     to the run's backlog, never back into the fix loop and never to the deferred pass. Do not
+     spend the existence and impact checks on it; cite the line and say why it is outside, and
+     whoever takes the backlog verifies it. A finding inside is verified in full, and a CONFIRMED
+     one, P3 included, is fixed in this run. An earlier pass's finding handed to you for
+     re-verification keeps the scope its own pass gave it.
 3. **Impact** — Is the stated impact real, or already mitigated elsewhere (config in another
    module, guard upstream, value validated before this point)?
 
@@ -131,9 +136,11 @@ Emit exactly one verdict per finding:
   the same `fix_id` and original finding id, its `priority`, `file`, `line` and `claim`. A
   defect still present is CONFIRMED again, as a new row of this pass. A changed hunk alone is not
   RESOLVED: read the code now and cite what removed the defect.
-- **OUT_OF_SCOPE** *(MODE=FIXAUDIT only)*: outside the fix hunks and the listed sibling sites. Keep
-  every field of the row (`fix_id`, original finding id, `priority`, `file`, `line`, `claim`), and
-  say why it is outside; it is reported as deferred, not fixed in this run.
+- **OUT_OF_SCOPE** *(MODE=FIXAUDIT only)*: outside the lines this run changed (the hunks of the
+  whole fix diff and the listed sibling sites). Keep every field of the row (`fix_id`, original
+  finding id, `priority`, `file`, `line`, `claim`), and say why it is outside; it goes to the run's
+  backlog, unverified, and is not fixed in this run. `fixaudit record` refuses CONFIRMED on such a
+  line.
 - **UNCERTAIN** — cannot confirm or refute without runtime or business context. → never fix blind;
   escalate to a human.
 
@@ -422,7 +429,7 @@ couldn't reproduce — that is `UNCERTAIN`, not `FALSE_POSITIVE`.
 - <ID>: resolves <earlier FA id>; <what at the current tree removed the defect>
 
 ## Out of scope (MODE=FIXAUDIT only)
-- <ID>: <file:line>; <why it is outside the fix hunks and the sibling sites>
+- <ID>: <file:line>; <why it is outside the run's fix diff and the sibling sites>
 
 ## Uncertain — needs human
 - <ID>: <what context is missing>

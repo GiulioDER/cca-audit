@@ -546,6 +546,19 @@ def build_report(root: Path, state, tree: str) -> dict:
     }
 
 
+def in_run_diff(report: dict, path: str, line: int) -> bool:
+    """Whether `path:line` lies on a line this run changed: inside the new side range of a hunk
+    of the whole fix diff (`hunks`, from prefix_tree, context lines included, so a removal is
+    covered by the lines around it), or at a sibling hit the sweep listed, which the run itself
+    disposed of. A fix audit finding there is fixed in this run; anywhere else it goes to the
+    run's backlog."""
+    for h in report["hunks"]:
+        if h["path"] == path and h["new_start"] <= line < h["new_start"] + max(h["new_len"], 1):
+            return True
+    return any(hit["path"] == path and hit["line"] == line
+               for hit in report["siblings"]["hits"])
+
+
 def check_report(root: Path, state) -> dict:
     """Write `runs/<run_id>/fixaudit.json` at the current tree and return it."""
     tree = pipeline_state.current_tree(state, root)
