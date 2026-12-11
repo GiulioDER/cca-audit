@@ -239,6 +239,50 @@ def test_the_two_guards_may_live_in_different_settings_files(tmp_path, monkeypat
     assert not any("guard" in w and "registered" in w for w in result.warnings), result.warnings
 
 
+def _dispatcher_settings(tmp_path, dispatcher_text):
+    """A settings file whose PreToolUse hook runs one dispatcher script, exec form."""
+    dispatcher = tmp_path / "hooks dir" / "hook_dispatch.py"
+    dispatcher.parent.mkdir()
+    dispatcher.write_text(dispatcher_text, encoding="utf-8")
+    settings = {"hooks": {
+        "PreToolUse": [{"matcher": "Bash|PowerShell|Agent|Skill", "hooks": [
+            {"type": "command", "command": "python", "args": ["-P", str(dispatcher)]}]}],
+        "Stop": [{"hooks": [{"type": "command", "command": "python cca_stop_guard.py"}]}],
+    }}
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".claude" / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
+
+
+def test_a_commit_guard_run_by_a_dispatcher_script_is_registered(tmp_path, monkeypatch):
+    """Invariant: a commit guard that a hook runs through a dispatcher script is armed.
+
+    Failure mode: the installer searched only the settings text, so a guard wired
+    behind `hook_dispatch.py` was reported as not registered, and following the
+    warning would run the guard twice per tool call.
+
+    Red 2026-12-11: baseline origin/master 3843210 (`_registered_guards` without
+    `_scripts_run_by_hooks`); failed at the `assert not any("commit guard" ...)` line.
+    """
+    monkeypatch.setattr(pathlib.Path, "home", classmethod(lambda cls: tmp_path / "home"))
+    _dispatcher_settings(tmp_path, 'GUARDS = ("cca_pipeline_guard.py",)\n')
+    result = plugin.install(tmp_path)
+    assert not any("commit guard" in w for w in result.warnings), result.warnings
+
+
+def test_a_dispatcher_that_does_not_run_the_commit_guard_still_warns(tmp_path, monkeypatch):
+    """Invariant: a hook-named script counts only if it names the commit guard.
+
+    Red 2026-12-11: mutation in `_registered_guards` arming the commit guard whenever a
+    hook names any readable script (`len(texts) > 1`); failed at the
+    `assert any("commit guard is installed but not registered" ...)` line.
+    """
+    monkeypatch.setattr(pathlib.Path, "home", classmethod(lambda cls: tmp_path / "home"))
+    _dispatcher_settings(tmp_path, 'GUARDS = ("other_guard.py",)\n')
+    result = plugin.install(tmp_path)
+    assert any("commit guard is installed but not registered" in w for w in result.warnings), \
+        result.warnings
+
+
 def test_a_missing_stop_guard_is_named_on_its_own(tmp_path, monkeypatch):
     """Only the stop guard missing: say so, and say what it costs.
 
