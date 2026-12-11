@@ -1041,6 +1041,17 @@ Rules:
 3. Confirm the new test PASSES (green) and the baseline still passes.
 A P1 fix without a red→green test is incomplete (the architect gate will flag it). FAST tier skips this.
 
+**An `access-control` finding is proved through the real route, as a second user.** A test that
+calls the handler directly passes with and without a check that lives in the route, its middleware
+or its decorator, so it proves nothing here. Its red→green test makes a real request through the
+routed entry point (the app's test client, the router's dispatch) signed in as a user who must not
+have access (the intruder, with that user's own session or token), and asserts the refusal. Beside
+it, a control test makes the same request as the owner and asserts it succeeds. Each test names
+its route and its user in its own body or signature, since Step 5.6 checks that from the source.
+When the target has no harness that can make a routed request as a chosen user, do not substitute
+a handler call: the fix stays unproven at Step 5.6, and its finding is parked or reported unproven,
+never passed.
+
 **The L4 file** is a JSON array with one entry per fix. Step 5.4 reads these fields from the copy
 `record` stores, so after changing the file, record L4 again with the same command:
 
@@ -1449,6 +1460,27 @@ its proof, since code cannot tell whose hunks a shared file holds.
 | `RED` | failed pre-fix on **behaviour** | genuine proof ✅ |
 | `TAUTOLOGICAL` | **passed** pre-fix | proves nothing; the finding is UNVERIFIED. Rewrite the test so it pins the defect — that is a rework cycle, so increment `attempts[FIX-id]` and journal it. |
 | `INCONCLUSIVE` | errored / never reached the code (ImportError, missing symbol, collection error), read from the test's own failure in pytest's JUnit report and never from captured output | NOT proof. A test that breaks for an unrelated reason is the same failure class as a guard that is silent for an unrelated reason — report it, never count it. |
+| `UNPROVEN` | an `access-control` proof that does not show a refusal through the real route as a second user (below) | NOT proof; the fix is unverified. Rewrite the test as Step 4 says, or park the finding when the target has no route harness. |
+
+**An `access-control` fix declares its route proof.** The tool reads the run's stored L2 and L4:
+a proof keyed by a finding of `defect_class` `access-control`, or by a fix that answers one, is
+UNPROVEN unless it declares all four of these, each keyed like its `--proof`:
+
+```bash
+python -m cca_checks tautology verify \
+  --proof FIX-003=tests/test_orders.py::test_bob_is_refused_alices_order \
+  --route FIX-003=/orders/ --intruder FIX-003=bob --owner FIX-003=alice \
+  --control FIX-003=tests/test_orders.py::test_alice_reads_her_order --json --record
+```
+
+`--route` is the path or route name as the test writes it; `--intruder` and `--owner` are the two
+users as the tests name them. The proof stays RED only when the two users differ, the control is
+another test, the refusal test's source names the route and the intruder, the control's source
+names the route and the owner, and the control passes both against the pre-fix code (the request
+worked, so the red state is the missing check) and against the fixed code (the fix did not refuse
+the owner too). A handler called directly names no route and reads UNPROVEN. A target with no
+route harness cannot declare the proof, so its fix reads UNPROVEN: it is never passed. The four
+values are kept with the proof in `runs/<run_id>/L5.6.json`.
 
 Deliberately **not** "AssertionError only": a genuine proof can fail pre-fix with a domain exception
 (an injection test failing with `OperationalError` *is* the defect manifesting). Only symbol-resolution
@@ -1462,11 +1494,11 @@ parked (edit reverted, § Fix Attempt Budget), say so: `verify --no-proofs --par
 cannot exceed the ledger's CONFIRMED P1 count; it is written into L5.6, and the architect checks it
 against FIX_JOURNAL.
 
-Every CONFIRMED P1 must carry at least one `RED` proof. A P1 whose only proof is `TAUTOLOGICAL` or
-`INCONCLUSIVE` is an orphan P1 at the architect gate.
+Every CONFIRMED P1 must carry at least one `RED` proof. A P1 whose only proof is `TAUTOLOGICAL`,
+`INCONCLUSIVE` or `UNPROVEN` is an orphan P1 at the architect gate.
 
-**→ Recorded by the command above.** A run with any TAUTOLOGICAL or INCONCLUSIVE proof is recorded as
-failed, which blocks the commit until it is reworked.
+**→ Recorded by the command above.** A run with any TAUTOLOGICAL, INCONCLUSIVE or UNPROVEN proof is
+recorded as failed, which blocks the commit until it is reworked.
 
 ## Step 6: Layer 6 — Architect Gate + Fix→Finding Mapping
 
@@ -1484,7 +1516,9 @@ THEN (STANDARD/DEEP) emit a mapping covering every CONFIRMED P1/P2:
   | Finding ID | Fix (file:line) | Red→green test (P1) | Resolves? | Notes |
 Verdict rules:
   - Orphan CONFIRMED P1 (no fix, fix that doesn't resolve it, or a P1 missing its red→green test) → REVISE.
-  - A P1 whose Step 5.6 proof came back TAUTOLOGICAL or INCONCLUSIVE → REVISE (the fix is unverified).
+  - A P1 whose Step 5.6 proof came back TAUTOLOGICAL, INCONCLUSIVE or UNPROVEN → REVISE (the fix is unverified).
+  - An access-control fix whose proof calls a handler directly instead of requesting its route as a
+    second user → REVISE, whatever its verdict.
     You are HANDED the Step 5.6 output — do not re-derive the red state by hand.
   - A sibling edit (a fix's change applied to a site matching that fix's patterns, in a file the fix
     lists) is in scope of that fix's finding: map it to that finding; it is not a phantom fix. So is

@@ -56,7 +56,9 @@ Review the full diff and assess:
    the fix lists) is in scope of that fix's finding: map it there, it is not a phantom fix. A repair
    of a fix audit finding (`FA-<k>-<n>`) maps to the fix it names, and its Step 5.6 proof must be
    RED, or REVISE. For each fix the fix audit flagged for a new mechanism, judge whether its
-   `failure_test` really exercises that mechanism's failure.
+   `failure_test` really exercises that mechanism's failure. The proof of an `access-control` fix
+   must request the real route as a user who is refused, beside a control where the owner's same
+   request succeeds; one that calls the handler directly, or comes back UNPROVEN, is REVISE.
 3. For each P1/P2 fix, verify:
    - The fix addresses the root cause (not just the symptom)
    - No new issues were introduced

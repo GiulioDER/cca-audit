@@ -78,6 +78,11 @@ Detect the project language first, then apply the relevant checks below. For eac
 - IDOR (Insecure Direct Object Reference) patterns
 - Path traversal in file operations (user input in file paths without validation)
 
+A finding of this kind is `defect_class` `access-control`. Its `evidence` names the routed entry
+point a request reaches it through (method and path, or route name) and the user who must be
+refused there, because its fix is proved by that request made as that user, never by a call to the
+handler (Step 4 and Step 5.6 of `audit-fix.md`).
+
 ### 4. Secrets and Credentials
 
 **IMPORTANT: NEVER include actual secret values in your report. Only report the location and type of secret.**

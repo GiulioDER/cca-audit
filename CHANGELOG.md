@@ -10,6 +10,17 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**The red proof of an access-control fix must request the real route, as a second user.** A
+test that calls the handler directly passes with and without a check that lives in the route,
+its middleware or its decorator, yet L5.6 counted it RED. `tautology verify` now finds the run's
+`access-control` findings from its L2 and L4 and holds their proofs to more: each declares
+`--route`, `--intruder`, `--owner` and `--control`; the refusal test's source must name the route
+and the intruder, the control's the route and the owner; and the control, the owner's same
+request, must pass against the pre-fix and the fixed code. A proof that falls short, a target
+with no route harness included, reads the new verdict UNPROVEN, which fails L5.6 as INCONCLUSIVE
+does. `runs/<run_id>/L5.6.json` keeps the four values. Step 4, Step 5.6, the architect gate, the
+security auditor and the Codex skill ask for the same proof.
+
 **Codex assigns a separate fixer to each planned fix.** Fixers for disjoint files can run in
 parallel. Fixes that share a file run in sequence so each fixer sees the preceding edits.
 
