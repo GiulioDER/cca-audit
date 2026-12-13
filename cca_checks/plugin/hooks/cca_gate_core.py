@@ -39,7 +39,11 @@ from datetime import datetime, timezone
 
 SCHEMA = 2
 LAYERS = ("L0.4", "L1", "L2", "L2.5", "L2.6", "L3", "L4", "L5", "L5.4", "L5.5", "L5.6", "L6")
-TIERS = ("FAST", "STANDARD", "DEEP")
+TIERS = ("FAST", "STANDARD", "DEEP", "LITE")
+#: The tiers with no disposition ledger (Step 2.5b), no L2.6 scorecard and no L5.5 review.
+#: LITE is the single agent tier (`/cca-lite`): its L2.5 verdicts are re-settled by the tools
+#: at record time instead of by fp-check, and the tool layers L5.4 and L5.6 stand in for L6.
+LIGHT_TIERS = ("FAST", "LITE")
 MODES = ("DIFF", "HUNT", "DEFERRED")
 APPROVING_VERDICT = "APPROVED"
 #: The command that records each tool layer. The package's own copy of each tool, so a
@@ -358,7 +362,11 @@ def is_legacy(state: dict) -> bool:
 
 
 def _std(state: dict) -> bool:
-    return str(state.get("tier", "")).upper() != "FAST"
+    return str(state.get("tier", "")).upper() not in LIGHT_TIERS
+
+
+def _lite(state: dict) -> bool:
+    return str(state.get("tier", "")).upper() == "LITE"
 
 
 def _hunt(state: dict) -> bool:
@@ -400,7 +408,10 @@ def required_layers(state: dict, owed: bool) -> tuple[str, ...]:
                 req.append("L5.4")
             if _std(state):
                 req += ["L5.5", "L5.6"]
-        req.append("L6")
+            elif _lite(state):
+                req.append("L5.6")
+        if not _lite(state):
+            req.append("L6")
     return tuple(req)
 
 

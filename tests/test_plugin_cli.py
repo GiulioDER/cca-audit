@@ -55,6 +55,37 @@ def test_install_codex_defaults_to_the_codex_user_skills_directory(
     assert (codex_home / "skills" / "cca-audit" / "SKILL.md").is_file()
 
 
+def test_install_opencode_writes_the_lite_command_and_keeps_a_customized_one(tmp_path, capsys):
+    """Invariant: `install-opencode` writes `/cca-lite` into `<target>/commands/`, the folder
+    opencode discovers, and sets a differing existing copy aside as `.bak`.
+    Red 2026-12-13, tests/test_plugin_cli.py::test_install_opencode_writes_the_lite_command_and_keeps_a_customized_one:
+    in `installer.install_opencode`, `commands_dir = config_dir / "commands"` became
+    `commands_dir = config_dir`; failed `assert command.is_file()`."""
+    command = tmp_path / "commands" / "cca-lite.md"
+    command.parent.mkdir()
+    command.write_text("my own version\n", encoding="utf-8")
+
+    code = cli.main(["install-opencode", "--target", str(tmp_path)])
+    out = capsys.readouterr().out
+
+    assert code == 0
+    assert command.is_file()
+    assert "pipeline start --tier LITE" in command.read_text(encoding="utf-8")
+    assert (tmp_path / "commands" / "cca-lite.md.bak").read_text(encoding="utf-8") == \
+        "my own version\n"
+    assert "/cca-lite" in out
+
+
+def test_install_opencode_defaults_to_the_global_opencode_config(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(pathlib.Path, "home", lambda: tmp_path)
+
+    code = cli.main(["install-opencode"])
+    capsys.readouterr()
+
+    assert code == 0
+    assert (tmp_path / ".config" / "opencode" / "commands" / "cca-lite.md").is_file()
+
+
 def test_install_codex_reports_a_file_at_the_skill_path(tmp_path, capsys):
     skill_path = tmp_path / "cca-audit"
     skill_path.write_text("not a directory", encoding="utf-8")

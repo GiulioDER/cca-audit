@@ -34,6 +34,7 @@ they only get the chance if they are reached at all.
 
 from __future__ import annotations
 
+import argparse
 import importlib.util
 import json
 import os
@@ -371,6 +372,11 @@ def start(tier: str, mode: str = "DIFF", *, no_fix: bool = False, run_id: str = 
     mode = mode.upper()
     if mode not in MODES:
         raise ValueError(f"unknown mode {mode!r} (expected one of {', '.join(MODES)})")
+    if tier == "LITE" and mode != "DIFF":
+        raise RecordRefused(
+            f"a LITE run audits a diff only: --mode {mode} needs an auditor (L0.4 viability, or "
+            "a deferred pool verified before it is edited); start it STANDARD or DEEP"
+        )
     if profile not in PROFILES:
         raise RecordRefused(f"unknown profile {profile!r} (expected one of {', '.join(PROFILES)})")
     from . import dispatch_receipts
@@ -671,7 +677,7 @@ def _check_prior_fp(state: PipelineState, l25: list, root) -> None:
                  "PRIOR_FP"] if dropped else []) + \
                ([f"{', '.join(wrong)} names a record_id other than the matcher's"]
                 if wrong else [])
-    if not problems and state.tier != "FAST":
+    if not problems and state.tier not in core.LIGHT_TIERS:
         rows = {str(r.get("finding_id")): r
                 for r in _verdict_rows(root, state.run_id, "PRIOR_FP")}
         bad = sorted(i for i in given if (rows.get(i) or {}).get("prior_fp_record")
@@ -797,7 +803,7 @@ def _check_counts(layer: str, state: PipelineState, counts: dict, root) -> None:
                 "needs exactly one verdict, or is counted with --unverified (and marked "
                 "DEFERRED in the L2.5 file) when Step 2.5 passes it on unverified"
             )
-        if state.tier != "FAST":
+        if state.tier not in core.LIGHT_TIERS:
             tally, malformed = _ledger_rows(root, state.run_id)
             rows = sum(tally.values())
             note = f" ({malformed} malformed line(s) skipped)" if malformed else ""
@@ -964,7 +970,7 @@ def _deferrable(tier: str, finding: dict) -> bool:
     """Whether L2.5 may pass `finding` on unverified on a run of `tier`."""
     if finding["priority"] == "P1":
         return False
-    if tier == "FAST":
+    if tier in core.LIGHT_TIERS:
         return True
     return (finding["priority"] == "P3"
             and finding.get("defect_class") in layer_outputs.DEFERRABLE_P3_CLASSES)
@@ -1182,6 +1188,8 @@ def _check_shape(layer: str, state: PipelineState, counts: dict, data: bytes, ro
                 )
             _check_checkpoint_results(state, value)
             _check_prior_fp(state, value, root)
+            if state.tier == "LITE":
+                _settle_again(value, row, root)
         elif layer == "L3":
             l2 = _stored_l2(state, root)
             l25 = _stored_l25(state, root, [r["id"] for r in l2])
@@ -1198,6 +1206,67 @@ def _check_shape(layer: str, state: PipelineState, counts: dict, data: bytes, ro
             layer_outputs.l4_fixes(value)
     except layer_outputs.ShapeError as exc:
         raise RecordRefused(str(exc)) from exc
+
+
+#: The verdicts a LITE run's L2.5 may give. DUPLICATE is fp-check's judgement, which a LITE run
+#: has none of; STALE belongs to a DEFERRED run, which is never LITE.
+_LITE_VERDICTS = ("CONFIRMED", "FALSE_POSITIVE", "UNCERTAIN", "DEFERRED", "PRIOR_FP")
+
+
+def _settle_again(verdicts: list, findings: dict, root) -> None:
+    """Refuse a LITE L2.5 unless the tools give again every decisive verdict it holds.
+
+    A LITE run has no fp-check, so a CONFIRMED or FALSE_POSITIVE stands only on a tool's
+    verdict, and the agent's copy of it is not trusted: each such row names in `settled_by`
+    either the claim (`claim_type`, the finding's own `file` and `line`, an optional `symbol`)
+    or the repro (`repro`, an optional `expect_error`), and the same checker runs here. A
+    different answer, or a row naming neither, refuses the record.
+    """
+    if pathlib.Path(root).resolve() != pathlib.Path.cwd().resolve():
+        raise RecordRefused(
+            "a LITE run records L2.5 from its root: the checkers resolve the findings' files "
+            "against the working directory"
+        )
+    from . import __main__ as settle
+
+    for row in verdicts:
+        verdict = row["verdict"]
+        if verdict not in _LITE_VERDICTS:
+            raise RecordRefused(
+                f"L2.5 gives {row['id']} {verdict}, which a LITE run cannot: only "
+                f"{', '.join(_LITE_VERDICTS)}"
+            )
+        if verdict not in ("CONFIRMED", "FALSE_POSITIVE"):
+            continue
+        how = row.get("settled_by")
+        finding = findings[row["id"]]
+        if isinstance(how, dict) and isinstance(how.get("repro"), str):
+            args = argparse.Namespace(finding_id=row["id"], test=how["repro"],
+                                      expect_error=how.get("expect_error"))
+            again = settle._repro(args)
+        elif isinstance(how, dict) and isinstance(how.get("claim_type"), str):
+            if (str(how.get("file")).replace("\\", "/"), str(how.get("line"))) != \
+                    (str(finding.get("file")).replace("\\", "/"), str(finding.get("line"))):
+                raise RecordRefused(
+                    f"{row['id']} is settled at {how.get('file')}:{how.get('line')}, but L2 put "
+                    f"it at {finding.get('file')}:{finding.get('line')}; a claim is checked at "
+                    "the finding's own place"
+                )
+            args = argparse.Namespace(finding_id=row["id"], file=str(how["file"]),
+                                      line=int(how["line"]), symbol=how.get("symbol") or "",
+                                      sink_class=how.get("sink_class") or "")
+            again = settle._check(how["claim_type"], args)
+        else:
+            raise RecordRefused(
+                f"L2.5 gives {row['id']} {verdict} with no \"settled_by\": on a LITE run only a "
+                "tool settles a finding; name the `check` claim or the `repro` test that did, or "
+                "give it UNCERTAIN"
+            )
+        if again.verdict != verdict:
+            raise RecordRefused(
+                f"L2.5 gives {row['id']} {verdict}, but {again.source} says {again.verdict} now "
+                f"({again.evidence})"
+            )
 
 
 def _store_output(state: PipelineState, layer: str, data: bytes, root) -> str:
@@ -1323,7 +1392,7 @@ def record(layer: str, *, status: str = "done", detail: str = "", fixes: int | N
             _check_l6(state, detail, None if data is None else json.loads(data), root)
         if layer == "L3" and state.fix_audit:
             _store_prefix_tree(state, tree if isinstance(tree, str) else None, root)
-        if layer == "L2.5" and state.tier != "FAST":
+        if layer == "L2.5" and state.tier not in core.LIGHT_TIERS:
             fp_anchors = _fp_anchors(state, root)
         state.seq += 1
         entry.update({"seq": state.seq, "source": source})
