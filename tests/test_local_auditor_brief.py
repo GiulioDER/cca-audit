@@ -200,3 +200,29 @@ def test_no_reader_falls_back_to_the_ledger(tmp_path, monkeypatch, capsys):
     assert "PRIOR FIXES IN THESE FILES" in output and "acme/widgets:e3ee162:BUG-001" in output
     saved = json.loads(receipt.read_text())
     assert saved["status"] == "ledger" and "BUG-001" in saved["block"]
+
+
+def test_ledger_fallback_without_root_reads_the_working_directory(tmp_path, monkeypatch, capsys):
+    """Invariant: `brief` without `--root` targets the working directory, as its help says, so
+    the ledger fallback reads the repository from the working directory's origin.
+
+    Red proof 2026-12-13, run against fd96a48 (before the fix): `main([...])` raised
+    `TypeError: _path_normpath: path should be string, bytes or os.PathLike, not NoneType`
+    from `gitread.remote_repo(None)` under `_repo`, so no brief was printed.
+    """
+    root = make_repo(tmp_path / "repo")
+    ledger = tmp_path / "cca-bugs"
+    ledger.mkdir()
+    monkeypatch.setenv("CCA_BUGS_DIR", str(ledger))
+    monkeypatch.setenv("CCA_RECALL_ROOT", str(tmp_path / "absent"))
+    row = {"bug_id": "acme/widgets:e3ee162:BUG-001", "finding_id": "BUG-001",
+           "repo": "acme/widgets", "tier": "proved", "sources": ["git:x"], "date": "2026-10-01",
+           "severity": "P2", "files": ["app.py"], "summary": "a race in run",
+           "fix_commit": "e3ee162" + "0" * 33, "supersedes": None}
+    (ledger / "bugs.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
+    monkeypatch.chdir(root)
+    receipt = tmp_path / "run" / "local-prior.json"
+    assert main(["brief", "--files", "app.py", "--out", str(receipt)]) == 0
+    output = capsys.readouterr().out
+    assert "PRIOR FIXES IN THESE FILES" in output and "acme/widgets:e3ee162:BUG-001" in output
+    assert json.loads(receipt.read_text())["status"] == "ledger"
