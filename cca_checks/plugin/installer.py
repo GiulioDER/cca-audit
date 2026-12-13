@@ -15,6 +15,7 @@ import pathlib
 import re
 import shutil
 import stat
+import sys
 import tempfile
 from dataclasses import dataclass, field
 from importlib import resources
@@ -49,6 +50,7 @@ _REQUIRED_CODEX_AGENT_FILES = frozenset(
         "cca-doc-auditor.md",
         "cca-env-validator.md",
         "cca-fix-planner.md",
+        "cca-fixer.md",
         "cca-fp-check.md",
         "cca-numeric-auditor.md",
         "cca-perf-auditor.md",
@@ -63,7 +65,7 @@ _REQUIRED_CODEX_AGENT_FILES = frozenset(
 _DISPATCHED_NAMES = re.compile(
     r"^name:[ \t]*("
     r"(?:code|bug|security|perf|doc|numeric|dep|deploy)-auditor"
-    r"|env-validator|fp-check|fix-planner|differential-review|architect-reviewer"
+    r"|env-validator|fp-check|fix-planner|fixer|differential-review|architect-reviewer"
     r")[ \t]*$",
     re.MULTILINE,
 )
@@ -230,9 +232,62 @@ def default_codex_skills_root() -> pathlib.Path:
     return codex_home / "skills"
 
 
-def iter_opencode_commands():
-    """Yield (filename, text) for every packaged opencode command (CCA lite)."""
-    return _iter_resources("opencode/commands", "*.md")
+#: opencode's permission action for each Claude Code tool an agent file may list. opencode has no
+#: tool list, so an action whose tools the Claude Code agent lacks is denied.
+_OPENCODE_ACTIONS = {
+    "edit": ("Edit", "Write", "MultiEdit", "NotebookEdit"),
+    "shell": ("Bash",),
+    "subagent": ("Agent", "Task"),
+    "webfetch": ("WebFetch",),
+    "websearch": ("WebSearch",),
+}
+
+
+def opencode_agent(text: str) -> str:
+    """A Claude Code agent file as an opencode subagent: its description and prompt, with every
+    action denied that its `tools:` line does not grant.
+
+    Code Mode (`execute`) is always denied: it calls other tools from inside one, and a model
+    given it dispatched no agent at all in the 2026-12-13 spike.
+    """
+    _, header, body = text.split("---\n", 2)
+    description = re.search(r"^description:[ \t]*(.*)$", header, re.MULTILINE)
+    tools = re.search(r"^tools:[ \t]*(.*)$", header, re.MULTILINE)
+    if description is None or tools is None:
+        raise RuntimeError("an agent resource has no description or tools; reinstall cca-audit")
+    granted = {tool.strip() for tool in tools.group(1).split(",")}
+    actions = ["execute", *(action for action, names in _OPENCODE_ACTIONS.items()
+                            if granted.isdisjoint(names))]
+    denied = "".join(f'  - action: {action}\n    resource: "*"\n    effect: deny\n'
+                     for action in actions)
+    return (f"---\ndescription: {json.dumps(description.group(1).strip(), ensure_ascii=False)}\n"
+            f"mode: subagent\npermissions:\n{denied}---\n{body}")
+
+
+def iter_opencode(home: str, python: str):
+    """Yield (path below the opencode config directory, text) for everything it installs.
+
+    `home` is the installed `cca-audit/` directory, which the `/audit-fix` command names, and
+    `python` the interpreter the gate plugin runs its guards with. The pipeline, the role
+    prompts and the guards are the Claude Code resources, so the two clients run one contract.
+    """
+    for name, text in _iter_resources("opencode/commands", "*.md"):
+        yield f"commands/{name}", text.replace("<cca-home>", home)
+    for name, text in _iter_resources("opencode/agents", "*.md"):
+        yield f"agents/{name}", text
+    for name, text in iter_agents():
+        yield f"agents/{name}", opencode_agent(text)
+    for name, text in _iter_resources("opencode/plugins", "*.ts"):
+        yield f"plugins/{name}", text.replace('"__CCA_PYTHON__"', json.dumps(python))
+    pipeline = dict(iter_commands()).get("audit-fix.md")
+    if pipeline is not None:
+        yield "cca-audit/pipeline.md", pipeline
+    for name, text in iter_guides():
+        yield f"cca-audit/{name}", text
+    for name, text in iter_hooks():
+        yield f"cca-audit/hooks/{name}", text
+    for name, text in _iter_resources("opencode", "*.py"):
+        yield f"cca-audit/hooks/{name}", text
 
 
 def default_opencode_config_dir() -> pathlib.Path:
@@ -452,12 +507,13 @@ def _shell_matcher_covers(matcher: str, tool: str) -> bool:
         return matcher == tool
 
 
-def _guards_missing_powershell(root: pathlib.Path) -> list[str]:
-    """Settings files that wire the commit guard to no matcher covering the PowerShell tool.
+def _guards_missing(root: pathlib.Path, tool: str) -> list[str]:
+    """Settings files that wire the commit guard to no matcher covering `tool`.
 
     Until 0.17 the snippet printed `"matcher": "Bash"`, so a commit run through the
     PowerShell tool never reached the guard, and `_registered_guards`, which only sees that
-    the guard is named, counts such an entry as armed.
+    the guard is named, counts such an entry as armed. An entry written before the Edit
+    matcher existed likewise never runs the fixer-only edit rule.
     """
     candidates = [
         root / ".claude" / "settings.json",
@@ -478,7 +534,7 @@ def _guards_missing_powershell(root: pathlib.Path) -> list[str]:
             if any(isinstance(h, dict) and _GUARD_NAME in str(h.get("command", ""))
                    for h in (hooks if isinstance(hooks, list) else ())):
                 matchers.append(str(group.get("matcher", "")))
-        if matchers and not any(_shell_matcher_covers(m, "PowerShell") for m in matchers):
+        if matchers and not any(_shell_matcher_covers(m, tool) for m in matchers):
             found.append(f"{_GUARD_NAME} in {path} (matcher {', '.join(matchers)})")
     return found
 
@@ -502,6 +558,18 @@ def hook_snippet(target: str | pathlib.Path = ".") -> str:
                                 "command": f'python "{guard.as_posix()}"',
                                 "timeout": _HOOK_TIMEOUT_S,
                                 "statusMessage": "Checking the CCA pipeline gate",
+                            }
+                        ],
+                    },
+                    {
+                        # Only the fixer agent edits the code under an open run.
+                        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+                        "hooks": [
+                            {
+                                "type": "command",
+                                "command": f'python "{guard.as_posix()}"',
+                                "timeout": _HOOK_TIMEOUT_S,
+                                "statusMessage": "Checking the CCA fixer rule",
                             }
                         ],
                     },
@@ -651,10 +719,16 @@ def install(target: str | pathlib.Path = ".") -> InstallResult:
             "hook that times out lets the commit through. Replace the entry with the "
             "output of `cca-audit install --print-hook`"
         )
-    for entry in _guards_missing_powershell(root):
+    for entry in _guards_missing(root, "PowerShell"):
         result.warnings.append(
             f"{entry} does not cover the PowerShell tool, so a commit run through it is not "
             "checked. Replace the entry with the output of `cca-audit install --print-hook`"
+        )
+    for entry in _guards_missing(root, "Edit"):
+        result.warnings.append(
+            f"{entry} does not cover the Edit and Write tools, so the orchestrator can apply a "
+            "fix itself instead of a fixer agent. Add the Edit entry from `cca-audit install "
+            "--print-hook`"
         )
 
     return result
@@ -741,23 +815,33 @@ def install_codex(target: str | pathlib.Path | None = None) -> InstallResult:
 
 
 def install_opencode(target: str | pathlib.Path | None = None) -> InstallResult:
-    """Install the CCA lite command into `<target>/commands/`.
+    """Install `/audit-fix`, `/cca-lite`, the agents and the gate plugin into an opencode config.
 
-    `target` is an opencode config directory: the global one by default, or a
-    project's `.opencode/`. A differing existing command is kept as `<name>.bak`.
+    `target` is an opencode config directory: the global one by default, or a project's
+    `.opencode/`. A differing existing file is kept as `<name>.bak`. The plugin runs its guards
+    with this interpreter, the one that has `cca_checks`.
     """
     config_dir = pathlib.Path(target) if target is not None else default_opencode_config_dir()
     if config_dir.exists() and not config_dir.is_dir():
         raise NotADirectoryError(f"opencode config target is not a directory: {config_dir}")
-    files = list(iter_opencode_commands())
-    if not files:
+    home = (config_dir.resolve() / "cca-audit").as_posix()
+    files = list(iter_opencode(home, sys.executable))
+    required = {
+        "commands/audit-fix.md", "commands/cca-lite.md", "agents/cca-orchestrator.md",
+        "plugins/cca-gate.ts", "cca-audit/pipeline.md",
+        "cca-audit/hooks/cca_opencode_gate.py", "cca-audit/hooks/cca_pipeline_guard.py",
+        "cca-audit/hooks/cca_stop_guard.py", "cca-audit/hooks/cca_gate_core.py",
+        *(f"agents/{name}" for name in _REQUIRED_CODEX_AGENT_FILES),
+    }
+    missing = sorted(required.difference(path for path, _ in files))
+    if missing:
         raise RuntimeError(
-            "opencode command resources are missing. "
-            "Reinstall with `pip install --force-reinstall cca-audit`."
+            "opencode resources are incomplete; missing " + ", ".join(missing)
+            + ". Reinstall with `pip install --force-reinstall cca-audit`."
         )
-    commands_dir = config_dir / "commands"
-    commands_dir.mkdir(parents=True, exist_ok=True)
     result = InstallResult()
-    for name, text in files:
-        _write(commands_dir / name, text, result)
+    for relative, text in files:
+        destination = config_dir.joinpath(*pathlib.PurePosixPath(relative).parts)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        _write(destination, text, result)
     return result

@@ -401,3 +401,59 @@ def test_a_claude_session_cannot_free_its_own_run_by_calling_it_codex(monkeypatc
             "session=session-A\npid=1\n", encoding="utf-8")
     out = _stop(monkeypatch, capsys, session, session_id="session-A")
     assert out is not None and out["decision"] == "block", out
+
+
+def test_an_opencode_run_below_a_claude_session_never_blocks_nor_spends(monkeypatch, capsys,
+                                                                         tmp_path):
+    """An opencode run below a Claude Code session's directory is another client's.
+
+    Invariant: a run started with `client="opencode"` below `cwd`, with no owner, allows a
+    Claude Code stop (no `client` in the payload) and spends none of its refusals.
+    Red 2026-12-13: mutation of `other_client` back to `state.get("client") == "codex"`; failed
+    at `assert _stop(...) is None`.
+    """
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+    session, child = _session_with_a_worktree_below(tmp_path)
+    ps.start("FAST", root=child, client="opencode")
+    for _ in range(4):
+        assert _stop(monkeypatch, capsys, session, session_id="session-B") is None
+    assert ps.load(child).stop_refusals == 0
+
+
+def test_an_opencode_session_is_held_by_its_own_clients_run_below(monkeypatch, capsys, tmp_path):
+    """Only another client's run is let go: opencode's plugin passes `client: opencode`, and
+    an unowned opencode run below it is judged as before.
+
+    Red 2026-12-13: mutation `other_client = True`; failed at `assert out is not None`.
+    """
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+    session, child = _session_with_a_worktree_below(tmp_path)
+    ps.start("FAST", root=child, client="opencode")
+    out = _stop(monkeypatch, capsys, session, session_id="ses_1", client="opencode")
+    assert out is not None and out["decision"] == "block" and "L1" in out["reason"]
+
+
+def test_an_unowned_claude_run_below_an_opencode_session_never_blocks(monkeypatch, capsys,
+                                                                     tmp_path):
+    """The rule runs both ways: a Claude Code run below an opencode session is not its own.
+
+    Red 2026-12-13: mutation of `other_client` to `state.get("client") in ("codex",
+    "opencode")`; failed at `assert _stop(...) is None`.
+    """
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+    session, child = _session_with_a_worktree_below(tmp_path)
+    ps.start("FAST", root=child)
+    assert _stop(monkeypatch, capsys, session, session_id="ses_1", client="opencode") is None
+    assert ps.load(child).stop_refusals == 0
+
+
+def test_an_opencode_run_in_the_sessions_own_checkout_holds_it(monkeypatch, capsys, git_repo):
+    """Never for the run in the session's own checkout, whatever client it names.
+
+    Red 2026-12-13: mutation dropping `below and` from the other-client early return; failed at
+    `assert out is not None`.
+    """
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+    ps.start("FAST", root=git_repo, client="opencode")
+    out = _stop(monkeypatch, capsys, git_repo, session_id="session-A")
+    assert out is not None and out["decision"] == "block" and "L1" in out["reason"]

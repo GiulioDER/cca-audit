@@ -29,6 +29,10 @@ before Step 1 built the brief, or with a prompt that does not carry it
 (`cca_gate_core.dispatch_reasons`). Every other launch, and every launch outside an
 open DIFF or HUNT run, is allowed.
 
+EDITS. Wired to the `Edit|Write|MultiEdit|NotebookEdit` matcher, it refuses an edit of the
+code under an open run unless the fixer agent makes it, after L3 (`cca_gate_core.edit_reasons`).
+The run's own files under `.claude/audits/` are never refused.
+
 SKILL CALLS. Wired to the `Skill` matcher, it refuses a call that starts `/audit-fix` with
 other arguments than the `/audit-fix` line of the prompt that started the turn
 (`cca_gate_core.skill_reasons`), whether or not a run is open.
@@ -2948,6 +2952,10 @@ def main(argv: list[str] | None = None) -> int:
     if agent is not None:
         return _judge_dispatch(pathlib.Path(read_cwd(raw) or os.getcwd()), *agent)
 
+    edit = read_edit(raw)
+    if edit is not None:
+        return _judge_edit(pathlib.Path(read_cwd(raw) or os.getcwd()), *edit)
+
     command = read_command(raw)
     if not command:
         return 0
@@ -3026,6 +3034,64 @@ def _judge_dispatch(base: pathlib.Path, agent_type: str, prompt: str) -> int:
     for reason in reasons:
         print(f"  - {reason}", file=sys.stderr)
     print("\nStep 1 of audit-fix.md: every L1 auditor prompt carries the prior-bugs brief.",
+          file=sys.stderr)
+    return 2
+
+
+#: The tools that write a file, and the input field naming it.
+_EDIT_TOOLS = {"Edit": "file_path", "Write": "file_path", "MultiEdit": "file_path",
+               "NotebookEdit": "notebook_path"}
+
+
+def read_edit(raw: str) -> tuple[str, str] | None:
+    """(path, agent_type) when the payload is an edit tool's call, else None.
+
+    `agent_type` is "" for the session's own call: Claude Code (2.1.337, measured
+    2026-12-13) sends the key only for a call made inside a subagent.
+    """
+    text = raw.strip()
+    if not text.startswith("{"):
+        return None
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(payload, dict) or payload.get("tool_name") not in _EDIT_TOOLS:
+        return None
+    tool_input = payload.get("tool_input")
+    path = tool_input.get(_EDIT_TOOLS[payload["tool_name"]]) if isinstance(tool_input, dict) \
+        else None
+    if not isinstance(path, str) or not path:
+        return None
+    return path, str(payload.get("agent_type") or "")
+
+
+def _judge_edit(base: pathlib.Path, path: str, agent_type: str) -> int:
+    """Exit code for an edit: 2 when it writes the code under an open run by any but the fixer.
+
+    The run is the one holding the edited file (`find_root` from its directory). A state that
+    cannot be read, or a core that will not load, refuses, as the commit guard does: the edit
+    would land unjudged in a run that cannot be shown to allow it.
+    """
+    target = pathlib.Path(path) if os.path.isabs(path) else base / path
+    root = find_root((target if target.is_dir() else target.parent).resolve())
+    if root is None:
+        return 0
+    try:
+        core = _load_core()
+        state = core.read_state(root)
+        if state is None:
+            return 0
+        reasons = core.edit_reasons(root, state, agent_type, target)
+    except Exception as exc:  # noqa: BLE001 (a run is open: refuse rather than guess)
+        reasons = [f"the CCA gate could not evaluate this run ({exc.__class__.__name__}: {exc})"]
+    if not reasons:
+        return 0
+    print(f"CCA pipeline gate: this edit of {path} is blocked.\n", file=sys.stderr)
+    for reason in reasons:
+        print(f"  - {reason}", file=sys.stderr)
+    print(f"\nThe CCA run in {root} is open. If the edit is unrelated to it, retire the run: "
+          f"python -m cca_checks pipeline abort --root \"{root}\" --reason \"<why>\"",
           file=sys.stderr)
     return 2
 

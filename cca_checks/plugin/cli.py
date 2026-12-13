@@ -88,10 +88,11 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     opencode_cmd = sub.add_parser(
         "install-opencode",
-        help="install the CCA lite command into opencode",
+        help="install /audit-fix, /cca-lite, the agents and the gate plugin into opencode",
         description=(
-            "Installs /cca-lite, a single agent audit whose findings are settled by "
-            "the cca_checks tools only, into an opencode config directory's commands/."
+            "Installs into an opencode config directory: /audit-fix (the full pipeline, "
+            "with its auditor agents and the cca-gate plugin that runs the CCA guards), and "
+            "/cca-lite (a single agent audit settled by the cca_checks tools only)."
         ),
     )
     opencode_cmd.add_argument(
@@ -199,12 +200,14 @@ def _install_opencode(target: str | None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 3
     config_dir = default_opencode_config_dir() if target is None else target
-    print(f"Installed {result.installed} file(s) into {config_dir}/commands/")
+    print(f"Installed {result.installed} file(s) into {config_dir}")
     if result.backed_up:
         print(f"  {result.backed_up} customized file(s) were replaced; "
               "the previous versions are kept as *.bak")
     print("")
-    print("Run /cca-lite in opencode from your project to audit your uncommitted changes.")
-    print("It calls `python -m cca_checks`, so cca-audit must be installed in the Python")
-    print("that opencode's shell runs. It has no independent review: see docs/opencode.md.")
+    print("In opencode, from your project: /audit-fix runs the full pipeline with its")
+    print("auditor agents; /cca-lite runs a single agent audit with no independent review.")
+    print(f"The gate plugin runs its guards with {sys.executable}; both commands call")
+    print("`python -m cca_checks`, so opencode's shell must reach that same Python.")
+    print("Restart opencode to load the plugin. See docs/opencode.md.")
     return 0

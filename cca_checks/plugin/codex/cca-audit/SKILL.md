@@ -270,7 +270,10 @@ Keep verification independent:
 Do not edit during audit or verification. After consolidation, implement only findings eligible
 under the selected tier and arguments.
 
-Assign one fixer subagent to each planned fix. Give each fixer its finding, designated files,
+Assign one fixer subagent to each planned fix, with the role prompt
+`references/agents/cca-fixer.md`. The edit guard that holds Claude Code and opencode to this
+does not run in Codex, so the rule is yours to keep: the primary agent never edits the code under
+audit, not even a test repair. Give each fixer its finding, designated files,
 and any applicable journal rows or prior attempts. Run fixes with disjoint files in parallel
 through the subagent queue. Run fixes that share a file in sequence, with a separate fixer for
 each fix. Review the finished fixer's diff before dispatching another fixer that touches those

@@ -123,6 +123,9 @@ cca_checks = ["rules/*.yaml", "ts_probe.js"]
   "codex/auditor-memory/SKILL.md",
   "codex/cca-audit/agents/*.yaml",
   "opencode/commands/*.md",
+  "opencode/agents/*.md",
+  "opencode/plugins/*.ts",
+  "opencode/*.py",
 ]
 
 [tool.pytest.ini_options]

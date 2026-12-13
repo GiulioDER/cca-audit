@@ -36,7 +36,7 @@ def role_name(role: str) -> str:
 
 def scope(client: str | None, mode: str, auditors: list[str], tier: str,
           profile: str = "full") -> list[str]:
-    if client not in (None, "claude", "codex"):
+    if client not in (None, "claude", "codex", "opencode"):
         raise ValueError(f"unknown pipeline client {client!r}")
     if not isinstance(auditors, list):
         raise ValueError("auditor dispatch list must be a list")

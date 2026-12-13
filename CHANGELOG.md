@@ -10,6 +10,32 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**Only the fixer agent edits the code under an open run, and the guard enforces it.** In an
+opencode run of 2026-12-13 the orchestrator applied the fix itself with its own edit tool, and
+nothing refused it: the pipeline said one fixer agent per fix, but no guard held it, in Claude
+Code either. Now a new `fixer` agent (`cca-fixer.md`) applies each fix, test repair and Step 5.4
+repair, and the commit guard, wired by `--print-hook` to `Edit|Write|MultiEdit|NotebookEdit`
+too, refuses an edit outside `.claude/audits/` that is not the fixer's, one made before L3, and
+any edit of a no-fix or paused run. Claude Code tells the guard which agent called by the
+payload's `agent_type`, absent for the session's own calls; opencode's plugin passes the calling
+agent for its `edit`, `write` and `patch` tools. `install` warns when the guard is registered
+without the Edit matcher. Codex keeps the rule in its skill's prose; no guard reads its edits.
+A shell command that writes a file is not read by either guard.
+
+**`/audit-fix` runs in opencode, with its agents and its gate.** `cca-audit install-opencode` now
+also installs the full pipeline: the `/audit-fix` command, which reads the same `audit-fix.md`
+Claude Code runs; the thirteen agents as opencode subagents (`cca-<role>`), without the edit, Code
+Mode and nested subagent tools their Claude Code versions never had; a `cca-fixer` agent; and a
+`cca-gate` plugin. The plugin hands every shell and subagent call to Claude Code's own guards, so
+a `git commit` is refused while the run owes a layer and an L1 auditor launched without the brief
+is refused; and when a session ends its turn with the run open, it sends the stop guard's reason
+back as a message, as the Stop hook does. A command is judged as bash and as PowerShell, since
+the plugin cannot know opencode's shell before the call. `pipeline start` takes `--client
+opencode`, and the stop guard lets go of an unowned run of another client found below the
+session, in both directions. Any model opencode reaches can run it, OpenRouter's included, and
+`opencode.jsonc` can give the verifier and the architect another model than the auditors. See
+`docs/opencode.md`.
+
 **`/cca-lite` runs CCA in opencode with one agent, through the same gate.** `cca-audit
 install-opencode` copies the command into `~/.config/opencode/commands/` (or `--target`, such as a
 project's `.opencode/`). It runs a new pipeline tier, LITE, made for a single agent on a small

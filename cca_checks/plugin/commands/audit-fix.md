@@ -1020,14 +1020,24 @@ A red proof aimed at a sibling site names that directory:
 `--proof <FINDING>=<nodeid>@.claude/audits/.fixaudit_snapshot/siblings`. Siblings added later go in a
 new directory (`siblings-2`, ...), since a snapshot replaces its directory.
 
-**One fixer agent per fix.** Never hand several fixes to one agent: a single agent working
-through a cluster runs for the whole cluster's time, every other fix waits on it, and a repair
-for one finding lands in a tangle of edits for the others. Launch the fixers of fixes whose
-files do not overlap in ONE message (parallel Agent calls). Fixes that share a file each still
-get their own agent, run one after another, so two agents never edit one file at once. Each
-fixer gets its finding, its files, the Rules below, and the finding's FIX_JOURNAL rows or
-`prior_attempts` when it has them. It reads the current file, applies the fix via Edit, and
-returns its L4 entry (below); you write L4.json from the entries.
+**One fixer agent per fix.** Dispatch each with `subagent_type: fixer`. Never hand several fixes
+to one agent: a single agent working through a cluster runs for the whole cluster's time, every other fix waits
+on it, and a repair for one finding lands in a tangle of edits for the others. Launch the fixers
+of fixes whose files do not overlap in ONE message (parallel Agent calls). Fixes that share a
+file each still get their own agent, run one after another, so two agents never edit one file at
+once. Each fixer gets its finding, its files, the Rules below, whether it owes a red→green test,
+and the finding's FIX_JOURNAL rows or `prior_attempts` when it has them. It reads the current
+file, applies the fix via Edit, and returns its L4 entry (below); you write L4.json from the
+entries.
+
+**You never edit the code under audit yourself, and the gate enforces it.** While the run is
+open, the guard (wired to `Edit|Write|MultiEdit|NotebookEdit`) refuses every edit outside
+`.claude/audits/` that is not made by a `fixer` agent, and every edit before L3 or in a no-fix or
+paused run. That covers a fix, its test, a sibling site, a Step 5 test repair and a Step 5.4
+repair alike: each goes to a fixer with its finding. Files of the run itself (layer outputs,
+repro tests, a commit message) go under `.claude/audits/`. Reverting a parked fix with `git
+restore` (§ Step 5.4, The cap) is yours; the guard reads edit tools, not the shell, so never use
+the shell to write what the rule gives the fixer.
 
 
 Rules:
@@ -1113,7 +1123,8 @@ worker refusal without the applicable authorization and resource checks.
 
 1. `{TEST_CMD}` on the relevant test file(s) — baseline + any new P1 tests must pass.
 2. `{LINT_CMD}` on changed files — clean (pre-existing warnings OK).
-If tests fail: diagnose, fix, re-run. Do NOT skip. Each re-fix **increments `attempts[FIX-id]`** for the
+If tests fail: diagnose, hand the repair to a `fixer` agent with the finding and the failure,
+re-run. Do NOT skip. Each re-fix **increments `attempts[FIX-id]`** for the
 finding(s) whose fix broke the test and appends a FIX_JOURNAL row; when a finding hits the shared cap of
 3 (see § Fix Attempt Budget & Journal) park it (revert its edit; it goes to the deferred pool) and continue the
 rest rather than aborting the run.
@@ -1348,8 +1359,8 @@ the run directory. That ledger and the journal below are append-only: never edit
    Take it once per pass: a second snapshot into the same directory replaces the first.
 3. Go back to § Step 4 for the repair and follow its rules, but never re-take its snapshot: the
    pass snapshot of step 2 replaces it for these repairs, and a new Step 4 snapshot would destroy the
-   pre-L4 content every original proof is judged against. Write a red→green test for the fix audit
-   finding, and hand the re-fixer the finding's FIX_JOURNAL rows. Update L4.json if the files
+   pre-L4 content every original proof is judged against. The repair goes to a `fixer` agent,
+   which writes a red→green test for the fix audit finding; hand it the finding's FIX_JOURNAL rows. Update L4.json if the files
    change and record L4 again, then Step 5, then this step again: pass k+1 audits the new
    `delta_hunks` and re-verifies.
 
