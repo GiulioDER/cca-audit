@@ -16,6 +16,7 @@ The installer on PATH after `pip install cca-audit` (`cca_checks/plugin/cli.py`)
 |---|---|---|---|
 | `install` | copies the agents and the `/audit-fix` command into `<target>/.claude/`; `--print-hook` prints the settings fragment that arms the guards | `README.md` | `tests/test_plugin_install.py` |
 | `install-codex` | installs the audit+fix skill, the auditor prompts and the helpers into the Codex skills directory | `README.md` | `tests/test_plugin_cli.py` |
+| `install-opencode` | installs `/cca-lite`, the single agent command that runs the LITE tier, into an opencode config directory's `commands/` | `docs/opencode.md` | `tests/test_plugin_cli.py` |
 
 ## Commands of `python -m cca_checks`
 
@@ -91,5 +92,5 @@ contract table is at the top of `cca_checks/plugin/commands/audit-fix.md`.
 | `L5` | re-verify | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_gate_core.py` |
 | `L5.4` | the fix audit | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_fixaudit_record.py` |
 | `L5.5` | the regression diff, STANDARD and DEEP | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_guard.py` |
-| `L5.6` | the red-state proof, STANDARD and DEEP | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py` |
-| `L6` | the architect gate | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_guard.py` |
+| `L5.6` | the red-state proof, STANDARD, DEEP and LITE (where every fix needs a RED proof) | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py` |
+| `L6` | the architect gate; not owed on LITE, whose L2.5 verdicts the gate settles again with the tools | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_guard.py` |

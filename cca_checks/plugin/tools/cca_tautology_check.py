@@ -528,7 +528,7 @@ def _planned_p1() -> int:
     rows, _ = reader(".")
     mine = [row for row in rows if str(row.get("run_id")) == state.run_id
             and "verdict" in row and str(row.get("verdict")) == "CONFIRMED"]
-    if state.tier != "FAST" and len(mine) < confirmed:
+    if state.tier not in pipeline_state.core.LIGHT_TIERS and len(mine) < confirmed:
         # L2.5 checked these rows against its counts, so fewer now means the ledger was
         # lost, emptied or rewritten; an absence of rows is not an absence of P1s.
         raise ValueError(
@@ -597,6 +597,29 @@ def _save_proofs(results: list[ProofResult]) -> None:
         path.write_text(json.dumps(rows, indent=1) + "\n", encoding="utf-8")
     except Exception as exc:  # noqa: BLE001 (see the docstring)
         print(f"warning: could not save the L5.6 proof file ({exc})", file=sys.stderr)
+
+
+def _lite_unproven(results: list[ProofResult]) -> list[str]:
+    """The findings a LITE run planned to fix that no RED proof covers, by finding or fix id.
+
+    A LITE run has no architect to find an orphan fix, so this tool refuses one: every finding
+    in L3's `to_fix`, P2 included, needs a RED proof. Empty on every other tier.
+    """
+    try:
+        from cca_checks import layer_outputs, pipeline_state
+    except ImportError:
+        return []  # _record reports the missing package
+    state = pipeline_state.load(".")
+    if state is None or state.tier != "LITE":
+        return []
+    plan = pipeline_state._stored_json(state, "L3", ".")
+    planned = plan.get("to_fix", []) if isinstance(plan, dict) else []
+    stored = pipeline_state._stored_json(state, "L4", ".")
+    fixes = layer_outputs.l4_fixes(stored) if stored is not None else []
+    proved = {r.finding.upper() for r in results if r.verdict == RED}
+    covered = proved | {str(f["finding"]).upper() for f in fixes
+                        if str(f.get("fix_id")).upper() in proved}
+    return [finding for finding in planned if str(finding).upper() not in covered]
 
 
 def _record(status: str, detail: str) -> int:
@@ -673,6 +696,12 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError as exc:
             print(f"cannot record L5.6: {exc}", file=sys.stderr)
             return 2
+        unproven = _lite_unproven([])
+        if unproven:
+            print(f"cannot record L5.6 with zero proofs: this LITE run planned to fix "
+                  f"{', '.join(unproven)}, and on LITE every fix needs a RED proof "
+                  "(verify --proof FIX-ID=NODEID --record)", file=sys.stderr)
+            return 2
         if owed:
             print(f"cannot record L5.6 with zero proofs: the fix audit repairs of "
                   f"{', '.join(owed)} each need a RED proof against their pass snapshot "
@@ -729,6 +758,11 @@ def main(argv: list[str] | None = None) -> int:
     exit_code = 1 if any(r.verdict != RED for r in results) else 0
     if a.record:
         _save_proofs(results)
+        unproven = _lite_unproven(results)
+        if unproven:
+            print(f"cannot record L5.6: this LITE run planned to fix {', '.join(unproven)}, "
+                  "and no RED proof covers it; on LITE every fix needs one", file=sys.stderr)
+            return 2
         status, detail = _l5_6_entry(results)
         recorded = _record(status, detail)
         if recorded:

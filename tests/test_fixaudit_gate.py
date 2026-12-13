@@ -38,9 +38,11 @@ def test_a_new_run_owes_l54_after_l5_on_every_tier(tier):
     assert required.index("L5.4") == required.index("L5") + 1
 
 
-@pytest.mark.parametrize("tier", core.TIERS)
+@pytest.mark.parametrize("tier", ("FAST", "STANDARD", "DEEP"))
 def test_an_old_run_owes_exactly_what_it_owed_before(tier):
-    """Invariant: a state without "fix_audit" keeps the pre-L5.4 tables byte for byte.
+    """Invariant: a state without "fix_audit" keeps the pre-L5.4 tables byte for byte. Only
+    the tiers that existed before L5.4 can have such a run: LITE came later, and `start`
+    always writes "fix_audit".
 
     Red 2026-11-22: mutation in cca_gate_core.required_layers, `state.get("fix_audit")`
     replaced by `True`; failed at `assert required == expected` (L5.4 appeared).

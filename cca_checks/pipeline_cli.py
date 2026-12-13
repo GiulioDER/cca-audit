@@ -64,7 +64,7 @@ def add_parser(sub) -> None:
         ("--fp", "L2.5: FALSE_POSITIVE verdicts"),
         ("--uncertain", "L2.5: UNCERTAIN verdicts"),
         ("--duplicate", "L2.5: DUPLICATE verdicts"),
-        ("--unverified", "L2.5: findings passed on without a verdict (P3; P2 on FAST), "
+        ("--unverified", "L2.5: findings passed on without a verdict (P3; P2 on FAST and LITE), "
                          "each marked DEFERRED in the L2.5 file"),
         ("--stale", "L2.5, DEFERRED run only: findings whose code moved on (STALE)"),
         ("--prior-fp", "L2.5: findings the PRIOR_FP matcher suppressed (bugs match-fp)"),

@@ -41,6 +41,10 @@ def scope(client: str | None, mode: str, auditors: list[str], tier: str,
     if not isinstance(auditors, list):
         raise ValueError("auditor dispatch list must be a list")
     roles = [role_name(role) for role in auditors]
+    if tier == "LITE":
+        if roles:
+            raise ValueError("a LITE run dispatches no auditors; --auditor is refused")
+        return roles
     if client == "codex" and mode in ("DIFF", "HUNT"):
         if not roles or len(roles) != len(set(roles)):
             raise ValueError("Codex DIFF/HUNT needs a nonempty, unique --auditor dispatch list")

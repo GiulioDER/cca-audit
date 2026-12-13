@@ -1,4 +1,5 @@
-"""The installers for Claude Code (`install`) and Codex (`install_codex`).
+"""The installers for Claude Code (`install`), Codex (`install_codex`) and opencode
+(`install_opencode`).
 
 Reads the packaged agents, commands, tools and hooks through `importlib.resources`
 and writes them into a target's `.claude/` or a Codex skills root. The package
@@ -227,6 +228,16 @@ def default_codex_skills_root() -> pathlib.Path:
     configured = os.environ.get("CODEX_HOME")
     codex_home = pathlib.Path(configured) if configured else pathlib.Path.home() / ".codex"
     return codex_home / "skills"
+
+
+def iter_opencode_commands():
+    """Yield (filename, text) for every packaged opencode command (CCA lite)."""
+    return _iter_resources("opencode/commands", "*.md")
+
+
+def default_opencode_config_dir() -> pathlib.Path:
+    """The global opencode config directory, whose `commands/` opencode discovers."""
+    return pathlib.Path.home() / ".config" / "opencode"
 
 
 def _is_link_or_reparse(path: pathlib.Path) -> bool:
@@ -726,4 +737,27 @@ def install_codex(target: str | pathlib.Path | None = None) -> InstallResult:
             shutil.rmtree(stage_dir, ignore_errors=True)
         if committed and old_dir is not None and old_dir.exists():
             shutil.rmtree(old_dir, ignore_errors=True)
+    return result
+
+
+def install_opencode(target: str | pathlib.Path | None = None) -> InstallResult:
+    """Install the CCA lite command into `<target>/commands/`.
+
+    `target` is an opencode config directory: the global one by default, or a
+    project's `.opencode/`. A differing existing command is kept as `<name>.bak`.
+    """
+    config_dir = pathlib.Path(target) if target is not None else default_opencode_config_dir()
+    if config_dir.exists() and not config_dir.is_dir():
+        raise NotADirectoryError(f"opencode config target is not a directory: {config_dir}")
+    files = list(iter_opencode_commands())
+    if not files:
+        raise RuntimeError(
+            "opencode command resources are missing. "
+            "Reinstall with `pip install --force-reinstall cca-audit`."
+        )
+    commands_dir = config_dir / "commands"
+    commands_dir.mkdir(parents=True, exist_ok=True)
+    result = InstallResult()
+    for name, text in files:
+        _write(commands_dir / name, text, result)
     return result

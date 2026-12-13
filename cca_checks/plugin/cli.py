@@ -1,4 +1,4 @@
-"""The `cca-audit` console script for Claude Code and Codex.
+"""The `cca-audit` console script for Claude Code, Codex and opencode.
 
 `pip install cca-audit && cca-audit install` is the primary install path. It
 replaces `curl ... | bash` -- not because the shell script was wrong, but
@@ -18,7 +18,13 @@ import pathlib
 import sys
 from importlib import metadata
 
-from .installer import default_codex_skills_root, hook_snippet, install_codex
+from .installer import (
+    default_codex_skills_root,
+    default_opencode_config_dir,
+    hook_snippet,
+    install_codex,
+    install_opencode,
+)
 from .installer import install as install_plugin
 
 
@@ -80,6 +86,22 @@ def _build_parser() -> argparse.ArgumentParser:
             "~/.codex/skills when CODEX_HOME is unset)"
         ),
     )
+    opencode_cmd = sub.add_parser(
+        "install-opencode",
+        help="install the CCA lite command into opencode",
+        description=(
+            "Installs /cca-lite, a single agent audit whose findings are settled by "
+            "the cca_checks tools only, into an opencode config directory's commands/."
+        ),
+    )
+    opencode_cmd.add_argument(
+        "--target",
+        default=None,
+        help=(
+            "opencode config directory (default: ~/.config/opencode; a project's "
+            ".opencode/ installs it for that project only)"
+        ),
+    )
     return parser
 
 
@@ -91,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
         print(_version())
         return 0
 
-    if args.command not in {"install", "install-codex"}:
+    if args.command not in {"install", "install-codex", "install-opencode"}:
         # Bare invocation. Help on stdout is right for `--help`, but here the
         # user asked for nothing actionable -- exit non-zero so a shell chain
         # (`cca-audit && ...`) does not proceed as though something happened.
@@ -114,6 +136,9 @@ def main(argv: list[str] | None = None) -> int:
                   f"`cca-audit install --target {args.target}` before adding these hooks, "
                   "or the Stop hook will refuse every turn end", file=sys.stderr)
         return 0
+
+    if args.command == "install-opencode":
+        return _install_opencode(args.target)
 
     is_codex = args.command == "install-codex"
     try:
@@ -161,4 +186,25 @@ def main(argv: list[str] | None = None) -> int:
     print("For the deterministic verification layer, also install:")
     print("    pip install 'cca-audit[verify]'  # pyright, pytest, hypothesis, mpmath, tree-sitter")
     print("    pipx install semgrep              # taint checks; deliberately not in [verify]")
+    return 0
+
+
+def _install_opencode(target: str | None) -> int:
+    try:
+        result = install_opencode(target)
+    except NotADirectoryError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    except RuntimeError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 3
+    config_dir = default_opencode_config_dir() if target is None else target
+    print(f"Installed {result.installed} file(s) into {config_dir}/commands/")
+    if result.backed_up:
+        print(f"  {result.backed_up} customized file(s) were replaced; "
+              "the previous versions are kept as *.bak")
+    print("")
+    print("Run /cca-lite in opencode from your project to audit your uncommitted changes.")
+    print("It calls `python -m cca_checks`, so cca-audit must be installed in the Python")
+    print("that opencode's shell runs. It has no independent review: see docs/opencode.md.")
     return 0

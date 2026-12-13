@@ -378,9 +378,9 @@ def _evaluate(root: pathlib.Path, state, audit: pathlib.Path | None
     reasons += [f"{s['fix_id']}: {s['lines']:g} changed lines, over {fixaudit.SIZE_THRESHOLD}; "
                 "give size_reason in L4"
                 for s in report["sizes"] if s["over"] and not s["has_reason"]]
-    if state.tier == "FAST":
+    if state.tier in pipeline_state.core.LIGHT_TIERS:
         if audit is not None:
-            reasons.append("a FAST run has no auditor pass: record L5.4 without --audit")
+            reasons.append(f"a {state.tier} run has no auditor pass: record L5.4 without --audit")
         return reasons, None, report
     passes = fixaudit.kept_passes(root, state.run_id)
     # A fix a kept pass names must stay in L4, reverted or parked: its files are how the
@@ -443,7 +443,8 @@ def record(root: pathlib.Path, audit: pathlib.Path | None = None) -> list[str]:
         return [f"{APPENDED} must hold a list of the pass numbers already appended; repair it"]
     checks = (f"{len(report['siblings']['hits'])} sibling hits disposed, "
               f"{len(report['mechanisms'])} mechanism flags")
-    detail = f"FAST checks: {checks}" if state.tier == "FAST" else \
+    light = state.tier in pipeline_state.core.LIGHT_TIERS
+    detail = f"{state.tier} checks: {checks}" if light else \
         f"pass {max(passes)}: {checks}, {sum(len(p['findings']) for p in passes.values())} findings"
     pipeline_state.record("L5.4", detail=detail, source="tool", root=root, tree=report["tree"])
     pipeline_state._store_run_file(

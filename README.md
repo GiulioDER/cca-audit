@@ -87,6 +87,7 @@ Plus the verification agents: **fp-check**, **differential-review** and the read
 pip install cca-audit
 cca-audit install-codex    # Codex: installs the skill; then say "audit+fix" in a task
 cca-audit install          # Claude Code: run from the root of the project to audit
+cca-audit install-opencode # opencode: installs /cca-lite, a single agent run of the LITE tier
 ```
 
 - `cca-audit install --print-hook` prints the settings.json fragment for the hooks; they do nothing until you add it.
@@ -127,6 +128,7 @@ In Codex, drop the slash: `audit+fix`, `audit+fix hunt src/`.
 | **FAST** | trivial, low-stakes diffs | 3 auditors; P1 findings verified; deterministic fix checks |
 | **STANDARD** | normal diffs | all auditors, fix audit, regression diff, red proof |
 | **DEEP** | money, auth, numeric, hunt | STANDARD plus 2-of-3 adversarial review |
+| **LITE** | `/cca-lite` in opencode only | one agent, no reviewers; the gate settles each verdict again with the tools, every fix needs a red proof ([opencode.md](https://github.com/GiulioDER/cca-audit/blob/master/docs/opencode.md)) |
 
 - P1 findings are fixed with a red to green test, P2 are fixed now, P3 go to the optional deferred pass.
 - Hunt mode runs the audited repository's tests and imports: run it on third-party code in a sandbox ([Security Policy](https://github.com/GiulioDER/cca-audit/blob/master/SECURITY.md)).
