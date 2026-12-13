@@ -10,6 +10,17 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**`/cca-lite` runs CCA in opencode with one agent, through the same gate.** `cca-audit
+install-opencode` copies the command into `~/.config/opencode/commands/` (or `--target`, such as a
+project's `.opencode/`). It runs a new pipeline tier, LITE, made for a single agent on a small
+local model: there is no fp-check and no architect, so the gate leans on the tools instead.
+`pipeline record L2.5` runs again the `check` claim or `repro` test each CONFIRMED and
+FALSE_POSITIVE row names in `settled_by`, and refuses the record when the tool's verdict differs
+or no tool is named; DUPLICATE is refused. A LITE run owes L5.4 and L5.6 when it fixes and no L6,
+and `tautology verify --record` refuses it until every planned fix, P2 included, has a RED proof.
+LITE starts in DIFF mode only and dispatches no auditors. Its false positives never become
+suppressing records, since those need an architect's ACCEPT. See `docs/opencode.md`.
+
 **`bugs brief` without `--root` no longer crashes.** `python -m cca_checks bugs brief --files F`
 falls back to the ledger when the RE-call reader is absent, and that fallback read the
 repository from `--root`'s origin while `--root` was still unset, so the command stopped with a
