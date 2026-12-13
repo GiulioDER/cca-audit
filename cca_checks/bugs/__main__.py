@@ -150,11 +150,14 @@ def _prior(a: argparse.Namespace) -> int:
 def _brief(a: argparse.Namespace) -> int:
     from . import holdout, local_brief
 
+    root_given = a.root is not None
+    if not root_given:
+        a.root = Path(".")
     withhold = a.out is not None and holdout.assign(a.out, never=a.skipped is not None)
     if a.skipped is None and (a.out is None or holdout.run_dir(a.out) is None):
         # No run directory from --out (the auditor-memory skill prints the brief this way): the
         # DIFF run open at --root, else at the working directory's project root, decides.
-        run = holdout.open_run(a.root if a.root is not None else holdout.project_root())
+        run = holdout.open_run(a.root if root_given else holdout.project_root())
         withhold = run is not None and holdout.assign(run / holdout.ARM_FILE)
     if a.skipped is not None:
         # A hunt whose target root is unresolved or is the user's own checkout: read no
@@ -165,7 +168,7 @@ def _brief(a: argparse.Namespace) -> int:
         # its readers are those of a change the ledger holds nothing for.
         result = {"status": "empty", "block": ""}
     else:
-        result = local_brief.build(a.root if a.root is not None else Path("."), a.files)
+        result = local_brief.build(a.root, a.files)
         if result["status"] == "unavailable" and a.files:
             result = _ledger_brief(a, result)
     if a.out is not None:

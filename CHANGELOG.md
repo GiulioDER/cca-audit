@@ -21,6 +21,13 @@ and `tautology verify --record` refuses it until every planned fix, P2 included,
 LITE starts in DIFF mode only and dispatches no auditors. Its false positives never become
 suppressing records, since those need an architect's ACCEPT. See `docs/opencode.md`.
 
+**`bugs brief` without `--root` no longer crashes.** `python -m cca_checks bugs brief --files F`
+falls back to the ledger when the RE-call reader is absent, and that fallback read the
+repository from `--root`'s origin while `--root` was still unset, so the command stopped with a
+`TypeError`. The default is now resolved once, to the working directory as the help says: the
+brief prints the ledger's prior fixes for the working directory's repository, or the unavailable
+form when it has no origin.
+
 ## [0.19.0] - 2026-12-11
 
 **Upgrade note: reinstall both clients.** After `pip install -U cca-audit`, run `cca-audit
