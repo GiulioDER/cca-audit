@@ -10,6 +10,13 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**The Codex skill reads your own `references/local.md`, which no install overwrites.** An
+instruction added by hand to the installed `SKILL.md` (where a project's tests run, for example)
+was replaced by the next `cca-audit install-codex`, with only a `.bak` left behind. Now the skill
+tells Codex to read `references/local.md` beside it when the file exists and to follow it, the
+install keeps that file byte for byte, and an install whose package would ship a file by that name
+is refused.
+
 **Only the fixer agent edits the code under an open run, and the guard enforces it.** In an
 opencode run of 2026-12-13 the orchestrator applied the fix itself with its own edit tool, and
 nothing refused it: the pipeline said one fixer agent per fix, but no guard held it, in Claude

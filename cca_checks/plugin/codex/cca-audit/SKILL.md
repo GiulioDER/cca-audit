@@ -17,6 +17,10 @@ gates, and final report. Treat this file as authoritative except for the Codex a
 Read every applicable role prompt under `references/agents/` completely before dispatching that
 role. Do not ask a subagent to interpret a role file that the primary agent has not read.
 
+If `references/local.md` exists, read it completely too and follow it beside this file. It holds
+the operator's own instructions for this machine, such as where a project's tests run. The
+installer never writes it, so it survives every `cca-audit install-codex`.
+
 Interpret text following the trigger as the canonical arguments. Examples:
 
 ```text

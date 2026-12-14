@@ -132,6 +132,46 @@ def test_install_codex_is_idempotent_and_preserves_customization(tmp_path):
     assert skill_file.with_suffix(".md.bak").read_text(encoding="utf-8") == customized
 
 
+def test_install_codex_keeps_the_operators_local_file_and_the_skill_reads_it(tmp_path):
+    """Invariant: `references/local.md`, the operator's own instructions, survives an install
+    byte for byte, and the installed `SKILL.md` tells Codex to read it. Failure mode
+    (2026-12-14): a hand-added section in the live `SKILL.md` was overwritten by
+    `install-codex`, so the operator had nowhere to keep it.
+
+    Red 2026-12-14: mutation in `installer.install_codex` dropping the copy of the existing
+    tree into the stage (`if skill_dir.exists(): shutil.copytree(...)` became `if False:`);
+    failed at `assert local.is_file()`. And against `SKILL.md` at 793866d; failed at
+    `assert installer.CODEX_LOCAL_FILE in skill`.
+    """
+    installer.install_codex(tmp_path)
+    local = tmp_path / "cca-audit" / installer.CODEX_LOCAL_FILE
+    mine = b"### RE-call tests\r\n\r\nRun them on the test host.\r\n"
+    local.write_bytes(mine)
+
+    installer.install_codex(tmp_path)
+
+    assert local.is_file()
+    assert local.read_bytes() == mine
+    skill = (tmp_path / "cca-audit" / "SKILL.md").read_text(encoding="utf-8")
+    assert installer.CODEX_LOCAL_FILE in skill
+    assert not list(local.parent.glob("local.md.bak*"))
+
+
+def test_install_codex_refuses_a_package_that_ships_the_local_file(tmp_path, monkeypatch):
+    """Invariant: the package can never own `references/local.md`; an install whose resources
+    name it is refused before anything is written.
+
+    Red 2026-12-14: mutation deleting the `CODEX_LOCAL_FILE in paths` refusal from
+    `installer.install_codex`; failed at `pytest.raises(RuntimeError)` (DID NOT RAISE).
+    """
+    shipped = list(installer.iter_codex_skill())
+    monkeypatch.setattr(installer, "iter_codex_skill",
+                        lambda: iter([*shipped, (installer.CODEX_LOCAL_FILE, "packaged")]))
+    with pytest.raises(RuntimeError, match="local.md"):
+        installer.install_codex(tmp_path)
+    assert not (tmp_path / "cca-audit").exists()
+
+
 def test_install_codex_refuses_a_file_at_the_skill_path(tmp_path):
     skill_path = tmp_path / "cca-audit"
     skill_path.write_text("not a directory", encoding="utf-8")
