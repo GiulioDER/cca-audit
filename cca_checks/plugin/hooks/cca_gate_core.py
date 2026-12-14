@@ -674,6 +674,46 @@ def dispatch_reasons(root, state: dict, agent_type: str, prompt: str) -> list[st
     return []
 
 
+# --- edits under audit ----------------------------------------------------------------
+
+#: The subagent type that applies fixes: `cca-fixer.md`, dispatched once per fix (Step 4).
+FIXER_TYPE = "fixer"
+
+
+def edit_reasons(root, state: dict, agent_type: str, path) -> list[str]:
+    """Why an edit tool may not write `path` while the run at `root` is open.
+
+    Step 4 hands each fix to its own fixer agent, so a fix arrives with its finding, its files
+    and its journal rows, and nothing else changes with it. Measured 2026-12-13: an opencode
+    run's orchestrator applied the fix itself with its own edit tool, and nothing refused it.
+    So, outside `.claude/audits/` (the run's own files), only the fixer writes, and only once
+    L3 has planned the fixes; a no-fix or paused run takes no edit at all. `agent_type` is the
+    hook payload's: absent ("") for the session's own calls, the subagent's type inside one.
+    """
+    if is_legacy(state):
+        return []
+    try:
+        relative = pathlib.Path(path).resolve().relative_to(pathlib.Path(root).resolve())
+    except (OSError, ValueError):
+        return []
+    if relative.parts[:2] == tuple(EXCLUDED.split("/")):
+        return []
+    if state.get("paused"):
+        return [PAUSED_REASON]
+    if state.get("no_fix"):
+        return ["this is a no-fix run: the code under audit is not edited"]
+    if agent_type.rsplit(":", 1)[-1] != FIXER_TYPE:
+        return [
+            f"only the fixer agent edits the code under audit while the run is open; "
+            f"dispatch `{FIXER_TYPE}` (in opencode `cca-{FIXER_TYPE}`) with this fix, one agent "
+            "per fix, as Step 4 says. Files of the run itself go under .claude/audits/"
+        ]
+    layers = state.get("layers")
+    if not (isinstance(layers, dict) and "L3" in layers):
+        return ["the fixer edits once L3 has planned the fixes (Step 3)"]
+    return []
+
+
 #: The skills an `/audit-fix` command line starts, by the name the Skill tool is given.
 AUDIT_SKILLS = ("audit-fix", "audit-fix-v2")
 #: The words the Arguments section of `audit-fix.md` reads as arguments rather than paths.

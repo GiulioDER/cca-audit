@@ -1,20 +1,86 @@
-# CCA lite in opencode
+# CCA in opencode
 
-`/cca-lite` is CCA for [opencode](https://opencode.ai) with one agent and no subagents, sized for
-a small local model. It is not `/audit-fix`: nothing reviews the agent's work but the tools and
-the gate. What it keeps is the gate itself. Every step is recorded with
-`python -m cca_checks pipeline` at the LITE tier, and a step the gate refuses is not done.
+[opencode](https://opencode.ai) gets two commands:
+
+- `/audit-fix` is the full pipeline, the same `audit-fix.md` Claude Code runs, with the same
+  auditor, verifier, reviewer and architect agents dispatched as opencode subagents, and a plugin
+  that runs Claude Code's guards.
+- `/cca-lite` is one agent with no subagents, sized for a small local model: the tools settle
+  its findings and nothing reviews its work.
+
+Both record every step with `python -m cca_checks pipeline`, and a step the gate refuses is not
+done. Both work with any model opencode can reach, OpenRouter's included.
 
 ## Install
 
 ```bash
 pip install 'cca-audit[verify]'   # in the Python that opencode's shell runs
-cca-audit install-opencode         # into ~/.config/opencode/commands/
+cca-audit install-opencode         # into ~/.config/opencode/
 cca-audit install-opencode --target .opencode   # or for one project only
 ```
 
-A differing `cca-lite.md` already there is kept as `cca-lite.md.bak`. Then, in opencode, from the
-project to audit:
+Restart opencode afterwards: it loads plugins at start. The installer writes, below the config
+directory (`<config>`):
+
+| Path | What it is |
+|---|---|
+| `<config>/commands/audit-fix.md`, `<config>/commands/cca-lite.md` | the two commands |
+| `<config>/agents/cca-<role>.md` | the thirteen Claude Code agents as opencode subagents, plus `cca-fixer` (one fix each) and the hidden `cca-orchestrator` that `/audit-fix` runs as |
+| `<config>/plugins/cca-gate.ts` | the gate plugin |
+| `<config>/cca-audit/pipeline.md` | the canonical pipeline, which `/audit-fix` reads |
+| `<config>/cca-audit/hooks/` | Claude Code's guards, and `cca_opencode_gate.py`, which hands them what opencode does |
+
+A differing file already there is kept as `<name>.bak`. The plugin runs the guards with the
+Python that ran the installer; install again after moving cca-audit to another Python.
+
+## `/audit-fix`
+
+```
+/audit-fix                  # the uncommitted changes, tier chosen by the pipeline
+/audit-fix fast
+/audit-fix no-fix
+/audit-fix files src/app.py
+/audit-fix hunt src/payments
+```
+
+The arguments, tiers, layers and report are those of Claude Code's `/audit-fix`. What differs:
+
+| Claude Code | opencode |
+|---|---|
+| an Agent call | the `subagent` tool with `agent: cca-<role>`; each call runs in its own child session, and the calls of one step are issued together |
+| the commit guard (PreToolUse on Bash and PowerShell) | the plugin, before every shell call. opencode's shell is PowerShell on Windows and the plugin learns which only after the call, so each command is read both ways and refused if either reading finds a refused commit |
+| the L1 brief check (PreToolUse on Agent) | the plugin, before every `subagent` call |
+| the fixer rule (PreToolUse on Edit, Write, MultiEdit and NotebookEdit) | the plugin, before every `edit`, `write` and `patch` call, with the calling agent's name: only `cca-fixer` edits the code under the run, and every file a patch names is judged |
+| the Stop hook | the plugin, when a root session ends its turn: the stop guard's reason is sent back into the session as a message, three times at most, as Claude Code's block is. Subagent sessions are never held |
+| the Skill check | none: opencode passes a command's arguments as typed |
+| `pipeline start` | `pipeline start --client opencode`, so a Claude Code session above it is not held by this run, nor an opencode session by a Claude Code run below it |
+
+The role agents keep their prompts and lose every tool their Claude Code version lacks: no edit
+(but for `cca-fixer`), no Code Mode (`execute`), no nested subagents, no web. Neither client's
+guard reads what a shell command writes: an orchestrator that edits the code through the shell is
+not refused, in opencode as in Claude Code. `cca-orchestrator` denies Code Mode too:
+with it, a model in the 2026-12-13 spike dispatched no agent at all.
+
+### Choosing models
+
+Each agent runs on the model opencode gives it: the session's, unless your `opencode.jsonc`
+names one by agent id. Running the verifier and the architect on another model family than the
+auditors makes their check more independent:
+
+```jsonc
+{
+  "model": "openrouter/openai/gpt-5.1-codex-mini",
+  "agents": {
+    "cca-fp-check": { "model": "openrouter/deepseek/deepseek-chat-v3.1" },
+    "cca-architect-reviewer": { "model": "openrouter/anthropic/claude-sonnet-5.5" }
+  }
+}
+```
+
+The gate holds whatever the model; a weak model gets refusals, not unverified commits. It cannot
+make an auditor find what it misses.
+
+## `/cca-lite`
 
 ```
 /cca-lite                  # the uncommitted changes
@@ -25,7 +91,7 @@ project to audit:
 
 The command asks for a narrower scope past 400 changed lines or 8 files.
 
-## What the LITE tier enforces
+### What the LITE tier enforces
 
 | Layer | On LITE |
 |---|---|
@@ -41,11 +107,12 @@ The command asks for a narrower scope past 400 changed lines or 8 files.
 A LITE run starts in DIFF mode only and takes no `--auditor`. Record L2.5 from the repository
 root: the checkers resolve the findings' files against the working directory.
 
-## What it does not give you
+### What it does not give you
 
 - No independent second look. A finding the tools cannot settle stays unverified and is never
   fixed; the report lists it as a lead.
-- No hooks. opencode runs none of CCA's Claude Code hooks, so nothing stops a commit while a run
-  is open; the command tells the agent never to commit.
 - The repro tests live under `.claude/audits/repro/`, which the tree fingerprint ignores, so a
   `no-fix` run leaves the project untouched.
+
+The gate plugin holds a LITE run as it holds any other: no commit while it owes a layer, and the
+turn does not end quietly with the run open.

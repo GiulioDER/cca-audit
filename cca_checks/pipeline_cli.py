@@ -35,7 +35,7 @@ def add_parser(sub) -> None:
     pl_start.add_argument("--no-fix", action="store_true")
     pl_start.add_argument("--run-id", default="")
     pl_start.add_argument("--root", default=".")
-    pl_start.add_argument("--client", choices=["claude", "codex"], default=None)
+    pl_start.add_argument("--client", choices=["claude", "codex", "opencode"], default=None)
     pl_start.add_argument("--auditor", action="append", default=[],
                           help="Codex DIFF/HUNT: each L1 dispatch role, once per scope")
     pl_start.add_argument("--profile", default="full", choices=list(pipeline_state.PROFILES),

@@ -16,7 +16,7 @@ The installer on PATH after `pip install cca-audit` (`cca_checks/plugin/cli.py`)
 |---|---|---|---|
 | `install` | copies the agents and the `/audit-fix` command into `<target>/.claude/`; `--print-hook` prints the settings fragment that arms the guards | `README.md` | `tests/test_plugin_install.py` |
 | `install-codex` | installs the audit+fix skill, the auditor prompts and the helpers into the Codex skills directory | `README.md` | `tests/test_plugin_cli.py` |
-| `install-opencode` | installs `/cca-lite`, the single agent command that runs the LITE tier, into an opencode config directory's `commands/` | `docs/opencode.md` | `tests/test_plugin_cli.py` |
+| `install-opencode` | installs into an opencode config directory `/audit-fix` (the full pipeline, its agents as subagents, and the `cca-gate` plugin that runs the Claude Code guards) and `/cca-lite`, the single agent command that runs the LITE tier | `docs/opencode.md` | `tests/test_opencode_gate.py` |
 
 ## Commands of `python -m cca_checks`
 
@@ -72,6 +72,7 @@ The agent prompts under `cca_checks/plugin/agents/`, one file each, named as in 
 | `cca-deploy-auditor` | L1, conditional: deployability | `docs/auditor-scopes.md` | `tests/test_l1_auditor_prose.py` |
 | `cca-fp-check` | L2.5: verifies each finding, through `check` where a checker exists | `docs/pipeline-diagram.md` | `tests/test_pipeline_prose.py` |
 | `cca-fix-planner` | L3: the fix plan | `docs/pipeline-diagram.md` | `tests/test_pipeline_prose.py` |
+| `cca-fixer` | L4: applies one fix; the only agent the guard lets edit the code under an open run | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_fixer_guard.py` |
 | `cca-differential-review` | L5.5: the regression diff | `docs/pipeline-diagram.md` | `tests/test_differential_review_prose.py` |
 | `cca-architect-reviewer` | L6: the architect gate | `docs/pipeline-diagram.md` | `tests/test_fixaudit_prose.py` |
 

@@ -87,7 +87,7 @@ Plus the verification agents: **fp-check**, **differential-review** and the read
 pip install cca-audit
 cca-audit install-codex    # Codex: installs the skill; then say "audit+fix" in a task
 cca-audit install          # Claude Code: run from the root of the project to audit
-cca-audit install-opencode # opencode: installs /cca-lite, a single agent run of the LITE tier
+cca-audit install-opencode # opencode: /audit-fix with its agents and gate plugin, and /cca-lite
 ```
 
 - `cca-audit install --print-hook` prints the settings.json fragment for the hooks; they do nothing until you add it.
