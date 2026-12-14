@@ -92,6 +92,7 @@ cca-audit install-opencode # opencode: /audit-fix with its agents and gate plugi
 
 - `cca-audit install --print-hook` prints the settings.json fragment for the hooks; they do nothing until you add it.
 - The hooks are the commit guard, the Stop guard, and the check that a `Skill` call keeps the arguments of the prompt's `/audit-fix` line.
+- Codex reads `references/local.md` beside the installed skill when it exists: put your own instructions for that machine there, since `install-codex` never writes it and keeps it on every upgrade.
 - Tests and checks run under the project's own interpreter: `CCA_TARGET_PYTHON`, else its `.venv` or `venv`, else CCA's own.
 
 The deterministic layer needs its tools on `PATH`:

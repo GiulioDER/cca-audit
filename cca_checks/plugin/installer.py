@@ -734,6 +734,12 @@ def install(target: str | pathlib.Path = ".") -> InstallResult:
     return result
 
 
+#: The operator's own instructions beside the Codex skill. `SKILL.md` tells Codex to read it; the
+#: install copies the existing skill tree first and writes only the package's files, so it keeps
+#: this one, and refuses a package that would ship it.
+CODEX_LOCAL_FILE = "references/local.md"
+
+
 def install_codex(target: str | pathlib.Path | None = None) -> InstallResult:
     """Install the CCA skill below a Codex skills root.
 
@@ -767,6 +773,11 @@ def install_codex(target: str | pathlib.Path | None = None) -> InstallResult:
         )
     if len(paths) != len(set(paths)):
         raise RuntimeError("Codex skill resources contain duplicate destination paths")
+    if CODEX_LOCAL_FILE in paths:
+        raise RuntimeError(
+            f"Codex skill resources ship {CODEX_LOCAL_FILE}, the operator's own file that the "
+            "install must never overwrite"
+        )
 
     skill_dir = skills_root / _CODEX_SKILL_NAME
     _validate_codex_skill_tree(skill_dir, paths)
