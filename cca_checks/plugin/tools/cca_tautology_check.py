@@ -622,12 +622,57 @@ def _lite_unproven(results: list[ProofResult]) -> list[str]:
     return [finding for finding in planned if str(finding).upper() not in covered]
 
 
-def _record(status: str, detail: str) -> int:
+def _code_unproven(results: list[ProofResult]) -> list[str]:
+    """The fixes of a STANDARD or DEEP run that change code and that no proof in `results` names.
+
+    A finding's priority says how bad the defect was, not whether its fix can break something:
+    in a DEEP run of 2026-12-14 every finding was P3, so no fix owed a proof, and a fix that
+    rewrote a string clip reached the architect untested and wrong. So every fix still in the
+    tree that changes more than comments, docstrings or prose (`fixaudit.code_fixes`) needs one,
+    whatever its priority. A fix that cannot fail before it lands, a refactor meant to change no
+    behaviour, is parked. A claimed proof that is not RED is left to `_l5_6_entry`, which
+    records L5.6 failed. Raises ValueError when the run's fixes cannot be read.
+    """
+    try:
+        from cca_checks import fixaudit, pipeline_state
+    except ImportError:
+        return []  # _record reports the missing package
+    state = pipeline_state.load(".")
+    if state is None or state.tier not in ("STANDARD", "DEEP"):
+        return []
+    tree = pipeline_state.current_tree(state, ".")
+    if tree is None:
+        raise ValueError("the working tree could not be fingerprinted, so the fixes that change "
+                         "code cannot be found")
+    if tree == state.prefix_tree or "L4" not in state.layers:
+        return []
+    fixes = fixaudit.code_fixes(Path("."), state, tree)
+    claimed = {r.finding.upper() for r in results}
+    return [f["fix_id"] for f in fixes
+            if not {str(f["fix_id"]).upper(), str(f["finding"]).upper()} & claimed]
+
+
+def _record(status: str, detail: str, results: list[ProofResult]) -> int:
+    """Record L5.6, refusing while a fix that changes code has no proof in `results`.
+
+    Every recorder of L5.6 (this tool and `cca_checks.qwen_tests`) comes through here.
+    """
     try:
         from cca_checks import pipeline_state
     except ImportError:
         print("cannot record L5.6: cca_checks is not importable here", file=sys.stderr)
         return 3
+    try:
+        code = _code_unproven(results)
+    except ValueError as exc:
+        print(f"cannot record L5.6: {exc}", file=sys.stderr)
+        return 2
+    if code:
+        print(f"cannot record L5.6: {', '.join(code)} change code and no proof names "
+              "them; every fix that changes code needs one whatever its priority (verify "
+              "--proof FIX-ID=NODEID --record), and a fix that cannot fail before it lands is "
+              "parked: revert it whole", file=sys.stderr)
+        return 2
     try:
         pipeline_state.record("L5.6", status=status, detail=detail, source="tool")
     except ValueError as exc:
@@ -675,8 +720,8 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("--record", action="store_true",
                    help="record L5.6 in the open CCA run")
     v.add_argument("--no-proofs", action="store_true",
-                   help="no CONFIRMED P1 and no fix audit repair needs a proof; records L5.6 "
-                        "with zero proofs")
+                   help="no fix changes code, no CONFIRMED P1 and no fix audit repair needs a "
+                        "proof; records L5.6 with zero proofs")
     v.add_argument("--parked", type=int, default=0, metavar="N",
                    help="with --no-proofs: N CONFIRMED P1 findings were parked (edit "
                         "reverted, UNCERTAIN to a human), so they need no proof")
@@ -720,8 +765,8 @@ def main(argv: list[str] | None = None) -> int:
                   "(verify --proof FIX-ID=NODEID --record)", file=sys.stderr)
             return 2
         if a.parked:
-            return _record("done", f"0 proofs claimed; {a.parked} CONFIRMED P1 parked")
-        return _record("done", "0 proofs claimed (no P1 to prove)")
+            return _record("done", f"0 proofs claimed; {a.parked} CONFIRMED P1 parked", [])
+        return _record("done", "0 proofs claimed (no P1 to prove)", [])
 
     proofs = []
     for spec in a.proof:
@@ -764,7 +809,7 @@ def main(argv: list[str] | None = None) -> int:
                   "and no RED proof covers it; on LITE every fix needs one", file=sys.stderr)
             return 2
         status, detail = _l5_6_entry(results)
-        recorded = _record(status, detail)
+        recorded = _record(status, detail, results)
         if recorded:
             return recorded
     return exit_code

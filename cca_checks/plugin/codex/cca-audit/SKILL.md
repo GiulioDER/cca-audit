@@ -281,7 +281,8 @@ audit, not even a test repair. Give each fixer its finding, designated files,
 and any applicable journal rows or prior attempts. Run fixes with disjoint files in parallel
 through the subagent queue. Run fixes that share a file in sequence, with a separate fixer for
 each fix. Review the finished fixer's diff before dispatching another fixer that touches those
-files. Use the canonical red then green regression proof for every P1. The proof of
+files. Use the canonical red then green regression proof for every fix that changes code,
+whatever its priority; a fix that cannot fail before it lands is parked. The proof of
 an `access-control` fix requests the real route as a user who must be refused, with a control test
 where the owner's same request succeeds, and `tautology verify` declares them with `--route`,
 `--intruder`, `--owner` and `--control`; without a route harness it reads UNPROVEN, never passed.

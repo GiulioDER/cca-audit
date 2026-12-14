@@ -93,5 +93,5 @@ contract table is at the top of `cca_checks/plugin/commands/audit-fix.md`.
 | `L5` | re-verify | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_gate_core.py` |
 | `L5.4` | the fix audit | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_fixaudit_record.py` |
 | `L5.5` | the regression diff, STANDARD and DEEP | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_guard.py` |
-| `L5.6` | the red-state proof, STANDARD, DEEP and LITE (where every fix needs a RED proof) | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py` |
+| `L5.6` | the red-state proof, STANDARD, DEEP and LITE: every fix that changes code needs a RED proof whatever its priority (on LITE every fix) | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py` |
 | `L6` | the architect gate; not owed on LITE, whose L2.5 verdicts the gate settles again with the tools | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_guard.py` |

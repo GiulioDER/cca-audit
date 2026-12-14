@@ -649,7 +649,7 @@ def main(argv=None) -> int:
                                and s.get("verdict") == r.verdict for s in stored) for r in results):
                     raise ValueError("remote proof output was not persisted")
                 status, detail = taut._l5_6_entry(results)
-                recorded = taut._record(status, detail)
+                recorded = taut._record(status, detail, results)
                 code = recorded or code
         if a.out:
             a.out.write_bytes(canonical(result) + b"\n")

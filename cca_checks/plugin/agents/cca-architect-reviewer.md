@@ -16,6 +16,7 @@ Review the full diff after audit fixes have been applied. This agent is the **fi
 **REVISE** with specific instructions for the orchestrator to implement, then re-reviews. On
 STANDARD/DEEP tiers it must also emit the fix→finding mapping table (see Output Format): an orphan
 CONFIRMED P1 (no fix, a fix that doesn't resolve it, or a P1 missing its red→green test) → REVISE; a
+fix of any priority that changes code with no `RED` proof in L5.6 → REVISE; a
 phantom fix (change not tied to any finding) → REVISE.
 
 ## Status Block (Required)
