@@ -10,6 +10,15 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**Every fix that changes code needs a red proof, whatever its priority.** Step 5.6 asked a
+`RED` proof only of CONFIRMED P1 findings, so a run whose findings were all P2 or P3 recorded
+`verify --no-proofs` and reached the architect with no test that ever ran the changed lines. A
+DEEP run of 2026-12-14 shipped two P3 fixes that way, and one of them was wrong. Now, on STANDARD
+and DEEP, `tautology verify --record` reads the fix diff and refuses while any fix that changes
+more than comments, docstrings or prose has no `RED` proof keyed by its fix or its finding, and
+it names the fix. A fix that cannot fail before it lands, such as a pure refactor, is parked.
+The Qwen worker's proof recording goes through the same check.
+
 **The Codex skill reads your own `references/local.md`, which no install overwrites.** An
 instruction added by hand to the installed `SKILL.md` (where a project's tests run, for example)
 was replaced by the next `cca-audit install-codex`, with only a `.bak` left behind. Now the skill

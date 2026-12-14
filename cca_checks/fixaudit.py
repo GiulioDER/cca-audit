@@ -1,6 +1,7 @@
 """The fix audit: the code a run's fixes changed, and checks over it."""
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import re
@@ -474,6 +475,55 @@ def mechanism_flags(hunks: list[Hunk], fixes: list[dict]) -> list[dict]:
                         out.append({"fix_id": fix["fix_id"], "mechanism": name, "path": h.path,
                                     "line": line_no, "auditors": list(auditors)})
     return out
+
+
+#: Files whose content is prose: a change to one never changes what the program does.
+_PROSE = (".md", ".rst", ".txt", ".adoc")
+
+
+def _without_docstrings(source: str) -> str:
+    """The module's AST with every docstring removed, as text; comments are not in an AST."""
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        first = node.body[0] if node.body else None
+        if (isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant)
+                and isinstance(first.value.value, str)):
+            node.body = node.body[1:] or [ast.Pass()]
+    return ast.dump(tree)
+
+
+def _changes_code(repo_root: Path, prefix_tree: str, tree: str, path: str) -> bool:
+    """Whether `path` differs between the two trees in more than comments, docstrings or prose.
+
+    Only Python is read: any other changed file, an added or deleted one, or Python that does
+    not parse counts as code, so a language this cannot read owes a proof rather than escaping.
+    """
+    if path.endswith(_PROSE):
+        return False
+    if not path.endswith(".py"):
+        return True
+    try:
+        before = git(repo_root, "show", f"{prefix_tree}:{path}")
+        after = git(repo_root, "show", f"{tree}:{path}")
+        return _without_docstrings(before) != _without_docstrings(after)
+    except (GitError, SyntaxError, ValueError):
+        return True
+
+
+def code_fixes(repo_root: Path, state, tree: str) -> list[dict]:
+    """The stored L4 fixes that change code: a fix listing a non-test file whose change from the
+    run's prefix tree to `tree` is more than comments, docstrings or prose.
+
+    File level: code cannot tell which fix made a hunk of a shared file, so every fix listing a
+    file that changed in code counts, a fix that only edited that file's docstring included.
+    """
+    hunks, skipped = fix_hunks(repo_root, state.prefix_tree, tree)
+    changed = {h.path for h in hunks} | set(skipped)
+    prefix = state.prefix_tree
+    code = {p for p in changed if not is_test_path(p) and _changes_code(repo_root, prefix, tree, p)}
+    return [f for f in stored_fixes(repo_root, state) if _files_of(hunks, f) & code]
 
 
 def failure_test_reasons(flags: list[dict], fixes: list[dict], repo_root: Path) -> list[str]:

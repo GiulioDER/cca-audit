@@ -35,7 +35,7 @@ flowchart TD
     D --> V["Step 2.5: Verify findings (anti-hallucination)"]
     V -->|"no-fix mode"| STOP["Report & Exit"]
     V --> E{"Step 3: Fix Plan"}
-    E --> F["Step 4: Implement Fixes (P1 red→green)"]
+    E --> F["Step 4: Implement Fixes (red→green for code fixes)"]
 
     F --> G["Step 5: Re-verify (tests + lint)"]
     G --> FA["Step 5.4: Fix Audit (siblings, new mechanisms, size; auditors on the fix hunks)"]
@@ -153,7 +153,8 @@ In `no-fix` mode, the pipeline reports findings + verdicts and stops here.
 
 Each fix is applied with minimal diffs (fix ONLY what was confirmed; no unrelated refactoring; no test
 structure changes unless a test is wrong; uncertain fixes flagged BLOCKED). On STANDARD/DEEP, each
-CONFIRMED P1 follows **red→green**: write a failing test that reproduces the bug, then fix, then confirm green.
+fix that changes code, whatever its priority, follows **red→green**: write a failing test that reproduces
+the bug, then fix, then confirm green. A code fix that cannot fail first is parked.
 
 ### Step 5: Re-verify
 

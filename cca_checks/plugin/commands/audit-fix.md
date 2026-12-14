@@ -1044,12 +1044,15 @@ Rules:
 - Minimal diffs — fix ONLY what was CONFIRMED. No refactoring of unrelated code. No test-structure
   changes unless a test is wrong. If uncertain on a high-stakes path → BLOCKED for human (never guess).
 
-**P1 regression test — red→green (STANDARD/DEEP).** For each CONFIRMED P1 (especially
-`high_stakes=true`):
+**Every fix that changes code: red→green (STANDARD/DEEP).** A fix owes the test whatever its
+priority, P3 included, whenever its diff changes more than comments, docstrings or prose. A
+finding's priority says how bad the defect was, not whether its fix can break something:
 1. Write a test that REPRODUCES the bug and currently FAILS (red), next to the module's existing tests.
 2. Implement the fix.
 3. Confirm the new test PASSES (green) and the baseline still passes.
-A P1 fix without a red→green test is incomplete (the architect gate will flag it). FAST tier skips this.
+A fix that changes code and cannot fail before it lands (a refactor meant to change no behaviour)
+is parked: revert it whole and hand the finding to a human. Step 5.6 refuses a code fix without a
+`RED` proof. A fix of comments and docstrings only owes no test. FAST tier skips this.
 
 **An `access-control` finding is proved through the real route, as a second user.** A test that
 calls the handler directly passes with and without a check that lives in the route, its middleware
@@ -1513,8 +1516,15 @@ Deliberately **not** "AssertionError only": a genuine proof can fail pre-fix wit
 (an injection test failing with `OperationalError` *is* the defect manifesting). Only symbol-resolution
 failures mean the test never reached the code under test.
 
-No CONFIRMED P1 in this run? Record that instead: `python -m cca_checks tautology verify --no-proofs --record`. The
-tool checks the claim against the disposition ledger and refuses while the run has CONFIRMED P1s
+**On STANDARD and DEEP every fix that changes code needs a `RED` proof, whatever its priority.**
+The tool reads the run's fix diff from `prefix_tree` to the tree: a fix listing a non-test file
+whose change is more than comments, docstrings or prose (Python is read from its syntax tree;
+any other language counts as code) must be covered by a `RED` proof keyed by its fix id or its
+finding, and `verify --record` refuses and names each fix that is not. File level: a fix that
+only edited the docstring of a file another fix changed in code owes a proof too.
+
+No fix that changes code and no CONFIRMED P1 in this run? Record that instead: `python -m cca_checks tautology verify --no-proofs --record`. The
+tool refuses while a fix changes code, and checks the claim against the disposition ledger and refuses while the run has CONFIRMED P1s
 and fixed anything (L3 planned fixes, L4 recorded some, or the tree changed), and refuses when the
 ledger is missing or short of L2.5's confirmed rows on a STANDARD or DEEP run. If every CONFIRMED P1 was
 parked (edit reverted, § Fix Attempt Budget), say so: `verify --no-proofs --parked <N> --record`. N
@@ -1841,7 +1851,8 @@ re-fix prompt after it, MUST include those rows beside this run's FIX_JOURNAL ro
 does not repeat an edit a gate already rejected. Its attempt count starts at 0 in this run.
 
 **D.6 Step 5.6.** Record `python -m cca_checks tautology verify --no-proofs --record` only when the pool holds no
-P1. A P1 is never deferred unfixed, so a pool holds one only when the first run parked it at the
+P1 and no fix in it changes code: every fix that changes code needs a `RED` proof, P3 included,
+as Step 5.6 says. A P1 is never deferred unfixed, so a pool holds one only when the first run parked it at the
 repair cap, or when the commit-message fallback parsed one; then Step 5.6 applies as written above, every
 CONFIRMED P1 carries a `RED` proof, and `verify --no-proofs` refuses while one is confirmed and
 fixed.

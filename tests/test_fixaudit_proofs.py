@@ -595,7 +595,8 @@ def test_a_reverted_fix_dropped_from_l4_is_refused_at_l5_4_with_the_remedy(git_r
     reverted fix owes no proof. Failure mode (FA-2-1 of run 20261125T223933Z, FIX-002, SEC-001):
     the dropped fix's row stayed owed at L5.6 with no proof possible and no remedy named.
     Red 2026-11-26 against the pass-2 snapshot of `fixaudit_record`: failed
-    `assert any(r.startswith("FIX-1 (F-1) is named by a kept pass") ...)` on []."""
+    `assert any(r.startswith("FIX-1 (F-1) is named by a kept pass") ...)` on []. FIX-2 edits
+    only a comment, so it owes no proof of its own and `--no-proofs` stays the check."""
     from conftest import write_output
     from test_fixaudit_record import _commit, _edit_and_test, _entry, _fa, _put, _to_l5, _verdicts
 
@@ -604,7 +605,7 @@ def test_a_reverted_fix_dropped_from_l4_is_refused_at_l5_4_with_the_remedy(git_r
 
     def edit():
         _put(git_repo, "app.py", "x = 2\n")
-        _put(git_repo, "lib.py", "y = 2\n")
+        _put(git_repo, "lib.py", "y = 1  # checked\n")
 
     _to_l5(git_repo, "STANDARD", [_entry(1, ["app.py"]), _entry(2, ["lib.py"])], edit)
     _verdicts(git_repo, 1, [_fa("FA-1-1")])
