@@ -19,6 +19,12 @@ CONFIRMED P1 (no fix, a fix that doesn't resolve it, or a P1 missing its red→g
 fix of any priority that changes code with no `RED` proof in L5.6 → REVISE; a
 phantom fix (change not tied to any finding) → REVISE.
 
+A finding parked in L5.6 is not an orphan. Its fix was reverted, the finding stays unresolved and is
+reported as parked, and the fixes that passed are still judged on their own. Map it as "parked, not
+resolved". Check the diff yourself, since the tool cannot tell whose hunks a shared file holds:
+a hunk of a parked fix left in the diff → REVISE, and so is a parked finding with no FIX_JOURNAL row
+saying why.
+
 ## Status Block (Required)
 
 Every output MUST start with:
@@ -72,8 +78,8 @@ Review the full diff and assess:
 ## Verdict Criteria
 
 **APPROVED** when:
-- All P1 findings are resolved
-- All P2 findings are resolved (or explicitly deferred with justification)
+- All P1 findings are resolved, or parked in L5.6 with no hunk of their fix left in the diff
+- All P2 findings are resolved, parked the same way, or explicitly deferred with justification
 - Tests pass
 - Linter is clean on changed files
 - No new Critical/High issues introduced

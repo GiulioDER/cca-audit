@@ -514,7 +514,8 @@ def _changes_code(repo_root: Path, prefix_tree: str, tree: str, path: str) -> bo
 
 def code_fixes(repo_root: Path, state, tree: str) -> list[dict]:
     """The stored L4 fixes that change code: a fix listing a non-test file whose change from the
-    run's prefix tree to `tree` is more than comments, docstrings or prose.
+    run's prefix tree to `tree` is more than comments, docstrings or prose. Each carries those
+    files as `code_files`.
 
     File level: code cannot tell which fix made a hunk of a shared file, so every fix listing a
     file that changed in code counts, a fix that only edited that file's docstring included.
@@ -523,7 +524,8 @@ def code_fixes(repo_root: Path, state, tree: str) -> list[dict]:
     changed = {h.path for h in hunks} | set(skipped)
     prefix = state.prefix_tree
     code = {p for p in changed if not is_test_path(p) and _changes_code(repo_root, prefix, tree, p)}
-    return [f for f in stored_fixes(repo_root, state) if _files_of(hunks, f) & code]
+    return [{**f, "code_files": sorted(files)} for f in stored_fixes(repo_root, state)
+            if (files := _files_of(hunks, f) & code)]
 
 
 def failure_test_reasons(flags: list[dict], fixes: list[dict], repo_root: Path) -> list[str]:
