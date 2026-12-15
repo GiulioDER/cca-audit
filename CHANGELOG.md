@@ -10,6 +10,16 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-15
+
+**Upgrade note: reinstall every client, and route the edit tools in Claude Code.** After `pip
+install -U cca-audit`, run `cca-audit install`, `cca-audit install-codex` and, for opencode,
+`cca-audit install-opencode`: the `/audit-fix` command, the agents, the guards, the red proof tool
+and the Codex skill changed in this release. In Claude Code the commit guard now also judges edits,
+so register it for the edit tools too: `cca-audit install --print-hook` prints the settings entry,
+and until it is there `install` warns and edits are not judged. Expect STANDARD and DEEP runs to
+park more P2 and P3 fixes, since each one that changes code now needs a red proof.
+
 **A parked fix no longer blocks the proofs of the others.** A fix parked and reverted stays listed
 in L4, so when it shared a file with a live fix Step 5.6 asked it for a `RED` proof it could not
 have, and a run with one parked finding could not finish. `tautology verify --proof ...
