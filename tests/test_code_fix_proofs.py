@@ -16,8 +16,10 @@ CODE = 'def clip(s):\n    """Clip to 63."""\n    return s.encode()[:63].decode("
 DOCS = 'def clip(s):\n    """Clip to 63 characters."""\n    # one comment more\n    return s[:63]\n'
 
 
-def _through_l5(repo: Path, after: str, tier: str = "DEEP") -> None:
-    """A run whose only finding is P3, fixed by FIX-001 in clip.py, recorded through L5."""
+def _through_l5(repo: Path, after: str, tier: str = "DEEP",
+                fixes: tuple[tuple[str, str], ...] = (("FIX-001", "clip.py"),)) -> None:
+    """A run whose only finding is P3, recorded through L5.4 with clip.py changed to `after`;
+    `fixes` gives each L4 fix and the file it lists, all of them answering F-1."""
     (repo / "clip.py").write_text(BEFORE, encoding="utf-8")
     state = ps.start(tier, root=repo)
     ps.record("L1", detail="6 auditors", output=write_output(repo), root=repo)
@@ -32,10 +34,10 @@ def _through_l5(repo: Path, after: str, tier: str = "DEEP") -> None:
     (repo / "clip.py").write_text(after, encoding="utf-8")
     l4 = repo / ".claude" / "audits" / "out" / "L4.json"
     l4.parent.mkdir(parents=True, exist_ok=True)
-    l4.write_text(json.dumps([{"fix_id": "FIX-001", "finding": "F-1", "files": ["clip.py"],
-                               "sibling_patterns": [], "sibling_reason": "one site"}]),
-                  encoding="utf-8")
-    ps.record("L4", counts={"fixes": 1}, output=str(l4), root=repo)
+    l4.write_text(json.dumps([{"fix_id": fix, "finding": "F-1", "files": [file],
+                               "sibling_patterns": [], "sibling_reason": "one site"}
+                              for fix, file in fixes]), encoding="utf-8")
+    ps.record("L4", counts={"fixes": len(fixes)}, output=str(l4), root=repo)
     ps.record("L5", detail="green", root=repo)
     ps.record("L5.4", source="tool", root=repo)
 
@@ -105,6 +107,80 @@ def test_a_fast_run_is_not_asked(repo):
     """
     _through_l5(repo, CODE, tier="FAST")
     assert tc.main(["verify", "--no-proofs", "--record"]) == 0
+
+
+SHARED = (("FIX-001", "clip.py"), ("FIX-002", "clip.py"))
+PROVE_2 = ["verify", "--proof", "FIX-002=test_clip.py::test_clip", "--record"]
+
+
+@pytest.fixture
+def red(repo, monkeypatch):
+    monkeypatch.setattr(tc, "_run_one", lambda nodeid, extra, python: (tc.RED, ""))
+    (repo / "test_clip.py").write_text("def test_clip():\n    pass\n", encoding="utf-8")
+    return repo
+
+
+def test_a_parked_fix_sharing_a_file_is_recorded_beside_the_live_proofs(red):
+    """BUG (RE-call hunt 20261214T204039Z, 2026-12-15): FIX-001 was parked and reverted, but it
+    shares recall/schema.py with three proved fixes, so L5.6 demanded a proof no reverted fix
+    can have, and the run could not finish.
+
+    Invariant: `--parked-fix` excuses a fix whose changed files all belong to fixes proved RED,
+    and L5.6 names the parked fix and its finding for the architect.
+    Red 2026-12-15, mutations in `cca_tautology_check`: `live = fixes` in `_code_unproven`,
+    failed at `assert ... == 0` (2 == 0); `if excused:` in `_record` to `if False:`, failed at
+    the `detail` assertion.
+    """
+    _through_l5(red, CODE, fixes=SHARED)
+    assert tc.main(PROVE_2) == 2
+    assert tc.main([*PROVE_2, "--parked-fix", "FIX-001"]) == 0
+    entry = _layers(red)["L5.6"]
+    assert entry["status"] == "done"
+    assert "parked without a proof: FIX-001 (F-1)" in entry["detail"]
+
+
+def test_a_parked_fix_whose_own_file_still_changed_is_refused(red, capsys):
+    """Invariant: a changed code file that only the parked fix lists means it was not reverted,
+    so `--parked-fix` cannot carry unproved code past L5.6.
+    Red 2026-12-15: mutation `in held and left` to `in held and False` in `_code_unproven`;
+    failed at `assert ... == 2` (0 == 2).
+    """
+    _through_l5(red, CODE, fixes=(("FIX-001", "clip.py"), ("FIX-002", "other.py")))
+    assert tc.main([*PROVE_2, "--parked-fix", "FIX-001"]) == 2
+    assert "FIX-001 is still in the tree (clip.py)" in capsys.readouterr().err
+    assert "L5.6" not in _layers(red)
+
+
+@pytest.mark.parametrize("parked, why", [
+    ("FIX-009", "L4 lists no fix FIX-009"),
+    ("FIX-002", "FIX-002 is both parked and proved"),
+])
+def test_a_parked_fix_must_be_a_listed_fix_with_no_proof(red, capsys, parked, why):
+    """Invariant: a mistyped id, or a fix also claimed as proved, is refused by name.
+    Red 2026-12-15, mutations in `_code_unproven`: `held` cut to the listed ids, failed at
+    `assert ... == 2` for FIX-009 (0 == 2); `if fix_id in claimed:` to `if False:`, failed at
+    `assert why in ...` for FIX-002.
+    """
+    _through_l5(red, CODE, fixes=SHARED)
+    assert tc.main([*PROVE_2, "--parked-fix", "FIX-001", "--parked-fix", parked]) == 2
+    assert why in capsys.readouterr().err
+
+
+def test_the_prompts_let_a_declared_parked_p1_through_the_architect():
+    """Invariant: Step 5.6 names `--parked-fix`, and both architect texts say a finding parked
+    in L5.6 is not an orphan while a hunk of its fix left in the diff is REVISE.
+    Red 2026-12-15 against the prompts of 08a9033; failed at
+    `assert "--parked-fix" in step56`.
+    """
+    from test_pipeline_prose import PIPELINE, ROOT
+
+    step56 = PIPELINE[PIPELINE.find("## Step 5.6"):PIPELINE.find("## Step 6:")]
+    assert "--parked-fix" in step56
+    agent = (ROOT / "cca_checks/plugin/agents/cca-architect-reviewer.md").read_text("utf-8")
+    for text in (PIPELINE[PIPELINE.find("## Step 6:"):], agent):
+        flat = " ".join(text.split())
+        assert "A finding parked in L5.6 is not an orphan" in flat
+        assert "a hunk of a parked fix left in the diff" in flat
 
 
 def test_the_prompt_owes_a_red_to_green_test_for_every_code_fix():

@@ -622,8 +622,10 @@ def _lite_unproven(results: list[ProofResult]) -> list[str]:
     return [finding for finding in planned if str(finding).upper() not in covered]
 
 
-def _code_unproven(results: list[ProofResult]) -> list[str]:
-    """The fixes of a STANDARD or DEEP run that change code and that no proof in `results` names.
+def _code_unproven(results: list[ProofResult],
+                   parked: list[str]) -> tuple[list[str], list[str]]:
+    """The fixes of a STANDARD or DEEP run that change code and that no proof in `results` names,
+    and the `parked` fixes as L5.6 names them for the architect.
 
     A finding's priority says how bad the defect was, not whether its fix can break something:
     in a DEEP run of 2026-12-14 every finding was P3, so no fix owed a proof, and a fix that
@@ -631,29 +633,58 @@ def _code_unproven(results: list[ProofResult]) -> list[str]:
     tree that changes more than comments, docstrings or prose (`fixaudit.code_fixes`) needs one,
     whatever its priority. A fix that cannot fail before it lands, a refactor meant to change no
     behaviour, is parked. A claimed proof that is not RED is left to `_l5_6_entry`, which
-    records L5.6 failed. Raises ValueError when the run's fixes cannot be read.
+    records L5.6 failed.
+
+    A parked fix stays in L4, so in a file a live fix also changed it still looks unproven. It is
+    excused only when every code file it lists that changed belongs to a fix proved RED, so no
+    changed file goes unproved; whose hunks a shared file holds is the architect's to check.
+    Raises ValueError when the run's fixes cannot be read or a parked fix is not excused.
     """
     try:
         from cca_checks import fixaudit, pipeline_state
     except ImportError:
-        return []  # _record reports the missing package
+        return [], []  # _record reports the missing package
     state = pipeline_state.load(".")
     if state is None or state.tier not in ("STANDARD", "DEEP"):
-        return []
+        if parked:
+            raise ValueError("--parked-fix needs an open STANDARD or DEEP run")
+        return [], []
     tree = pipeline_state.current_tree(state, ".")
     if tree is None:
         raise ValueError("the working tree could not be fingerprinted, so the fixes that change "
                          "code cannot be found")
-    if tree == state.prefix_tree or "L4" not in state.layers:
-        return []
-    fixes = fixaudit.code_fixes(Path("."), state, tree)
+    if not parked and (tree == state.prefix_tree or "L4" not in state.layers):
+        return [], []
+    listed = {str(f["fix_id"]).upper(): f for f in fixaudit.stored_fixes(Path("."), state)}
     claimed = {r.finding.upper() for r in results}
-    return [f["fix_id"] for f in fixes
-            if not {str(f["fix_id"]).upper(), str(f["finding"]).upper()} & claimed]
+    held = {fix_id.upper() for fix_id in parked}
+    for fix_id in sorted(held):
+        if fix_id not in listed:
+            raise ValueError(f"--parked-fix: L4 lists no fix {fix_id}")
+        if fix_id in claimed:
+            raise ValueError(f"--parked-fix: {fix_id} is both parked and proved")
+    fixes = fixaudit.code_fixes(Path("."), state, tree)
+    live = [f for f in fixes if str(f["fix_id"]).upper() not in held]
+
+    def named(fix: dict, ids: set[str]) -> bool:
+        return bool({str(fix["fix_id"]).upper(), str(fix["finding"]).upper()} & ids)
+
+    red = {r.finding.upper() for r in results if r.verdict == RED}
+    proved = {path for f in live if named(f, red) for path in f["code_files"]}
+    for f in fixes:
+        left = sorted(set(f["code_files"]) - proved)
+        if str(f["fix_id"]).upper() in held and left:
+            raise ValueError(f"--parked-fix: {f['fix_id']} is still in the tree "
+                             f"({', '.join(left)}), and no fix proved RED lists that change; "
+                             "revert it whole")
+    return ([f["fix_id"] for f in live if not named(f, claimed)],
+            [f"{listed[i]['fix_id']} ({listed[i]['finding']})" for i in sorted(held)])
 
 
-def _record(status: str, detail: str, results: list[ProofResult]) -> int:
-    """Record L5.6, refusing while a fix that changes code has no proof in `results`.
+def _record(status: str, detail: str, results: list[ProofResult],
+            parked: list[str] | None = None) -> int:
+    """Record L5.6, refusing while a fix that changes code has no proof in `results` and is not
+    in `parked`, the ids of the fixes declared reverted.
 
     Every recorder of L5.6 (this tool and `cca_checks.qwen_tests`) comes through here.
     """
@@ -663,7 +694,7 @@ def _record(status: str, detail: str, results: list[ProofResult]) -> int:
         print("cannot record L5.6: cca_checks is not importable here", file=sys.stderr)
         return 3
     try:
-        code = _code_unproven(results)
+        code, excused = _code_unproven(results, parked or [])
     except ValueError as exc:
         print(f"cannot record L5.6: {exc}", file=sys.stderr)
         return 2
@@ -671,8 +702,10 @@ def _record(status: str, detail: str, results: list[ProofResult]) -> int:
         print(f"cannot record L5.6: {', '.join(code)} change code and no proof names "
               "them; every fix that changes code needs one whatever its priority (verify "
               "--proof FIX-ID=NODEID --record), and a fix that cannot fail before it lands is "
-              "parked: revert it whole", file=sys.stderr)
+              "parked: revert it whole and pass --parked-fix FIX-ID", file=sys.stderr)
         return 2
+    if excused:
+        detail += f"; parked without a proof: {', '.join(excused)}"
     try:
         pipeline_state.record("L5.6", status=status, detail=detail, source="tool")
     except ValueError as exc:
@@ -725,6 +758,10 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("--parked", type=int, default=0, metavar="N",
                    help="with --no-proofs: N CONFIRMED P1 findings were parked (edit "
                         "reverted, UNCERTAIN to a human), so they need no proof")
+    v.add_argument("--parked-fix", action="append", default=[], metavar="FIX-ID",
+                   help="repeatable, with --proof: this fix was parked and reverted, so it has "
+                        "no proof; refused while a code file it lists changed and no fix "
+                        "proved RED lists that file")
 
     a = ap.parse_args(argv)
     if a.cmd == "snapshot":
@@ -733,6 +770,8 @@ def main(argv: list[str] | None = None) -> int:
     if a.no_proofs:
         if a.proof:
             raise SystemExit("--no-proofs and --proof are mutually exclusive")
+        if a.parked_fix:
+            raise SystemExit("--parked-fix goes with --proof; with --no-proofs use --parked N")
         if not a.record:
             return 0
         try:
@@ -781,6 +820,8 @@ def main(argv: list[str] | None = None) -> int:
             proofs.append((f, n))
     if not proofs:
         raise SystemExit("verify needs at least one --proof FINDING=NODEID")
+    if a.parked:
+        raise SystemExit("--parked N goes with --no-proofs; with --proof use --parked-fix FIX-ID")
     decls: dict[str, dict[str, str]] = {}
     for name in ACCESS_FIELDS:
         for spec in getattr(a, name):
@@ -809,7 +850,7 @@ def main(argv: list[str] | None = None) -> int:
                   "and no RED proof covers it; on LITE every fix needs one", file=sys.stderr)
             return 2
         status, detail = _l5_6_entry(results)
-        recorded = _record(status, detail, results)
+        recorded = _record(status, detail, results, a.parked_fix)
         if recorded:
             return recorded
     return exit_code

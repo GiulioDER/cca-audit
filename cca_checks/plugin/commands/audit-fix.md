@@ -1523,6 +1523,19 @@ any other language counts as code) must be covered by a `RED` proof keyed by its
 finding, and `verify --record` refuses and names each fix that is not. File level: a fix that
 only edited the docstring of a file another fix changed in code owes a proof too.
 
+**A parked fix beside live ones has no proof, so declare it.** It stays in L4 after its revert, and
+in a file a live fix also changed it would still be asked for one. Pass the live fixes' proofs and
+name each parked fix:
+
+```bash
+python -m cca_checks tautology verify --proof FIX-002=<nodeid> --parked-fix FIX-001 --record
+```
+
+Never claim a proof for a parked fix: one that is not `RED` fails the layer. The tool refuses
+`--parked-fix` while a code file that fix lists changed and no fix proved `RED` lists the same
+file. It cannot tell whose hunks a shared file holds, so it writes the parked fix and its finding
+into L5.6, and the architect checks that no hunk of it is left.
+
 No fix that changes code and no CONFIRMED P1 in this run? Record that instead: `python -m cca_checks tautology verify --no-proofs --record`. The
 tool refuses while a fix changes code, and checks the claim against the disposition ledger and refuses while the run has CONFIRMED P1s
 and fixed anything (L3 planned fixes, L4 recorded some, or the tree changed), and refuses when the
@@ -1531,7 +1544,7 @@ parked (edit reverted, § Fix Attempt Budget), say so: `verify --no-proofs --par
 cannot exceed the ledger's CONFIRMED P1 count; it is written into L5.6, and the architect checks it
 against FIX_JOURNAL.
 
-Every CONFIRMED P1 must carry at least one `RED` proof. A P1 whose only proof is `TAUTOLOGICAL`,
+Every CONFIRMED P1 that is not parked must carry at least one `RED` proof. A P1 whose only proof is `TAUTOLOGICAL`,
 `INCONCLUSIVE` or `UNPROVEN` is an orphan P1 at the architect gate.
 
 **→ Recorded by the command above.** A run with any TAUTOLOGICAL, INCONCLUSIVE or UNPROVEN proof is
@@ -1553,6 +1566,10 @@ THEN (STANDARD/DEEP) emit a mapping covering every CONFIRMED P1/P2:
   | Finding ID | Fix (file:line) | Red→green test (P1) | Resolves? | Notes |
 Verdict rules:
   - Orphan CONFIRMED P1 (no fix, fix that doesn't resolve it, or a P1 missing its red→green test) → REVISE.
+  - A finding parked in L5.6 is not an orphan: its fix was reverted, it stays unresolved and it is
+    reported as parked, so it does not hold back the fixes that passed. Map it as "parked, not
+    resolved". Check the diff yourself: a hunk of a parked fix left in the diff → REVISE, and so is
+    a parked finding with no FIX_JOURNAL row saying why.
   - A P1 whose Step 5.6 proof came back TAUTOLOGICAL, INCONCLUSIVE or UNPROVEN → REVISE (the fix is unverified).
   - An access-control fix whose proof calls a handler directly instead of requesting its route as a
     second user → REVISE, whatever its verdict.

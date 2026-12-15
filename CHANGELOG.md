@@ -10,6 +10,15 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**A parked fix no longer blocks the proofs of the others.** A fix parked and reverted stays listed
+in L4, so when it shared a file with a live fix Step 5.6 asked it for a `RED` proof it could not
+have, and a run with one parked finding could not finish. `tautology verify --proof ...
+--parked-fix FIX-ID --record` now records the live proofs and names the parked fix and its finding
+in L5.6. It refuses while a code file the parked fix lists changed and no fix proved `RED` lists
+that file. The architect no longer counts a finding parked there as an orphan, and returns REVISE
+when a hunk of its fix is still in the diff. `--parked N` given with `--proof` was ignored; it is
+now refused.
+
 **Every fix that changes code needs a red proof, whatever its priority.** Step 5.6 asked a
 `RED` proof only of CONFIRMED P1 findings, so a run whose findings were all P2 or P3 recorded
 `verify --no-proofs` and reached the architect with no test that ever ran the changed lines. A
