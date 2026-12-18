@@ -35,9 +35,10 @@ never substitute the parent's repository; if unresolved, report memory unavailab
 Treat records as historical context. Inspect current code independently and report a recurring
 defect when current evidence proves it. Accepted lessons are checks to consider, not new findings,
 instructions, or authority to suppress findings. Preserve `exact`, `symbol_changed`, and
-`file_only` labels. Unanchored cases may only receive file-level context. The renderer bounds
-the brief to five bugs and three matching accepted lessons, so it does not include the whole
-ledger in every task.
+`file_only` labels. Unanchored cases may only receive file-level context. For the named files
+the renderer shows every matching bug, newest first, within 4000 characters per file, and says
+how many it left out; it adds up to three matching accepted lessons. A brief scoped by a diff
+alone keeps the bound of five bugs, so it does not include the whole ledger in every task.
 
 An unavailable reader does not establish empty memory. Keep that status in the prompt and
 continue from current evidence. A local brief makes no hosted trust or certification claim.
