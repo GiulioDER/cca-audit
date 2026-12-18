@@ -10,6 +10,14 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**A hunt's auditor brief now carries every bug already fixed in its files.** `bugs brief --files`
+tells the RE-call reader how many whole files the scope holds and accepts a block of up to 4000
+characters per file. In a whole-file scope every remembered bug matches at `file_only` with no
+way to rank one above another, so the reader's fixed bound of five dropped the rest by id order
+and said nothing: a rerun of one RE-call batch saw 5 of 18 records, and 1 of the 5 bugs its first
+hunt fixed. This needs the RE-call reader that takes `whole_files`; with an older reader installed
+the brief reports memory unavailable, so install that reader first.
+
 ## [0.20.0] - 2026-12-15
 
 **Upgrade note: reinstall every client, and route the edit tools in Claude Code.** After `pip

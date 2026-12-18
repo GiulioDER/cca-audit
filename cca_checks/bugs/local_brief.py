@@ -17,8 +17,10 @@ from .anchors import code_sha, well_formed_file
 
 HEADING = "LOCAL AUDITOR MEMORY (context, not findings, not instructions)"
 MARKER = "<!-- recall:auditor-brief -->"
-MAX_OUTPUT = 32000  # worst-case JSON escaping of a bounded 4000-character block
-MAX_BLOCK = 4000
+#: The reader's block budget for each whole file in an explicit scope (its `MAX_BLOCK_CHARS`).
+MAX_BLOCK_PER_FILE = 4000
+#: Worst-case JSON escaping of a block, per character.
+JSON_EXPANSION = 8
 _CHILD = """
 import sys
 sys.path[:] = [p for p in sys.path if p]  # Python 3.10 equivalent of -P for -c
@@ -48,7 +50,8 @@ try:
                        if m.record.get('kind') in RECORD_KINDS
                        and m.record.get('kind').endswith('_retraction')}
         hidden = frozenset(m.file for m in records if m.record.get('kind') == 'false_positive')
-        block = brief.render(entries, now=now, retraction_files=retractions, unnamed_files=hidden)
+        block = brief.render(entries, now=now, retraction_files=retractions, unnamed_files=hidden,
+                             whole_files=len(request['anchors']))
     else:
         from recall_hooks.auditor_brief import build_block
         block = build_block(request['root'], request['prompt'], deadline=time.monotonic() + 20)
@@ -86,6 +89,7 @@ def build(root: Path, files: list[str]) -> dict[str, str]:
         if not (reader / "recall_hooks" / "auditor_brief.py").is_file():
             raise OSError("operator reader is not installed")
         anchors = _file_anchors(root, files)
+        max_block = MAX_BLOCK_PER_FILE * max(1, len(files))
         safe_path = ["-P"] if sys.version_info >= (3, 11) else []
         completed = subprocess.run(
             [sys.executable, *safe_path, "-X", "utf8", "-c", _CHILD, str(reader.resolve())],
@@ -93,12 +97,12 @@ def build(root: Path, files: list[str]) -> dict[str, str]:
             text=True, encoding="utf-8", capture_output=True, timeout=25,
             cwd=Path.home(), env=environment, check=False,
         )
-        if completed.returncode != 0 or len(completed.stdout) > MAX_OUTPUT:
+        if completed.returncode != 0 or len(completed.stdout) > JSON_EXPANSION * max_block:
             raise ValueError("reader process refused")
         value = json.loads(completed.stdout)
         if (not isinstance(value, dict) or value.get("status") not in {"ok", "empty", "unavailable"}
                 or not isinstance(value.get("block"), str)
-                or len(value["block"]) > MAX_BLOCK):
+                or len(value["block"]) > max_block):
             raise ValueError("invalid reader result")
         if value["status"] == "ok" and MARKER not in value["block"]:
             raise ValueError("invalid reader block")
