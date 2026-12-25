@@ -300,11 +300,20 @@ def close_reasons(state: ps.PipelineState, root) -> list[str]:
     try:
         made = landing.commits_since(root, base)
         left = landing.uncommitted(root)
-    except landing.LandingError as exc:
+        branch, kept = landing.current_branch(root), landing.is_ancestor(root, base, "HEAD")
+        queue = fix_queue.required(root, str(state.parent))
+        fixed_on = fix_queue.entry_of(queue, str(state.finding))["branch"]
+    except (fix_queue.QueueError, landing.LandingError) as exc:
         return [str(exc)]
     wanted = 0 if state.ended else 1
     reasons = [] if made == wanted else [
         f"it made {made} commits since {base[:12]} and must make {wanted}"]
+    if wanted and branch != fixed_on:
+        reasons.append(f"{branch or 'a detached HEAD'} is checked out, not {fixed_on}, the branch "
+                       "this fix is published from")
+    if not kept:
+        reasons.append(f"what is checked out no longer holds {base[:12]}, the commit it started "
+                       "from; add the fix's commit on top of that one")
     if left:
         reasons.append(f"uncommitted changes are left in {', '.join(left[:5])}")
     return reasons

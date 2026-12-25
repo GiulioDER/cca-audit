@@ -20,6 +20,8 @@ _LOCAL_DEFAULTS = ("refs/heads/main", "refs/heads/master")
 _CAN_PUSH = ("ADMIN", "MAINTAIN", "WRITE")
 #: A fix's branch is printed inside shell commands, and git allows `;` and `$` in a name.
 _PLAIN = re.compile(r"[A-Za-z0-9._/-]+")
+#: What a branch somebody else named may hold as well, none of it special to a shell.
+_SHELL_SAFE = re.compile(r"[\w.][\w./@+=#-]*")
 #: Every path of the repository but for the run's own files.
 _USERS_FILES = (":(top)", ":(exclude).claude/audits")
 
@@ -85,12 +87,21 @@ def _default(root) -> str | None:
                                                          r)), None)
 
 
+def _shell_safe(branch: str) -> str:
+    if not _SHELL_SAFE.fullmatch(branch):
+        raise LandingError(
+            f"branch {branch!r} cannot be used in a shell command as it is, and the commands that "
+            "switch to it and push it name it; rename it, or work on a branch with a plain name, "
+            "and start again")
+    return branch
+
+
 def default_branch(root) -> str:
     """The short name of the default branch, as a pull request names it."""
     ref = _default(root)
     if ref is None:
         raise LandingError("this clone has no default branch")
-    return re.sub(r"^refs/(heads|remotes/[^/]+)/", "", ref)
+    return _shell_safe(re.sub(r"^refs/(heads|remotes/[^/]+)/", "", ref))
 
 
 def default_tip(root) -> str | None:
@@ -126,6 +137,8 @@ def decide(root, *, no_pr: bool = False, run: Runner | None = None) -> Landing:
     changes get a commit per fix on that branch.
     """
     base, branch, default = head(root), current_branch(root), _default(root)
+    if branch is not None:
+        _shell_safe(branch)
     local_only = no_pr or not _may_push(root, run or gh)
     if default is None or is_ancestor(root, base, default):
         return Landing("pr", base, branch, local_only)

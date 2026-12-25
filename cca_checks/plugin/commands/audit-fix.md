@@ -1782,7 +1782,9 @@ first fix. Without a yes, commit nothing: run
    of an audited branch it holds several fixes: give each its own lines.
 7. **Record it:** `python -m cca_checks pipeline queue opened <id> --run <audit run> --pr <number>`. It
    checks that GitHub shows the commit there, and refuses otherwise. A refused push or `gh` failure is
-   reported, not worked around: the fix stays `committed`, and `continue` takes it up.
+   reported, not worked around: run the `if_refused` command that `check` printed, `pipeline queue hold
+   <id> --run <audit run> --reason "<what refused it>"`. The fix stays on its branch, the queue goes on
+   to the next finding, and `continue` offers it again.
 
 Then the next finding, until `pipeline queue` prints no `next`. After the last one, put the user's
 checkout back with `git switch <start_branch>` (`start_branch` in the queue; when it is null, `git switch
@@ -1805,10 +1807,10 @@ be started and the refusal says to skip it; each is named in the report.
 3. `python -m cca_checks pipeline queue refresh`; given `no-pr`, `pipeline queue refresh --no-pr`, after
    which these queues publish nothing more. It puts the skipped findings back, and the parked ones
    once, and prints one action per finding that can move now. Run each action's `command`: `fix` opens a
-   fix run (the loop, from step 1), `check` tests a waiting fix again now that a pull request it waited
-   for has merged or closed (the loop, from step 5), and `update` merges the default branch into an open
-   pull request that conflicts only in a changelog, and prints the push. A conflict in any other file is
-   reported and left to a person.
+   fix run (the loop, from step 1), `check` tests a waiting fix again, because it was put on hold or a
+   pull request it waited for has merged or closed (the loop, from step 5), and `update` merges the
+   default branch into an open pull request that conflicts only in a changelog, and prints the push. A
+   conflict in any other file is reported and left to a person.
 4. The loop, until `pipeline queue` prints no `next`, then § Output Summary, for the queue alone.
 
 ## Output Summary

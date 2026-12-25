@@ -20,6 +20,7 @@ _QUEUE_STEPS = {
     "check": "merge a committed fix with the default branch and the open fixes, run their "
              "tests, and print the commands that publish it",
     "opened": "record the pull request that holds a fix",
+    "hold": "set aside a fix whose push or pull request was refused, until the queue is continued",
     "refresh": "list what can move now that pull requests have merged",
     "update": "merge the default branch into an open fix that conflicts only in a changelog",
     "skip": "leave a finding out until the queue is continued",
@@ -36,6 +37,8 @@ def _queue_step(a):
         return queue_steps.check(a.root, a.finding, run_id=a.run, untested=a.tests_unavailable)
     if a.step == "opened":
         return {"opened": queue_steps.opened(a.root, a.finding, a.pr, run_id=a.run)}
+    if a.step == "hold":
+        return {"held": queue_steps.hold(a.root, a.finding, a.reason, run_id=a.run)}
     if a.step == "refresh":
         return {"actions": queue_steps.refresh(a.root, no_pr=a.no_pr)}
     if a.step == "update":
@@ -177,9 +180,9 @@ def add_parser(sub) -> None:
     steps = pl_queue.add_subparsers(dest="step")
     for name, about in _QUEUE_STEPS.items():
         step = steps.add_parser(name, help=about)
-        if name in ("check", "opened", "update", "skip"):
+        if name in ("check", "opened", "hold", "update", "skip"):
             step.add_argument("finding")
-        if name in ("skip", "pause", "stop"):
+        if name in ("hold", "skip", "pause", "stop"):
             step.add_argument("--reason", required=True)
         if name != "refresh":
             step.add_argument("--run", default="",

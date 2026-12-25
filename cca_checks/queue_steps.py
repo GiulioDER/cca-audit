@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import shlex
 
 from . import fix_queue, landing, merge_check
 from . import pipeline_state as ps
@@ -75,12 +76,14 @@ def _check_commit(root, queue: dict, entry: dict, run: Runner) -> dict:
     which is opened once the queue has nothing left to fix."""
     branch, repo = queue["start_branch"], _repo(root)
     listed = json.loads(run(["pr", "list", "--repo", repo, "--head", branch, "--state", "open",
-                             "--json", "number"]))
-    if listed:
+                             "--json", "number,isCrossRepository"]))
+    # `--head` matches the name in every fork as well.
+    own = [pull for pull in listed if not pull["isCrossRepository"]]
+    if own:
         return {"verdict": "push", "commands": [
             f"git push origin {branch}",
             f"{CLI} queue opened {entry['id']} --run {queue['run_id']} "
-            f"--pr {int(listed[0]['number'])}"]}
+            f"--pr {int(own[0]['number'])}"]}
     if fix_queue.next_pending(queue):
         return {"verdict": "wait", "commands": [],
                 "note": f"{branch} has no pull request; it is opened when the queue is finished"}
@@ -88,7 +91,17 @@ def _check_commit(root, queue: dict, entry: dict, run: Runner) -> dict:
 
 
 def check(root, finding: str, *, run_id: str = "", untested: str = "", run: Runner = gh) -> dict:
-    """Whether a committed or waiting fix may be published now, and the commands that do it."""
+    """Whether a committed or waiting fix may be published now, the commands that do it, and the
+    one to run instead when a push or `gh` is refused."""
+    found = _check(root, finding, run_id, untested, run)
+    if found["commands"]:
+        queue, _ = _find(root, finding, run_id, "committed", "waiting")
+        found["if_refused"] = (f"{CLI} queue hold {finding} --run {queue['run_id']} "
+                               "--reason \"<why>\"")
+    return found
+
+
+def _check(root, finding: str, run_id: str, untested: str, run: Runner) -> dict:
     _refuse_open_run(root)
     queue, entry = _find(root, finding, run_id, "committed", "waiting")
     owner = queue["run_id"]
@@ -137,7 +150,7 @@ def opened(root, finding: str, number: int, *, run_id: str = "", run: Runner = g
         raise StepError(f"pull request {number} does not hold {entry['commit']}, the fix of "
                         f"{finding}; push {entry['branch']} first")
     landed = [entry] if queue["landing"] == "pr" else [
-        e for e in queue["entries"] if e["status"] == "committed" and holds(e)]
+        e for e in queue["entries"] if e["status"] in ("committed", "waiting") and holds(e)]
     for e in landed:
         fix_queue.move(root, queue["run_id"], e["id"], "pr_open", pr=number, waits_for=[])
         # A deferred run saved itself at close, and so did every run of a local queue.
@@ -146,28 +159,42 @@ def opened(root, finding: str, number: int, *, run_id: str = "", run: Runner = g
     return [{"finding": e["id"], "run": queue["run_id"], "pr": number} for e in landed]
 
 
+def hold(root, finding: str, reason: str, *, run_id: str = "") -> list[dict]:
+    """Set aside a fix whose push or pull request was refused, until the queue is continued, so
+    that it does not hold up the findings after it. One push carries every fix of an audited
+    branch, so they are held together."""
+    queue, entry = _find(root, finding, run_id, "committed", "waiting")
+    held = [entry] if queue["landing"] == "pr" else [
+        e for e in queue["entries"] if e["status"] in ("committed", "waiting")]
+    return [fix_queue.move(root, queue["run_id"], e["id"], "waiting", waits_for=[], reason=reason)
+            for e in held]
+
+
 def _action(queue: dict, entry: dict, action: str, command: str, note: str = "") -> dict:
     return {"run": queue["run_id"], "finding": entry["id"], "action": action,
             "command": f"{CLI} {command}", **({"note": note} if note else {})}
 
 
 def _fix_command(queue: dict, entry: dict) -> str:
-    return f"start --mode FIX --from {queue['run_id']} --finding {entry['id']}"
+    return f"start --mode FIX --from {queue['run_id']} --finding {shlex.quote(entry['id'])}"
 
 
 def refresh(root, *, no_pr: bool = False, run: Runner = gh) -> list[dict]:
     """What can move now, one action per finding, for `/audit-fix continue`.
 
     A skipped finding goes back in the queue, and a parked one does once. A waiting fix is checked
-    again when a pull request it waits for has merged or closed, and an open pull request that a
-    merge left conflicting is updated. Neither is offered for a queue that publishes nothing,
-    which `no_pr` makes of every queue that was not stopped.
+    again when it was put on hold, or when a pull request it waits for has merged or closed, and an
+    open pull request that a merge left conflicting is updated. Neither is offered for a queue that
+    publishes nothing, which `no_pr` makes of every queue that was not stopped.
     """
     _refuse_open_run(root)
     actions = []
     for queue in fix_queue.all_queues(root):
         if no_pr and not queue["stopped"]:
             queue = fix_queue.keep_local(root, queue["run_id"])
+        # One push lands every fix held on an audited branch, so one check is offered for them.
+        held = [e["id"] for e in queue["entries"] if e["status"] == "waiting"]
+        covered = held[1:] if queue["landing"] == "commit" else []
         for entry in queue["entries"]:
             here = (entry["id"], "--run", queue["run_id"])
             again = entry["status"] == "skipped" or (
@@ -177,12 +204,12 @@ def refresh(root, *, no_pr: bool = False, run: Runner = gh) -> list[dict]:
             if entry["status"] == "pending" or again:
                 if not queue["stopped"]:
                     actions.append(_action(queue, entry, "fix", _fix_command(queue, entry)))
-            elif queue["local_only"]:
+            elif queue["local_only"] or entry["id"] in covered:
                 continue
             elif entry["status"] == "waiting":
                 states = [_pull_request(root, n, run, "state").get("state")
                           for n in entry["waits_for"]]
-                if any(s in ("MERGED", "CLOSED") for s in states):
+                if not states or any(s in ("MERGED", "CLOSED") for s in states):
                     actions.append(_action(queue, entry, "check", " ".join(("queue check", *here))))
             elif entry["status"] == "pr_open" and queue["landing"] == "pr":
                 seen = _pull_request(root, entry["pr"], run, "state,mergeable")

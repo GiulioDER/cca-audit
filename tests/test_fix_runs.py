@@ -579,6 +579,37 @@ def test_close_needs_exactly_one_commit(git_repo, commits):
     assert entry(git_repo)["status"] == "fixing"
 
 
+def test_close_refuses_a_commit_made_on_another_branch(git_repo):
+    """The queue publishes the branch it recorded, which would lack the fix.
+
+    Red 2026-12-25 against 11bac49: DID NOT RAISE RecordRefused.
+    """
+    publish(git_repo)
+    closed_audit(git_repo)
+    start_fix(git_repo)
+    git(git_repo, "switch", "-qc", "elsewhere")
+    fix_and_commit(git_repo, "F-1")
+    with pytest.raises(ps.RecordRefused, match="elsewhere is checked out, not cca/audit/F-1"):
+        ps.close(root=git_repo)
+    assert entry(git_repo)["status"] == "fixing"
+
+
+def test_close_refuses_a_commit_that_rewrote_the_one_before(git_repo):
+    """An amended commit counts as one, and drops the commit the fix started from.
+
+    Red 2026-12-25 against 11bac49: DID NOT RAISE RecordRefused.
+    """
+    closed_audit(git_repo)
+    git(git_repo, "commit", "-q", "--allow-empty", "-m", "the user's last commit")
+    start_fix(git_repo)
+    fix_and_commit(git_repo, "F-1")
+    git(git_repo, "reset", "-q", "--soft", "HEAD~1")
+    git(git_repo, "commit", "-q", "--amend", "-m", "both")
+    with pytest.raises(ps.RecordRefused, match="no longer holds .* it started from"):
+        ps.close(root=git_repo)
+    assert entry(git_repo)["status"] == "fixing"
+
+
 def test_a_fix_run_closes_on_its_one_commit(git_repo):
     """Red 2026-12-25: with `settle` storing the base commit, the entry named the wrong commit."""
     closed_audit(git_repo)

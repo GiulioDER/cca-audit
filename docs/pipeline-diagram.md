@@ -219,6 +219,7 @@ Makes exactly one commit for the finding, and the run closes. `pipeline queue ch
 a detached HEAD, with the current default branch and every fix of the queue whose pull request is open,
 and runs their tests on the result. When that is clean it prints the `git push` and `gh pr create`
 commands; the client runs them, and `pipeline queue opened` records the pull request once GitHub shows
-the commit in it. A fix that conflicts, or turns a test red, waits for the pull request it clashes with.
+the commit in it. A fix that conflicts, or turns a test red, waits for the pull request it clashes with;
+one whose push was refused is put on hold with `pipeline queue hold`, and the next finding is taken.
 `/audit-fix continue` takes the queue up again later. In an audit of a branch's own changes each fix is
 a commit on that branch instead, in its one pull request.

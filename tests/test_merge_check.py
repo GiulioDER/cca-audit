@@ -101,6 +101,30 @@ def test_only_a_changelog_keeps_both_entries(repo, name, verdict):
     assert try_merge(repo, entry, [other]).verdict == verdict
 
 
+@pytest.mark.parametrize("name", ["changelog.py", "changelog_parser.js", "CHANGELOG.json"])
+def test_code_named_like_a_changelog_is_a_conflict(repo, name):
+    """Both sides of a list of entries make a list; both sides of code make a new program.
+
+    Red 2026-12-25 against 11bac49: `merge_default` returned [], not the file's name.
+    """
+    change(repo, {name: "LIMIT = 1\n"})
+    _git(repo, "tag", "-f", "base")
+    entry = fix(repo, "F-1", {name: "LIMIT = 2\n"}, cmds=[PASSES])
+    change(repo, {name: "LIMIT = 3\n"})
+    assert merge_check.merge_default(repo, entry["branch"], "master") == [name]
+
+
+@pytest.mark.parametrize("name", ["CHANGELOG", "changelog.rst", "CHANGELOG-2.x.md"])
+def test_every_text_changelog_still_keeps_both_entries(repo, name):
+    """Control: these were merged before the narrower rule and must go on merging."""
+    _git(repo, "rm", "-q", "CHANGELOG.md")
+    change(repo, {name: "# Changes\n\n## 1.0\n"})
+    _git(repo, "tag", "-f", "base")
+    entry = fix(repo, "F-1", {name: "# Changes\n\n- one\n\n## 1.0\n"})
+    change(repo, {name: "# Changes\n\n- two\n\n## 1.0\n"})
+    assert merge_check.merge_default(repo, entry["branch"], "master") == []
+
+
 def test_a_deleted_changelog_is_a_conflict(repo):
     """Red 2026-12-25: with `_keep_both` reading a missing side as empty, the merge was clean."""
     entry = fix(repo, "F-1", {"CHANGELOG.md": "# Changes\n\n## Next\n\n- one\n\n## 1.0\n"},

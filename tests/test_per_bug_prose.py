@@ -110,6 +110,14 @@ def test_nothing_is_published_but_what_queue_check_printed():
     assert "never merge" in loop
 
 
+def test_a_refused_push_is_put_on_hold():
+    """Without it `next` names the same fix for ever.
+    Red 2026-12-25 against 11bac49: `pipeline queue hold <id>` was missing.
+    """
+    loop = _section("## The fix queue")
+    assert not _in_order(loop, "A refused push", "pipeline queue hold <id>", "Then the next finding")
+
+
 def test_a_sibling_that_is_queued_is_left_to_its_own_run():
     step = _section("## Step 5.4:")
     assert "itself a queued finding" in step
