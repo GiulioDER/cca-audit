@@ -149,7 +149,8 @@ def _commit_missing(exc: GhError) -> bool:
     return any(mark in text for mark in ("No commit found", "HTTP 422", "HTTP 404"))
 
 
-Answer = Merge | Waiting | Abandoned | Foreign | Unknown
+Judged = Merge | Waiting | Abandoned | Unknown  # what GitHub said of one repository
+Answer = Judged | Foreign
 
 
 def _merged_before(pull: dict, moment: datetime) -> bool:
@@ -158,7 +159,7 @@ def _merged_before(pull: dict, moment: datetime) -> bool:
 
 
 def _judge(repo: str, commit: str, hits: set[int] | None, run: Runner,
-           not_before: datetime | None, now: datetime) -> Answer | None:
+           not_before: datetime | None, now: datetime) -> Judged | None:
     """One repository's answer; None for a searched one that does not hold the commit.
 
     `hits` is None for the repository a record names itself, and otherwise the numbers
