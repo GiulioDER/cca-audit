@@ -32,6 +32,10 @@ class Check:
     note: str = ""
 
 
+#: The suffixes of a changelog written as text; the empty one is a bare `CHANGELOG`.
+_PROSE = ("", ".md", ".markdown", ".rst", ".txt", ".adoc")
+
+
 @contextlib.contextmanager
 def kept_checkout(root):
     """Put the checkout back as it was, whatever happens inside. It must be clean on the way in,
@@ -50,7 +54,9 @@ def kept_checkout(root):
 
 
 def _is_changelog(path: str) -> bool:
-    return pathlib.PurePosixPath(path).name.upper().startswith("CHANGELOG")
+    """A changelog in prose. Code of that name is not a list of entries, so it is not merged."""
+    name = pathlib.PurePosixPath(path)
+    return name.name.upper().startswith("CHANGELOG") and name.suffix.lower() in _PROSE
 
 
 def _keep_both(top: str, path: str) -> bool:

@@ -12,9 +12,10 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 **`/audit-fix` fixes each P1 and P2 in its own run, commit and pull request.** Until now one run
 planned every confirmed bug into one batch, judged the combined diff and made one commit, and larger
-batches had more bugs found in their own fixes: over 41 stored runs, 0.25 confirmed per fix in the
-runs that fixed one bug and about 1.4 in those that fixed four or more (a correlation, few single-fix
-runs; the prediction to test is in `docs/preregistrations/2026-12-25-per-bug-fix-runs.md`). Now the
+batches had more bugs found in their own fixes: over 103 stored runs, 0.18 confirmed per fix in the
+runs that fixed one bug and 0.80 in those that fixed four or more (a correlation, 11 single-fix runs;
+the prediction to test, and the correction of its baseline, are in
+`docs/preregistrations/2026-12-25-per-bug-fix-runs.md`). Now the
 audit run queues its confirmed P1 and P2 findings and closes. Each one then gets a fix run that owes
 every gate from L4 to the architect's approval, for that finding alone, and must end in exactly one
 commit, before the next bug starts. A bug that is parked or blocked no longer holds back the others.
@@ -33,6 +34,15 @@ commit, before the next bug starts. A bug that is parked or blocked no longer ho
   fix run or a deferred run needs `--test-cmd`. A run that an older version opened finishes under its
   own rules. P3 findings are deferred as before and fixed together by the deferred pass, which queues
   the P1 and P2 findings of its pool.
+- **A refused push does not stop the queue.** `pipeline queue hold <id> --reason "<why>"` sets the fix
+  aside, the next finding is taken, and `continue` offers it again. `queue check` prints that command
+  as `if_refused` beside the ones that publish.
+- **What is refused before it can be published:** a branch whose name a shell would read as more than a
+  name (`$`, `;`, a quote), since the printed commands name it; and closing a fix run whose commit was
+  made on another branch, or that rewrote the commit the fix started from.
+- **Upgrade note: reinstall every client.** After `pip install -U cca-audit`, run `cca-audit install`,
+  `cca-audit install-codex` and, for opencode, `cca-audit install-opencode`. The guards of an older
+  install expect a layer that a fix run no longer records, so they would hold every fix's commit.
 
 **A hunt's auditor brief now carries every bug already fixed in its files.** `bugs brief --files`
 tells the RE-call reader how many whole files the scope holds and accepts a block of up to 4000

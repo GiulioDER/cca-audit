@@ -66,6 +66,42 @@ def test_a_detached_head_off_the_default_branch_is_refused(git_repo):
         landing.decide(git_repo)
 
 
+@pytest.mark.parametrize("name", ["x$(touch${IFS}P)", "a;b", "a&b", "a`b`", "a'b", "#12"])
+def test_a_branch_name_a_shell_would_run_is_refused(git_repo, name):
+    """The name is printed inside `git push`, which the client runs as it reads it.
+
+    Red 2026-12-25 with `decide` not checking the name: DID NOT RAISE LandingError, for each.
+    """
+    published(git_repo)
+    _git(git_repo, "switch", "-qc", name)
+    with pytest.raises(landing.LandingError, match="cannot be used in a shell command"):
+        landing.decide(git_repo)
+    commit(git_repo)
+    with pytest.raises(landing.LandingError, match="cannot be used in a shell command"):
+        landing.decide(git_repo)
+
+
+def test_a_default_branch_a_shell_would_run_is_refused(git_repo):
+    """`gh pr create --base` names it, and whoever owns the remote chose it.
+
+    Red 2026-12-25 with `default_branch` returning the name unchecked: DID NOT RAISE
+    LandingError.
+    """
+    _git(git_repo, "update-ref", "refs/remotes/origin/a;b", "HEAD")
+    _git(git_repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/a;b")
+    with pytest.raises(landing.LandingError, match="cannot be used in a shell command"):
+        landing.default_branch(git_repo)
+
+
+@pytest.mark.parametrize("name", ["feature/#12-add", "me@work", "deps/a+b=1", "caff\u00e9"])
+def test_an_ordinary_branch_name_is_accepted(git_repo, name):
+    """Control: these names passed before the refusal above and must go on passing."""
+    published(git_repo)
+    _git(git_repo, "switch", "-qc", name)
+    commit(git_repo)
+    assert landing.decide(git_repo).start_branch == name
+
+
 def test_a_repository_without_a_remote_gives_each_fix_a_local_branch(git_repo):
     """Red 2026-12-25: with a missing default branch no longer counted as landed in `decide`, the
     kind was `commit`.

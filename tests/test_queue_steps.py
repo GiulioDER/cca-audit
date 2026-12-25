@@ -19,12 +19,16 @@ class GitHub:
         self.pulls = {int(k[1:]): v for k, v in pulls.items()}
         self.asked: list[list[str]] = []
         self.open_for: dict[str, int] = {}
+        #: Open pull requests from a branch of the same name in somebody's fork.
+        self.forks: list[int] = []
 
     def __call__(self, args):
         self.asked.append(args)
         if args[:2] == ["pr", "list"]:
             number = self.open_for.get(args[args.index("--head") + 1])
-            return json.dumps([{"number": number}] if number else [])
+            found = [{"number": n, "isCrossRepository": True} for n in self.forks]
+            return json.dumps(
+                found + ([{"number": number, "isCrossRepository": False}] if number else []))
         assert args[:2] == ["pr", "view"] and args[args.index("--repo") + 1] == "owner/name"
         return json.dumps(self.pulls[int(args[2])])
 
@@ -168,12 +172,76 @@ def test_commits_on_the_audited_branch_go_to_its_pull_request(repo):
         "python -m cca_checks pipeline queue opened F-1 --run audit --pr 9"]
 
 
+def test_a_forks_branch_of_the_same_name_is_not_the_audited_one(repo):
+    """`gh pr list --head` matches the name in every fork.
+
+    Red 2026-12-25 against 11bac49: the verdict was 'push', not 'wait'.
+    """
+    queue(repo, "committed", "pending", landing="commit")
+    github = GitHub()
+    github.forks = [9]
+    assert queue_steps.check(repo, "F-1", run=github)["verdict"] == "wait"
+    github.open_for["master"] = 4
+    assert queue_steps.check(repo, "F-1", run=github)["commands"][-1].endswith("--pr 4")
+
+
+def test_a_pending_id_is_quoted_in_the_command_that_starts_it(repo):
+    """An id comes from an auditor's report, and `start` can refuse it only once it has run.
+
+    Red 2026-12-25 against 11bac49: the command ended in `--finding F-1;touch P`.
+    """
+    made = queue(repo, "pending")
+    made["entries"][0]["id"] = "F-1;touch P"
+    fix_queue.save(repo, made)
+    step = queue_steps.next_step(repo)
+    assert step is not None and step.endswith("--finding 'F-1;touch P'")
+
+
 def test_the_audited_branch_gets_a_pull_request_when_the_queue_is_finished(repo):
     """Red 2026-12-25: with the entry's own branch published, the push named `cca/audit/F-1`."""
     queue(repo, "committed", "parked", landing="commit")
     commands = queue_steps.check(repo, "F-1", run=GitHub())["commands"]
     assert commands[0] == "git push --set-upstream origin master"
     assert commands[1].startswith("gh pr create --repo owner/name")
+
+
+def test_a_refused_push_does_not_hold_up_the_rest_of_the_queue(repo, monkeypatch):
+    """Follows `next` as the prompt does, with every push refused, until there is none.
+
+    Red 2026-12-25 with `hold` leaving a committed fix as it is: ('committed', '') was not
+    ('waiting', 'the push was refused'). Red with `refresh` asking only after pull requests: [].
+    """
+    queue(repo, "committed", "pending")
+    outcome(monkeypatch, "clean")
+    held = queue_steps.check(repo, "F-1", run=GitHub())["if_refused"]
+    assert held == 'python -m cca_checks pipeline queue hold F-1 --run audit --reason "<why>"'
+    queue_steps.hold(repo, "F-1", "the push was refused")
+    assert (entry(repo)["status"], entry(repo)["reason"]) == ("waiting", "the push was refused")
+    step = queue_steps.next_step(repo)
+    assert step is not None and step.endswith("--finding F-2")
+    fix_queue.move(repo, "audit", "F-2", "fixing")
+    fix_queue.move(repo, "audit", "F-2", "committed")
+    queue_steps.hold(repo, "F-2", "again")
+    assert queue_steps.next_step(repo) is None
+    assert [(a["finding"], a["action"]) for a in queue_steps.refresh(repo, run=GitHub())] == [
+        ("F-1", "check"), ("F-2", "check")]
+
+
+def test_a_refused_push_of_the_audited_branch_holds_every_commit_on_it(repo, captured):
+    """One push carries them all, so one refusal holds them all, and one pull request lands them.
+
+    Red 2026-12-25 with `hold` moving only the finding named: F-2 was still 'committed'. Red with
+    `opened` taking only committed fixes: it recorded 0, not 2.
+    """
+    made = queue(repo, "committed", "committed", "blocked", landing="commit")
+    queue_steps.hold(repo, "F-1", "the push was refused")
+    assert [entry(repo, f"F-{n}")["status"] for n in (1, 2, 3)] == ["waiting", "waiting", "blocked"]
+    assert queue_steps.next_step(repo) is None
+    held = queue_steps.refresh(repo, run=GitHub())
+    assert [(a["finding"], a["action"]) for a in held] == [("F-1", "check")]
+    github = GitHub(n5=pull(made["entries"][0]["commit"]))
+    assert len(queue_steps.opened(repo, "F-1", 5, run=github)) == 2
+    assert [r for r, _ in captured] == ["fix-F-1", "fix-F-2"]
 
 
 def test_an_open_run_comes_first(repo):
@@ -357,3 +425,5 @@ def test_the_command_line_reaches_every_step(repo, capsys):
     assert "F-2 is pending in run audit" in refused["reason"]
     assert run("opened", "F-2", "--pr", "4")[0] == 2
     assert run("update", "F-2")[0] == 2
+    code, refused = run("hold", "F-2", "--reason", "refused")
+    assert (code, refused["refused"]) == (2, "queue hold")

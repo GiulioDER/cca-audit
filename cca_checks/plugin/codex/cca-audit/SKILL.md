@@ -323,7 +323,8 @@ only after the architect returns `APPROVED`. Never include unrelated preexisting
 An audit run queues its CONFIRMED P1 and P2 findings and fixes none of them. After it closes, follow
 § The fix queue of `references/pipeline.md`: for each finding in turn, `pipeline start --mode FIX --from
 <audit run> --finding <id>`, Steps 4 to 6 for that finding alone, one commit, `pipeline close`,
-`pipeline queue check <id>`, the commands it prints, and `pipeline queue opened <id> --pr <number>`. Run
+`pipeline queue check <id>`, the commands it prints, and `pipeline queue opened <id> --pr <number>`. When
+a push or `gh` is refused, run the `if_refused` command that `check` printed instead of `opened`. Run
 the fixes of different findings one after another, never in parallel; the parallel fixers above are for
 the P3 fixes of a deferred run. Ask once before committing the user's uncommitted work. The `continue`
 argument takes an unfinished queue up again. No Stop hook holds this task on its queue, so before the

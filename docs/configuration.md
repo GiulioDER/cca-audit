@@ -129,7 +129,9 @@ An audit run that queued findings leaves `.claude/audits/runs/<run_id>/queue.jso
 holds each finding's status (`pending`, `fixing`, `committed`, `pr_open`, `waiting`, `parked`,
 `blocked`, `skipped` or `dropped`), its branch, commit and pull request, what it waits for, and where
 the fixes land. Only the package writes it: read it with `python -m cca_checks pipeline queue`, and
-change it with that command's `skip`, `pause`, `resume` and `stop`.
+change it with that command's `hold`, `skip`, `pause`, `resume` and `stop`. `hold` sets aside a fix
+whose push or pull request was refused: it becomes `waiting` for nothing, the next finding is taken,
+and `/audit-fix continue` offers it again.
 
 Where a fix lands is decided when the first one starts:
 
@@ -142,6 +144,8 @@ Where a fix lands is decided when the first one starts:
 Pushing needs an `origin` on GitHub, `gh` signed in, and write permission on the repository. With any
 of them missing, or with the `no-pr` argument, every fix stays a local commit and the report says so.
 `/audit-fix continue no-pr` does the same for a queue that was publishing, from then on.
+A branch whose name a shell would read as more than a name (it holds `$`, `;`, a quote or the like) is
+refused before the first fix starts, because the commands that push it name it.
 
 ### Fix audit files (L5.4)
 

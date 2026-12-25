@@ -78,3 +78,27 @@ print(len(rows), sum(r[0] for r in rows), sum(r[1] for r in rows) / sum(r[0] for
   sides. `caused_by` edges of the ledger would show it, later.
 - A paired comparison, the same confirmed findings fixed both ways, would settle it. This record does
   not claim to.
+
+## Correction 1 (2026-12-25, before any fix run)
+
+Appended; nothing above is edited. No fix run had closed on this workstation when this was written:
+none of the stored runs below has a `queue.json`.
+
+- **The baseline is wrong.** The merge review of the change ran the script above over the 129
+  checkouts on this workstation that hold stored runs. It does not give the 41 runs, 254 fixes and 1.30
+  recorded above, which name no directories and could not be reproduced. Measured 2026-12-25 20:17
+  local time: **103 runs, 714 fixes, 0.76 per fix** (542 confirmed). By fixes planned: 1 fix, 0.18 (11
+  runs); 2 to 3, 0.46 (28 runs); 4 to 6, 1.05 (27 runs); 7 or more, 0.74 (37 runs). The rate does not
+  rise steadily with the size of the batch, as the first table suggested.
+- **The client matters more than the batch size.** Codex: 53 runs, 407 fixes, 0.26. Every other
+  client: 50 runs, 307 fixes, 1.43. A set of new runs from one client, compared with the pooled
+  figure, would mostly measure which client ran.
+- **What this does to the prediction.** The predicted range for Q1, 0.4 to 0.8, stands as written, but
+  it holds the corrected baseline, so a result inside it is no longer evidence of a cut.
+- **How Q1 will be read.** The new rate is compared with the baseline of the same client, 0.26 or
+  1.43, and the two comparisons are reported separately. The rule above is kept: a cut under 25%, or a
+  95% bootstrap interval of the cut that includes zero, falsifies it for that client. That is a rate
+  above 0.19 for Codex and above 1.07 for the others.
+- **Single fixes were already low.** Runs that planned one fix had 0.18 in the old pipeline, over 11
+  runs. A new rate near that shows small runs behaving as small runs did, and does not by itself
+  credit the change.
