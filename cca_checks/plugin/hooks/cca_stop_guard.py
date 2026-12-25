@@ -23,6 +23,8 @@ BEHAVIOUR (always exit 0; a block is the JSON decision on stdout)
   incomplete, refusals < 3         -> block with what is owed, count the refusal
   complete but still open          -> block: "run pipeline close" (counted too)
   refusals >= 3                    -> allow, log STOPPED_INCOMPLETE once
+  no run, a fix queue unfinished   -> block with the next finding to fix, under the same cap,
+                                      counted in the queue file (paused or stopped: allow)
 
 The cap lives in the run state so it is per run and visible. Claude Code's own
 limit (eight consecutive continuations) is a backstop, not the design.
@@ -51,6 +53,11 @@ with no recorded owner (older runs, a start outside Claude Code) or a payload wi
 payload's `client` (absent means Claude Code; opencode's gate plugin passes `opencode`):
 a Codex or opencode run found below a Claude Code session's `cwd`, or a Claude Code run
 below an opencode session's, is allowed the same way.
+
+WHOSE QUEUE. Between two fix runs no run is open, and that gap is where the rest of the queue
+would be dropped. A queue holds the session it records as its owner. One with no recorded owner
+holds only a session working in its own checkout: it names no client, so below `cwd` it could be
+another client's.
 """
 
 from __future__ import annotations
@@ -110,6 +117,18 @@ def find_root(start: pathlib.Path) -> pathlib.Path | None:
     return None
 
 
+def find_queue_root(core, start: pathlib.Path) -> pathlib.Path | None:
+    """The checkout `start` is in, when it has no open run and a fix queue still to finish."""
+    for candidate in [start, *start.parents]:
+        if core.state_file(candidate).exists():
+            return None
+        if core.open_queue(candidate) is not None:
+            return candidate
+        if (candidate / ".git").exists():
+            return None
+    return None
+
+
 def _block(reason: str) -> int:
     print(json.dumps({"decision": "block", "reason": reason}))
     return 0
@@ -163,7 +182,48 @@ def _decide(raw: str) -> int:
         reason = _judge(core, pathlib.Path(candidate), payload, below=key != own)
         if reason is not None:
             return _block(reason)
+    here = find_queue_root(core, cwd)
+    if here is not None:
+        reason = _judge_queue(core, here, payload, below=False)
+        if reason is not None:
+            return _block(reason)
+    for candidate in core.registered_queue_roots():
+        if core._inside(str(candidate), str(cwd)):
+            reason = _judge_queue(core, candidate, payload, below=True)
+            if reason is not None:
+                return _block(reason)
     return 0
+
+
+def _judge_queue(core, root: pathlib.Path, payload: dict, *, below: bool) -> str | None:
+    """Why the turn may not end between two fix runs of the queue at `root`; None to allow."""
+    found = core.open_queue(root)
+    if found is None:
+        return None
+    file, queue = found
+    owner, session = queue.get("owner_session"), payload.get("session_id")
+    theirs = owner != session if owner and session else below
+    if theirs:
+        return None
+    waiting = [str(e.get("id")) for e in queue["entries"]
+               if isinstance(e, dict) and e.get("status") in ("pending", "fixing")]
+    refusals = int(queue.get("stop_refusals", 0) or 0)
+    if refusals >= core.STOP_REFUSAL_CAP:
+        if not queue.get("stop_logged"):
+            core.append_log(
+                root,
+                f"| {core.now()} | run {queue.get('run_id', '?')} | STOPPED_INCOMPLETE | "
+                f"fix queue: {', '.join(waiting)} not fixed |",
+            )
+            core.write_json(file, {**queue, "stop_logged": True})
+        return None
+    core.write_json(file, {**queue, "stop_refusals": refusals + 1})
+    return (
+        f"The fix queue of CCA run {queue.get('run_id')} in {root} is not finished: "
+        f"{', '.join(waiting)} still to fix. `python -m cca_checks pipeline queue --root "
+        f"\"{root}\"` prints the next command. If the session must end here, use `queue pause "
+        "--reason` or `queue stop --reason`."
+    )
 
 
 def _judge(core, root: pathlib.Path, payload: dict, *, below: bool = False) -> str | None:

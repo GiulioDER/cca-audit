@@ -187,8 +187,9 @@ def open_run(run_id: str, parent: str, finding: str, *, tier: str, started: str,
             carry_plan(state, tree, root)
         ps._write(state, root)
         fix_queue.move(root, parent, finding, "fixing", fix_run=run_id, branch=branch, base=commit)
-        if owner_session:
-            fix_queue.update(root, parent, owner_session=owner_session)
+        # A run started is progress, so the Stop hook's refusals for this queue start again.
+        fix_queue.update(root, parent, stop_refusals=0, stop_logged=False,
+                         owner_session=owner_session or queue["owner_session"])
     except BaseException:
         ps.state_path(root).unlink(missing_ok=True)
         landing.leave(root, *before)

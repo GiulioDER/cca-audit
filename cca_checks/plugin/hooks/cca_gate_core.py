@@ -117,7 +117,10 @@ def read_state(root) -> dict | None:
 
 
 def write_state(root, state: dict) -> None:
-    path = state_file(root)
+    write_json(state_file(root), state)
+
+
+def write_json(path: pathlib.Path, state: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
@@ -195,6 +198,32 @@ def unregister(root) -> None:
     kept = {k: v for k, v in runs.items() if not _same_root(k, key)}
     if len(kept) != len(runs):
         _write_registry(path, kept)
+
+
+def open_queue(root) -> tuple[pathlib.Path, dict] | None:
+    """The fix queue at `root` that still has a finding to fix, with its file; None without one.
+
+    `cca_checks.fix_queue` owns the file and its rules. A paused or stopped queue holds nobody,
+    and neither does one that cannot be read: the package refuses to work with that one.
+    """
+    for file in sorted((state_file(root).parent / "runs").glob("*/queue.json")):
+        try:
+            queue = json.loads(file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(queue, dict) or queue.get("stopped") or queue.get("paused"):
+            continue
+        entries = queue.get("entries")
+        if isinstance(entries, list) and any(
+                isinstance(e, dict) and e.get("status") in ("pending", "fixing") for e in entries):
+            return file, queue
+    return None
+
+
+def registered_queue_roots() -> list[pathlib.Path]:
+    """Every registered root with no open run and a fix queue still to finish, sorted."""
+    return [pathlib.Path(key) for key in sorted(_read_registry(registry_path()))
+            if not state_file(key).exists() and open_queue(key) is not None]
 
 
 def registered_roots() -> list[pathlib.Path]:
@@ -735,7 +764,8 @@ def edit_reasons(root, state: dict, agent_type: str, path) -> list[str]:
 AUDIT_SKILLS = ("audit-fix", "audit-fix-v2")
 #: The words the Arguments section of `audit-fix.md` reads as arguments rather than paths.
 AUDIT_KEYWORDS = frozenset({
-    "bugs", "commit", "deep", "deferred", "fast", "files", "hunt", "no-fix", "p1-only",
+    "bugs", "commit", "continue", "deep", "deferred", "fast", "files", "hunt", "no-fix", "no-pr",
+    "p1-only",
 })
 _AUDIT_COMMAND = re.compile(r"(?:^|(?<=[\s`>(]))/(audit-fix(?:-v2)?)(?=[\s`]|$)", re.MULTILINE)
 _SLASH_COMMAND = re.compile(

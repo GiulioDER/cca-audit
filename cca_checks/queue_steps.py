@@ -210,7 +210,10 @@ def skip(root, finding: str, reason: str, *, run_id: str = "") -> dict:
     queue, entry = _find(root, finding, run_id, "pending", "fixing", "waiting")
     if entry["status"] == "fixing":
         _refuse_open_run(root)
-    return fix_queue.move(root, queue["run_id"], finding, "skipped", reason=reason)
+    entry = fix_queue.move(root, queue["run_id"], finding, "skipped", reason=reason)
+    if not ps.state_path(root).exists():
+        ps.forget_if_done(root)
+    return entry
 
 
 def _halted(queue: dict) -> bool:
@@ -234,7 +237,10 @@ def pause(root, reason: str, *, run_id: str = "") -> dict:
 
 
 def stop(root, reason: str, *, run_id: str = "") -> dict:
-    return fix_queue.stop(root, _the_queue(root, run_id, halted=False), reason)
+    queue = fix_queue.stop(root, _the_queue(root, run_id, halted=False), reason)
+    if not ps.state_path(root).exists():
+        ps.forget_if_done(root)
+    return queue
 
 
 def resume(root, *, run_id: str = "") -> dict:

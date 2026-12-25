@@ -356,6 +356,13 @@ def capture_run(root, run_id: str, verdict: str) -> None:
               f"({exc.__class__.__name__}: {exc})", file=sys.stderr)
 
 
+def forget_if_done(root) -> None:
+    """Take `root` out of the open run registry, unless its fix queue still has findings to fix:
+    the Stop hook finds a queue below the session's directory through that registry."""
+    if core.open_queue(root) is None:
+        _registry("unregister", root)
+
+
 def _registry(action: str, *args) -> None:
     """Update the open run registry; a failure is a warning, never a refusal.
 
@@ -1602,7 +1609,7 @@ def abort(reason: str, root: str | pathlib.Path = ".") -> pathlib.Path | None:
         left += fix_runs.skip_aborted(state, reason, root)
     log = core.append_log(root, f"| {core.now()} | run {run_id} | ABORTED | {reason}{left} |")
     path.unlink()
-    _registry("unregister", root)
+    forget_if_done(root)
     return log
 
 
@@ -1956,7 +1963,7 @@ def close(root: str | pathlib.Path = ".") -> pathlib.Path | None:
         f"layers: {recorded}{_unpin(state.run_id, root) if state.fix_audit else ''} |",
     )
     path.unlink()
-    _registry("unregister", root)
+    forget_if_done(root)
     return log
 
 
