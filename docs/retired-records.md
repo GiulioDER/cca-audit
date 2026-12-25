@@ -9,11 +9,12 @@ What they describe now lives in the live documents: [v3-design.md](v3-design.md)
 verifier's design, the [feature map](feature-map.md) for where each feature is documented and
 tested, and [CHANGELOG.md](../CHANGELOG.md) for when it changed.
 
-Four records stay in the tree, with a banner, because code, a test or evidence cites them:
+These records stay in the tree, with a banner, because code, a test or evidence cites them:
 [fresh corpus scale](specs/2026-07-24-fresh-corpus-scale-design.md),
 [bug ledger](superpowers/specs/2026-10-11-cca-bug-ledger-design.md),
-[auditor memory attribution](superpowers/specs/2026-10-28-auditor-memory-attribution-design.md)
-and [fix audit loop](superpowers/specs/2026-11-22-fix-audit-loop-design.md).
+[auditor memory attribution](superpowers/specs/2026-10-28-auditor-memory-attribution-design.md),
+[fix audit loop](superpowers/specs/2026-11-22-fix-audit-loop-design.md)
+and [per-bug fix runs](superpowers/specs/2026-12-25-per-bug-fix-runs-design.md).
 
 | Record | Print it |
 |---|---|

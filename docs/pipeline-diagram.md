@@ -35,7 +35,10 @@ flowchart TD
     D --> V["Step 2.5: Verify findings (anti-hallucination)"]
     V -->|"no-fix mode"| STOP["Report & Exit"]
     V --> E{"Step 3: Fix Plan"}
-    E --> F["Step 4: Implement Fixes (red→green for code fixes)"]
+    E --> L["Step 6: Architect decides the false positives, the audit run closes"]
+    L --> Q{"The fix queue: next P1 or P2?"}
+    Q -->|"one finding, a run of its own"| F["Step 4: Implement the Fix (red→green for code fixes)"]
+    Q -->|"none left"| END["Report, then offer the deferred pass"]
 
     F --> G["Step 5: Re-verify (tests + lint)"]
     G --> FA["Step 5.4: Fix Audit (siblings, new mechanisms, size; auditors on the fix hunks)"]
@@ -43,9 +46,15 @@ flowchart TD
     FA --> R["Step 5.5: Regression Diff (anti-regression)"]
     R --> H{"Step 6: Architect Gate + fix→finding map"}
 
-    H -->|"APPROVED"| I["Step 7: Commit"]
+    H -->|"APPROVED"| I["Step 7: One commit"]
     H -->|"REVISE"| F
-    H -->|"BLOCKED"| BLOCK["Stop — needs human"]
+    H -->|"BLOCKED"| BLOCK["Fix reverted, finding left to a human"]
+    BLOCK --> Q
+    I --> M{"Merge with the open fixes and test"}
+    M -->|"clean"| PR["Push and open its pull request"]
+    M -->|"conflict or red"| W["Waiting, until continue"]
+    PR --> Q
+    W --> Q
 ```
 
 The **FAST** tier runs only the 3 core auditors (security, bug, code), verifies P1 findings in
@@ -143,11 +152,17 @@ artifact.
 ### Step 3: Fix Plan
 
 From CONFIRMED findings only:
-- **P1 Critical**: always fix.
-- **P2 High**: fix unless `p1-only` mode.
+- **P1 Critical**: always queued for a fix.
+- **P2 High**: queued after the P1s, unless `p1-only` mode.
 - **P3 Nice-to-have**: deferred (and P2 under `p1-only`); after the run closes, the deferred pass is offered (see `audit-fix.md` § Second Pass).
 
 In `no-fix` mode, the pipeline reports findings + verdicts and stops here.
+
+The audit run fixes nothing itself. After it closes, each queued finding gets a run of its own
+(`pipeline start --mode FIX`), one after another: Steps 4 to 7 below, for that finding alone. The run
+carries the audit's verdict over while the files the finding cites are unchanged, and has the finding
+judged again when one changed. A deferred run queues its P1 and P2 findings the same way and
+fixes its P3 findings together, in one commit.
 
 ### Step 4: Implement Fixes
 
@@ -172,8 +187,9 @@ write; each needs a test of its own failure), and whether it is much larger than
 verifies what they report. The audit is scoped to the run's own diff: a confirmed finding of any
 priority on a line the fix diff changed (or at a listed sibling site) goes back to Step 4, and one
 anywhere else goes to the run's backlog, never into the loop. The loop is capped at 3 cycles
-per finding, counted by code; a finding at the cap has its fix reverted and goes to the deferred
-pass with a brief of its attempts (to a human when the cap is reached in the deferred pass itself).
+per finding, counted by code; a finding at the cap has its fix reverted and stays in the queue as
+`parked`, and `/audit-fix continue` gives it one more cycle with a brief of its attempts. After that,
+or when a P3 reaches the cap in a deferred run, it goes to a human.
 `python -m cca_checks fixaudit record` records the layer only when every check holds.
 
 ### Step 5.5: Regression Diff (anti-regression) — STANDARD / DEEP
@@ -183,7 +199,7 @@ flagging any behaviour change outside scope. Verdict per hunk: SAFE / SCOPE_CREE
 
 ### Step 6: Architect Gate
 
-A read-only final reviewer assesses the combined diff (it has no write tools — it returns REVISE with
+A read-only final reviewer assesses the diff of the run, which in a fix run is one finding's (it has no write tools — it returns REVISE with
 instructions rather than fixing anything itself):
 
 | Assessment | Criteria |
@@ -199,5 +215,10 @@ re-verify, max 3 iterations) / **BLOCKED** (needs human).
 
 ### Step 7: Commit
 
-Creates a structured commit message listing all fixes by priority, with audit metadata (tier, auditor
-counts, confirmed/dropped findings).
+Makes exactly one commit for the finding, and the run closes. `pipeline queue check` then merges it, on
+a detached HEAD, with the current default branch and every fix of the queue whose pull request is open,
+and runs their tests on the result. When that is clean it prints the `git push` and `gh pr create`
+commands; the client runs them, and `pipeline queue opened` records the pull request once GitHub shows
+the commit in it. A fix that conflicts, or turns a test red, waits for the pull request it clashes with.
+`/audit-fix continue` takes the queue up again later. In an audit of a branch's own changes each fix is
+a commit on that branch instead, in its one pull request.

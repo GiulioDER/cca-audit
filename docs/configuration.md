@@ -123,6 +123,25 @@ output. The agents of later layers may **optionally** write a human-readable tra
 | `FIXES.md` | Consolidated fix plan |
 | `EXECUTION_LOG.md` | Run history |
 
+### The fix queue
+
+An audit run that queued findings leaves `.claude/audits/runs/<run_id>/queue.json` when it closes. It
+holds each finding's status (`pending`, `fixing`, `committed`, `pr_open`, `waiting`, `parked`,
+`blocked`, `skipped` or `dropped`), its branch, commit and pull request, what it waits for, and where
+the fixes land. Only the package writes it: read it with `python -m cca_checks pipeline queue`, and
+change it with that command's `skip`, `pause`, `resume` and `stop`.
+
+Where a fix lands is decided when the first one starts:
+
+| What was audited | Where each fix goes |
+|---|---|
+| code already on the default branch | a branch `cca/<run_id>/<finding id>` from the audited commit, and a pull request of its own |
+| a branch's own changes | one commit per bug on that branch, in its pull request |
+| uncommitted changes | nowhere until they are committed: you are asked once |
+
+Pushing needs an `origin` on GitHub, `gh` signed in, and write permission on the repository. With any
+of them missing, or with the `no-pr` argument, every fix stays a local commit and the report says so.
+
 ### Fix audit files (L5.4)
 
 The fix audit layer writes these files, and its tool reads them back, so unlike the trail above

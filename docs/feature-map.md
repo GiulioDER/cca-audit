@@ -31,7 +31,7 @@ The deterministic layer and the pipeline's recorder (`cca_checks/__main__.py`).
 | `capabilities` | says which claim types can be settled about a file on this machine | `docs/configuration.md` | `tests/test_capabilities.py` |
 | `domains` | computes the Step 0.5 domain flags (`RUN_STAKES`, `RUN_NUM`, `RUN_DAT`, `RUN_DEP`, `RUN_DEPLOY`) from path lists and content patterns, with the hit behind each | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_domains.py` |
 | `bugs` | the ledger of bugs CCA fixed across projects, and the prior bugs brief for L1 | `docs/local-auditor-memory.md` | `tests/test_bugs_prior_cli.py` |
-| `pipeline` | records and enforces layer progress, including finding checkpoints with `pipeline checkpoint` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_cli.py` |
+| `pipeline` | records and enforces layer progress, including finding checkpoints with `pipeline checkpoint`, the fix run of one queued finding with `pipeline start --mode FIX` and `pipeline end-fix` (`tests/test_fix_runs.py`), and the fix queue with `pipeline queue` (`tests/test_queue_steps.py`) | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_cli.py` |
 | `qwen-tests` | bounded remote test runs and signed proof receipts | `docs/qwen-tests.md` | `tests/test_qwen_tests.py` |
 | `fixaudit` | the fix audit layer L5.4: `check`, `journal`, `record` | `docs/configuration.md` | `tests/test_fixaudit_record.py` |
 | `scorecard` | runs the packaged `cca_scorecard.py`, the Step 2.6 precision scorecard | `cca_checks/plugin/tools/README.md` | `cca_checks/plugin/tools/test_cca_scorecard.py` |
@@ -88,8 +88,8 @@ contract table is at the top of `cca_checks/plugin/commands/audit-fix.md`.
 | `L2` | consolidate and deduplicate | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py` |
 | `L2.5` | verify findings | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py` |
 | `L2.6` | the auditor scorecard, STANDARD and DEEP | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_gate_core.py` |
-| `L3` | the fix plan | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py` |
-| `L4` | implement the fixes | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py` |
+| `L3` | the fix plan: P1 and P2 queued for a fix run each, P3 deferred | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py` |
+| `L4` | implement the fix: one finding in a fix run, the P3 findings together in a deferred run | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py` |
 | `L5` | re-verify | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_gate_core.py` |
 | `L5.4` | the fix audit | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_fixaudit_record.py` |
 | `L5.5` | the regression diff, STANDARD and DEEP | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_guard.py` |
