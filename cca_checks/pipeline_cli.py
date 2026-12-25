@@ -33,6 +33,8 @@ def add_parser(sub) -> None:
                           help="--mode DEFERRED only: the completed run (or commit:<sha>) "
                                "whose deferred findings this run takes")
     pl_start.add_argument("--no-fix", action="store_true")
+    pl_start.add_argument("--no-pr", action="store_true",
+                          help="keep every fix of this audit a local commit: push nothing")
     pl_start.add_argument("--run-id", default="")
     pl_start.add_argument("--root", default=".")
     pl_start.add_argument("--client", choices=["claude", "codex", "opencode"], default=None)
@@ -68,7 +70,8 @@ def add_parser(sub) -> None:
                          "each marked DEFERRED in the L2.5 file"),
         ("--stale", "L2.5, DEFERRED run only: findings whose code moved on (STALE)"),
         ("--prior-fp", "L2.5: findings the PRIOR_FP matcher suppressed (bugs match-fp)"),
-        ("--to-fix", "L3: findings the plan will fix"),
+        ("--to-fix", "L3: findings this run fixes itself (a deferred run's P3; LITE)"),
+        ("--queue", "L3: P1 and P2 findings, each fixed in a run of its own"),
         ("--deferred", "L3: confirmed findings deferred, not fixed"),
     ):
         pl_record.add_argument(flag, type=int, default=None, help=help_text)
@@ -153,7 +156,7 @@ def run(a) -> int:
                 state = pipeline_state.start(
                     a.tier, a.mode, no_fix=a.no_fix, run_id=a.run_id, base=a.base,
                     parent=a.parent, root=a.root, client=a.client, auditors=a.auditor,
-                    profile=a.profile,
+                    profile=a.profile, no_pr=a.no_pr,
                 )
             except pipeline_state.RecordRefused as exc:
                 print(json.dumps({"refused": "start", "reason": str(exc)}), file=sys.stderr)
@@ -179,7 +182,8 @@ def run(a) -> int:
             counts = {"unique": a.unique, "confirmed": a.confirmed, "fp": a.fp,
                       "uncertain": a.uncertain, "duplicate": a.duplicate,
                       "unverified": a.unverified, "stale": a.stale,
-                      "prior_fp": a.prior_fp, "to_fix": a.to_fix, "deferred": a.deferred}
+                      "prior_fp": a.prior_fp, "to_fix": a.to_fix, "queue": a.queue,
+                      "deferred": a.deferred}
             # Recording writes only under .claude/audits/, which the fingerprint
             # excludes, so the tree taken before it is the tree after it.
             run_state = pipeline_state.load(a.root)

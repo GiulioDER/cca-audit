@@ -711,6 +711,9 @@ def edit_reasons(root, state: dict, agent_type: str, path) -> list[str]:
     layers = state.get("layers")
     if not (isinstance(layers, dict) and "L3" in layers):
         return ["the fixer edits once L3 has planned the fixes (Step 3)"]
+    if state.get("per_bug") and not _fixes_planned(state):
+        return ["L3 planned no fix in this run: each queued finding is edited in its own fix "
+                "run, once this one is closed"]
     return []
 
 

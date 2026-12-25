@@ -114,8 +114,10 @@ def l25_verdicts(data, counts: dict, l2_ids) -> dict[str, str]:
     return verdicts
 
 
-def l3_plan(data, to_fix: int, deferred: int, l25: dict[str, str]) -> dict[str, list[str]]:
-    """The fix plan: CONFIRMED ids to fix and CONFIRMED ids deferred, disjoint, matching counts."""
+def l3_plan(data, to_fix: int, deferred: int, l25: dict[str, str],
+            queue: int | None = None) -> dict[str, list[str]]:
+    """The fix plan: CONFIRMED ids to fix here, to defer, and to queue for a run each, disjoint,
+    matching counts. `queue` is None for a run that has no queue, whose file may not name one."""
     if not isinstance(data, dict) or not all(
         isinstance(data.get(k), list) for k in ("to_fix", "deferred")
     ):
@@ -124,9 +126,12 @@ def l3_plan(data, to_fix: int, deferred: int, l25: dict[str, str]) -> dict[str, 
             '"deferred"'
         )
     plan: dict[str, list[str]] = {}
-    for key, want in (("to_fix", to_fix), ("deferred", deferred)):
-        ids = data[key]
-        if not all(isinstance(i, str) for i in ids):
+    wanted = [("to_fix", to_fix), ("deferred", deferred)]
+    if queue is not None:
+        wanted.append(("queue", queue))
+    for key, want in wanted:
+        ids = data.get(key, [])
+        if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
             raise ShapeError(f"L3 {key} must hold finding id strings")
         if len(set(ids)) != len(ids):
             raise ShapeError(f"L3 {key} names an id more than once")
@@ -135,10 +140,11 @@ def l3_plan(data, to_fix: int, deferred: int, l25: dict[str, str]) -> dict[str, 
                 f"L3's {key} lists {len(ids)} ids but --{key.replace('_', '-')} is {want}"
             )
         plan[key] = ids
-    both = sorted(set(plan["to_fix"]) & set(plan["deferred"]))
+    planned = [i for ids in plan.values() for i in ids]
+    both = sorted({i for i in planned if planned.count(i) > 1})
     if both:
-        raise ShapeError(f"L3 both fixes and defers {', '.join(both)}")
-    unconfirmed = [i for i in plan["to_fix"] + plan["deferred"] if l25.get(i) != "CONFIRMED"]
+        raise ShapeError(f"L3 names {', '.join(both)} in more than one list")
+    unconfirmed = [i for i in planned if l25.get(i) != "CONFIRMED"]
     if unconfirmed:
         raise ShapeError(f"L3 plans {', '.join(unconfirmed)}, which L2.5 did not confirm")
     return plan
