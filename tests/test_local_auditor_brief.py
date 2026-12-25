@@ -88,6 +88,25 @@ def render(entries, **kwargs):
     assert anchors[0]["file"] == file
 
 
+def test_whole_file_scope_gets_a_block_budget_per_file(tmp_path, monkeypatch):
+    """A hunt names whole files, where every remembered bug ties at `file_only`; the reader is told
+    how many files the scope holds and CCA accepts its block up to 4000 characters per file.
+
+    Red proof 2026-12-18, both by hand on `cca_checks/bugs/local_brief.py`: with `whole_files=`
+    removed from the child's `brief.render` call the fake reader returned 3,500 characters and the
+    length assertion failed (`assert 3529 == (29 + 10500)`); with
+    `MAX_BLOCK_PER_FILE * max(1, len(files))` replaced by `MAX_BLOCK_PER_FILE` the 10,500
+    character block was refused and `assert result["status"] == "ok"` failed on 'unavailable'
+    (reason ValueError).
+    """
+    _reader(tmp_path, monkeypatch, '''def render(entries, **kwargs):
+    return "<!-- recall:auditor-brief -->" + "x" * (3500 * kwargs.get("whole_files", 1))
+''')
+    result = local_brief.build(tmp_path, ["a.py", "b.py", "c.py"])
+    assert result["status"] == "ok", result
+    assert len(result["block"]) == len("<!-- recall:auditor-brief -->") + 10500
+
+
 def test_empty_and_unavailable_are_distinct(tmp_path, monkeypatch):
     _reader(tmp_path, monkeypatch, "def build_block(*args, **kwargs): return ''\n")
     assert "No matching local" in local_brief.render(local_brief.build(tmp_path, []))
