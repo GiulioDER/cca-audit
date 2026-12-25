@@ -675,6 +675,18 @@ def test_a_carried_finding_is_looked_up_in_the_audits_ledger_rows(git_repo, monk
     assert tc._planned_p1() == owed
 
 
+def test_a_queued_p1_owes_the_deferred_batch_no_proof(git_repo, monkeypatch):
+    """Red 2026-12-25: with `_planned_p1` as of 9e48b8b, `assert 1 == 0`."""
+    deferred_through_l26(git_repo, ["P1", "P3"])
+    with (git_repo / ps.LEDGER).open("a", encoding="utf-8") as ledger:
+        for finding, priority in (("F-1", "P1"), ("F-2", "P3")):
+            ledger.write(json.dumps({"run_id": "second", "finding_id": finding,
+                                     "priority": priority, "verdict": "CONFIRMED"}) + "\n")
+    plan(git_repo, to_fix=["F-2"], queue=["F-1"])
+    monkeypatch.chdir(git_repo)
+    assert tc._planned_p1() == 0
+
+
 def test_no_deferred_pass_is_offered_while_a_queue_is_unfinished(git_repo):
     """Red 2026-12-25: with the queue check removed from `deferred_report`, the pass was offered.
     """

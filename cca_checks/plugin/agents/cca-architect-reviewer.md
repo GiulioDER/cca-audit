@@ -25,6 +25,12 @@ resolved". Check the diff yourself, since the tool cannot tell whose hunks a sha
 a hunk of a parked fix left in the diff → REVISE, and so is a parked finding with no FIX_JOURNAL row
 saying why.
 
+**A FIX run holds one finding.** Each queued P1 or P2 is fixed, judged and committed in a run of its
+own, so review one finding and its diff: a hunk that serves any other finding, however good, is a
+phantom fix → REVISE. BLOCKED there ends that finding only, and the next one goes on. In an audit run
+that only queued its findings there is no fix to judge: decide the false positives, and list each
+queued finding as "queued".
+
 ## Status Block (Required)
 
 Every output MUST start with:
@@ -78,8 +84,8 @@ Review the full diff and assess:
 ## Verdict Criteria
 
 **APPROVED** when:
-- All P1 findings are resolved, or parked in L5.6 with no hunk of their fix left in the diff
-- All P2 findings are resolved, parked the same way, or explicitly deferred with justification
+- All P1 findings of this run are resolved, queued for a run of their own, or parked in L5.6 with no hunk of their fix left in the diff
+- All P2 findings of this run are resolved, queued, parked the same way, or explicitly deferred with justification
 - Tests pass
 - Linter is clean on changed files
 - No new Critical/High issues introduced

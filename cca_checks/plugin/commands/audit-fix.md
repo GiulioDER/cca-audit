@@ -1,5 +1,5 @@
 ---
-description: "Canonical CCA audit+fix pipeline. TIERED: auto-selects FAST / STANDARD / DEEP by diff size + high-stakes risk. STANDARD/DEEP add anti-hallucination (L2.5), anti-regression (L5.5), conditional domain auditors (high-stakes/numeric/data), deployability, and fix→finding mapping. Triggers: 'audit+fixing', 'audit and fix', 'cca audit', 'run the audit'. Args: (empty)|commit N|files ...|hunt <paths>|no-fix|p1-only|fast|deep|deferred. HUNT MODE audits a codebase you did NOT write for pre-existing bugs (whole-file, no diff, target-viability pre-flight, forced DEEP)."
+description: "Canonical CCA audit+fix pipeline. TIERED: auto-selects FAST / STANDARD / DEEP by diff size + high-stakes risk. STANDARD/DEEP add anti-hallucination (L2.5), anti-regression (L5.5), conditional domain auditors (high-stakes/numeric/data), deployability, and fix→finding mapping. Triggers: 'audit+fixing', 'audit and fix', 'cca audit', 'run the audit'. Args: (empty)|commit N|files ...|hunt <paths>|no-fix|p1-only|no-pr|fast|deep|deferred|continue. HUNT MODE audits a codebase you did NOT write for pre-existing bugs (whole-file, no diff, target-viability pre-flight, forced DEEP)."
 ---
 
 # CCA Audit + Fix Pipeline (Tiered, Canonical)
@@ -17,24 +17,32 @@ This is a DETERMINISTIC workflow — follow every step exactly.
 
 | # | Layer | Record when done |
 |---|-------|------------------|
-| 0.4 | viability *(HUNT only)* | `pipeline start --tier DEEP --mode HUNT [--no-fix]`, then `pipeline record L0.4 --detail PASS\|REJECT` |
-| 0.6 | tier chosen | `pipeline start --tier <TIER> --base <REV> [--no-fix]` *(DIFF mode; a hunt already started at 0.4)* |
+| 0.4 | viability *(HUNT only)* | `pipeline start --tier DEEP --mode HUNT [--no-fix] [--no-pr]`, then `pipeline record L0.4 --detail PASS\|REJECT` |
+| 0.6 | tier chosen | `pipeline start --tier <TIER> --base <REV> [--no-fix] [--no-pr]` *(DIFF mode; a hunt already started at 0.4)* |
 | 1 | parallel auditors | `pipeline record L1 --detail "<N> auditors" --output .claude/audits/out/L1.json` |
 | 2 | consolidate | `pipeline record L2 --unique <U> --detail "<raw> raw" --output .claude/audits/out/L2.json` |
 | 2.4 | prior false positives *(DIFF, with `recall-cca`)* | `bugs match-fp ... --out .claude/audits/runs/<run_id>/match_fp.json` (read by L2.5; no record of its own) |
 | 2.5 | **verify findings** | `pipeline record L2.5 --confirmed <C> --fp <F> --uncertain <U> --duplicate <D> --unverified <P> --prior-fp <Q> --output .claude/audits/out/L2.5.json` |
 | 2.6 | scorecard *(STD/DEEP)* | the scorecard records it: `python -m cca_checks scorecard --json --record` |
-| 3 | fix plan | `pipeline record L3 --to-fix <K> --deferred <D> --output .claude/audits/out/L3.json` |
+| 3 | fix plan | `pipeline record L3 --to-fix <K> --queue <N> --deferred <D> --output .claude/audits/out/L3.json` |
 | 4 | implement | `pipeline record L4 --fixes <N> --detail "<N> fixes" --output .claude/audits/out/L4.json` |
-| 5 | re-verify | `pipeline record L5 --detail "tests green"` |
+| 5 | re-verify | `pipeline record L5 --detail "tests green" --test-cmd "<command>"` |
 | 5.4 | **fix audit** | `fixaudit check`, then the tool records it: `python -m cca_checks fixaudit record` *(STD/DEEP add `--audit .claude/audits/out/L5.4.json`)* |
 | 5.5 | **regression diff** *(STD/DEEP)* | `pipeline record L5.5 --detail "all SAFE"` |
 | 5.6 | **red-state proof** *(STD/DEEP)* | the checker records it: `python -m cca_checks tautology verify ... --record` |
 | 6 | **architect gate** | `pipeline record L6 --detail APPROVED\|REVISE\|BLOCKED [--output .claude/audits/out/L6.json]` *(the file: ACCEPT or REJECT per false positive)* |
-| 7 | commit | `pipeline close`, then `pipeline deferred` to offer the deferred pass (§ Output Summary) |
+| 7 | commit *(a run that fixed something)* | `pipeline close`; then § The fix queue; then `pipeline deferred` to offer the deferred pass (§ Output Summary) |
+| F | fix run, one per queued finding | `pipeline start --mode FIX --from <run_id> --finding <id>`; then layers 4 to 7 for that finding, as § The fix queue says |
+| F | test the fix with the open ones | `pipeline queue check <id>`, which prints the commands that publish it |
+| F | record its pull request | `pipeline queue opened <id> --pr <number>` |
 | D | deferred pass *(the `deferred` argument)* | `pipeline deferred --write .claude/audits/out/L1.json`, then `pipeline start --mode DEFERRED --from <run_id> --tier <TIER>`; then layers 1 to 7 as § Second Pass says |
 | 2.5 checkpoint | save a finding check | `pipeline checkpoint <id> --begin\|--blocked <reason>\|--output <file>` |
 | any | pause / resume | `pipeline pause --reason "<why>"`, later `pipeline resume` |
+
+**An audit run fixes nothing itself.** It queues its CONFIRMED P1 and P2 findings, and after it
+closes each is fixed in a run of its own, one after another: one finding, one diff, one architect
+verdict, one commit. So layers 4 to 5.6 belong to a fix run, or to the P3 fixes of a deferred run,
+and an audit run goes from layer 3 to layer 6.
 
 Every command above is prefixed `python -m cca_checks ` (the three tool rows show it in full): the
 scorecard, the fix audit and the red-state proof run from the installed package, never from a
@@ -44,7 +52,7 @@ section to re-read; the commit guard refuses `git commit`, and `pipeline close` 
 run, until every layer the run owes reads `done`. The gate learns that code changed from the working
 tree itself, so an unrecorded L4 does not switch off L5 to L5.6, and every verdict from L5 onward is
 stale the moment the tree changes after it. A Stop hook refuses to let the turn end while the run is
-open (three times, then it logs `STOPPED_INCOMPLETE`). If the run must be abandoned, say so on the
+open, or while its fix queue holds a finding still to fix (three times, then it logs `STOPPED_INCOMPLETE`). If the run must be abandoned, say so on the
 record with `python -m cca_checks pipeline abort --reason "<why>"`. Deleting the state file by hand is
 not an alternative: it leaves no trail, which is the failure the guard replaces.
 
@@ -99,6 +107,12 @@ Step 6 runs the architect gate again.
 - `p1-only` = only fix P1 Critical findings. P2 findings are deferred, not skipped: Step 3 records
   them with `--deferred`, and the deferred pass can take them. P3 findings are deferred as
   Step 2.5 and Step 3 say, as in any run.
+- `no-pr` = keep every fix a local commit: push nothing and open no pull request. Pass `--no-pr`
+  to `pipeline start`. Without it, fixes are published only where you have write permission on
+  the repository.
+- `continue` = no new audit: carry on with the fix queue of this checkout. It fixes what is still
+  pending or was skipped, tries a parked finding once more, and looks again at each fix that waits
+  for a pull request. See § The fix queue, Continuing.
 - `fast` = force FAST tier (3 core auditors, no gates) regardless of diff
 - `deep` = force DEEP tier (all domain auditors + adversarial verify) regardless of diff
 - `bugs` (a whole argument) = the bug profile: L1 dispatches only the auditors that raise
@@ -119,13 +133,15 @@ three hunts given `... no-fix bugs` dropped `bugs` here and ran the full profile
 
 > **Argument precedence:** `no-fix` always wins. If `no-fix` is present, never edit or commit. On
 > the `deferred` path that means: run `python -m cca_checks pipeline deferred`, report what it
-> prints, and stop.
+> prints, and stop. On the `continue` path it means the same with `pipeline queue`.
 
 ## Step 0: Detect Target Files
 
 ```
 IF "deferred" is one of the words in $ARGUMENTS (a whole argument, never part of a path):
   go to § Second Pass            # it replaces Steps 0 to 1: its D.1 and D.2 do their work
+ELIF "continue" is one of the words in $ARGUMENTS (a whole argument, never part of a path):
+  go to § The fix queue, Continuing   # no audit: Steps 0 to 3 do not run
 ELIF $ARGUMENTS contains "hunt":
   TARGETS = paths after "hunt"   # REQUIRED; if empty, STOP: "hunt needs explicit paths"
   Run the Step 0.4 viability pre-flight. Any REJECT → STOP, and spawn NO auditors.
@@ -310,7 +326,7 @@ truncates its own coverage reads as "audited everything" when it did not.
 state file needs:
 
 ```bash
-python -m cca_checks pipeline start --tier <TIER> --base <REV> [--no-fix] [--profile bugs]   # a hunt already started at Step 0.4
+python -m cca_checks pipeline start --tier <TIER> --base <REV> [--no-fix] [--no-pr] [--profile bugs]   # a hunt already started at Step 0.4
 ```
 
 `<REV>` is the revision DIFF_CMD diffs against: `HEAD`, or `HEAD~N` for `commit N` (and `HEAD~1`
@@ -320,7 +336,9 @@ deferred pass uses it as its scope.
 Keep the printed run_id: the disposition ledger rows at Step 2.5b carry it.
 
 A HUNT already opened its run at Step 0.4 and must skip this command: a second `pipeline start` is
-refused while a run is open (exit 2), so it cannot replace the open run. Retire a run you no longer want
+refused while a run is open (exit 2), so it cannot replace the open run. It is refused too while
+this checkout has a fix queue with findings still to fix: carry on with `/audit-fix continue`, or end
+that queue with `pipeline queue stop --reason "<why>"` when the user says so. Retire a run you no longer want
 with `pipeline abort --reason "<why>"`, then start again.
 
 This arms the commit guard for the rest of the run. Skipping it does not make the run faster, it makes
@@ -953,18 +971,25 @@ Print the checker's `Scorecard: …` summary line in the run output.
 
 ## Step 3: Layer 3 — Fix Plan
 
-(Reachable only when `no-fix` is absent.) From CONFIRMED findings only: always fix P1; fix P2 unless
-`p1-only`, in which case defer it; defer a CONFIRMED P3, so the deferred pass fixes it. Every CONFIRMED finding is either planned or deferred: `record`
-refuses an L3 whose `--to-fix` and `--deferred` do not add up to L2.5's `--confirmed`. (In a normal
+(Reachable only when `no-fix` is absent.) From CONFIRMED findings only: queue every P1, then every P2,
+each in L2 order; under `p1-only` defer the P2s instead; defer a CONFIRMED P3, so the deferred pass
+fixes it. A queued finding is fixed in a run of its own (§ The fix queue), so `to_fix` is empty here:
+`record` refuses a P1 or P2 in it. Every CONFIRMED finding is in exactly one list: `record` refuses an
+L3 whose `--to-fix`, `--queue` and `--deferred` do not add up to L2.5's `--confirmed`. (In a normal
 run, the only P3 findings that reach this step as CONFIRMED are those Step 2.5 verified for
-claiming a behaviour change. In a deferred run, D.5 plans every CONFIRMED finding.)
+claiming a behaviour change. In a deferred run, D.5 plans the P3 findings and queues the rest.)
 
-**→ Record.** The file is `{"to_fix": [<ids>], "deferred": [<ids>]}`, every id CONFIRMED at L2.5.
+**→ Record.** The file is `{"to_fix": [], "queue": [<ids>], "deferred": [<ids>]}`, every id CONFIRMED
+at L2.5.
 
 ```bash
-python -m cca_checks pipeline record L3 --to-fix <N> --deferred <D> \
-  --output .claude/audits/out/L3.json   # the fix plan: finding ids to fix, deferred ids
+python -m cca_checks pipeline record L3 --to-fix 0 --queue <N> --deferred <D> \
+  --output .claude/audits/out/L3.json   # the plan: queued ids in the order to fix them, deferred ids
 ```
+
+**With `to_fix` empty, go to § Step 6 now.** No fix layer is owed, and the architect settles the
+false positives once for the whole audit. Then run `pipeline close`, which writes the queue, and go
+to § The fix queue. Steps 4 to 5.6 are read there, inside each fix run.
 
 ## Fix Attempt Budget & Journal (STANDARD/DEEP)
 
@@ -976,15 +1001,15 @@ cannot ping-pong between gates and burn 3×3 cycles.
   fix audit finding, L5.5 REGRESSION_RISK/SCOPE_CREEP, L6 REVISE) sends that finding back for another
   edit. For L5.4 the code keeps its own count as well (§ Step 5.4, The cap).
 - Cap = **3 total** repair cycles per finding across ALL gates combined.
-- A finding the first run parked comes to the deferred run with its `prior_attempts` and gets
-  **1** more cycle there, not a fresh 3 (the code counts it the same way, § Step 5.4); when that
-  cycle fails it is `UNCERTAIN → human`.
-- On the 3rd exhausted attempt: **park** the finding: revert its partial edit, drop it from the
-  active fix set, and **continue fixing the other findings.** In a first run (any mode but
-  DEFERRED) a parked finding goes to the deferred pool, with its FIX_JOURNAL rows as the brief of
-  what was tried (the outcome row's `attempts`, § Step 6); in a deferred run, which is never
-  offered another pass, it is `UNCERTAIN → human`. One hard finding
-  never aborts the batch (this mirrors a tree search abandoning one bad leaf and expanding the next-best,
+- A finding an earlier run parked comes back with the attempts that failed (a queue entry's
+  `attempts`, or `prior_attempts` in a deferred run) and gets **1** more cycle, not a fresh 3 (the
+  code counts it the same way, § Step 5.4); when that cycle fails it goes to a human.
+- On the 3rd exhausted attempt: **park** the finding: revert its partial edit and go on with the
+  other findings. In a fix run that ends the run: append the outcome row with its `attempts`
+  (§ Step 6), run `pipeline end-fix --as parked --reason "<why>"`, then `pipeline close`. The
+  finding stays in the queue as `parked`, its FIX_JOURNAL rows kept as the brief of what was tried.
+  Among the P3 fixes of a deferred run it leaves the active fix set and is `UNCERTAIN → human`. One
+  hard finding never holds back the others (this mirrors a tree search abandoning one bad leaf and expanding the next-best,
   not halting the whole search).
 
 **Fix journal — `.claude/audits/FIX_JOURNAL.md` (per run, created fresh).** Every repair cycle appends
@@ -1020,13 +1045,15 @@ A red proof aimed at a sibling site names that directory:
 `--proof <FINDING>=<nodeid>@.claude/audits/.fixaudit_snapshot/siblings`. Siblings added later go in a
 new directory (`siblings-2`, ...), since a snapshot replaces its directory.
 
-**One fixer agent per fix.** Dispatch each with `subagent_type: fixer`. Never hand several fixes
+**One fixer agent per fix.** Dispatch each with `subagent_type: fixer`. A fix run has one finding, so
+it has one fixer at a time; the rest of this paragraph is for the P3 fixes of a deferred run, which
+are made together. Never hand several fixes
 to one agent: a single agent working through a cluster runs for the whole cluster's time, every other fix waits
 on it, and a repair for one finding lands in a tangle of edits for the others. Launch the fixers
 of fixes whose files do not overlap in ONE message (parallel Agent calls). Fixes that share a
 file each still get their own agent, run one after another, so two agents never edit one file at
 once. Each fixer gets its finding, its files, the Rules below, whether it owes a red→green test,
-and the finding's FIX_JOURNAL rows or `prior_attempts` when it has them. It reads the current
+and the finding's FIX_JOURNAL rows, `prior_attempts` or queue `attempts` when it has them. It reads the current
 file, applies the fix via Edit, and returns its L4 entry (below); you write L4.json from the
 entries.
 
@@ -1074,7 +1101,8 @@ never passed.
   "size_reason": "<only when Step 5.4 reports the fix oversized>"}]
 ```
 
-- `fix_id` and `finding`: the fix and the finding id it answers. An entry a kept fix audit pass
+- `fix_id` and `finding`: the fix and the finding id it answers. In a fix run every entry answers
+  that run's one finding, and `record` refuses another. An entry a kept fix audit pass
   names stays in L4 with its files, reverted or parked included: its files are how the revert is
   shown, and `fixaudit record` refuses an L4 that drops or renumbers it.
 - `files`: every file the fix changed, at least one, each a repo-relative POSIX path spelt as
@@ -1129,8 +1157,8 @@ worker refusal without the applicable authorization and resource checks.
 If tests fail: diagnose, hand the repair to a `fixer` agent with the finding and the failure,
 re-run. Do NOT skip. Each re-fix **increments `attempts[FIX-id]`** for the
 finding(s) whose fix broke the test and appends a FIX_JOURNAL row; when a finding hits the shared cap of
-3 (see § Fix Attempt Budget & Journal) park it (revert its edit; it goes to the deferred pool) and continue the
-rest rather than aborting the run.
+3 (see § Fix Attempt Budget & Journal) park it (revert its edit) as that section says, rather than
+aborting the run.
 
 **A failing baseline test may not be weakened, skipped, `xfail`ed, deleted, or have its assertions
 loosened to make this step pass.** "Diagnose, fix, re-run" means fix the code. If a baseline test is
@@ -1145,8 +1173,14 @@ covering the behaviour that did NOT change.
 **→ Record.**
 
 ```bash
-python -m cca_checks pipeline record L5 --detail "tests green, lint clean"
+python -m cca_checks pipeline record L5 --detail "tests green, lint clean" \
+  --test-cmd "<command>"   # once per test command this step ran
 ```
+
+`--test-cmd` is required in a fix run and in a deferred run that fixes something. The commit is tested
+again with those commands after it is merged with the other open fixes (§ The fix queue), so give each
+as one program with its arguments: `record` refuses a pipe, a redirection, `&&` or a leading
+`NAME=value`, because it runs without a shell.
 
 **Before Step 5.5,** the cue: the tests went green; the fix code has not been audited yet: re-read
 § Step 5.4. Everything so far checked the code the fixes were written against, and the tests the
@@ -1208,7 +1242,9 @@ checks, and each blocks the record:
    clear this run's hits. `"not_applicable"` with a reason is the only disposition accepted. To fix a sibling, edit it: it
    then leaves the list. Add its file to the `files` of the fix whose finding it shares (a sibling
    fix is part of that fix, not a new one), record L4 again, then Step 5 and `fixaudit check` again.
-   A hit marked `fixed` is refused, because a hit still listed is a site nobody edited. An automatic
+   A hit marked `fixed` is refused, because a hit still listed is a site nobody edited. A site that is
+   itself a queued finding is left to that finding's own run: leave it unedited, with the
+   disposition `not_applicable` and a reason naming its id. An automatic
    pattern matching over 50 sites is listed under `siblings.too_broad` and not enforced: read it,
    and when the sibling class is real, declare a narrower pattern. A hit id is derived from the
    fix, the pattern, the file and the line's text, so a disposition keeps its hit through later
@@ -1400,6 +1436,8 @@ step run again; the parked fix's declared `sibling_patterns` still list hits, wh
 counts only L5.4 cycles, while `attempts[FIX-id]` counts every gate: when that shared cap parks a
 finding first, revert its fix the same way, and the next pass re-verifies its open fix audit findings
 RESOLVED, since the code they named is gone. No run commits a fix with a known bug it introduced.
+A fix run parks its only finding, so there the revert is followed by `pipeline end-fix --as parked`
+and `pipeline close`: no later layer is owed for an empty diff, and none of this step runs again.
 
 **Red proof.** The repair of a CONFIRMED fix audit P1 or P2 is a behaviour fix and owes a red proof
 like any other. Its baseline is the pass snapshot taken in step 2, not the Step 4 snapshot: the bug
@@ -1552,6 +1590,10 @@ recorded as failed, which blocks the commit until it is reworked.
 
 ## Step 6: Layer 6 — Architect Gate + Fix→Finding Mapping
 
+In an audit run that queued its findings there is no fix to judge: the architect decides the false
+positives and nothing else, and the mapping lists each queued finding as "queued". In a fix run it
+judges that run's one finding and its diff, and a hunk serving any other finding is a phantom fix.
+
 One `architect-reviewer` agent (read-only gate — it does NOT edit code; it returns REVISE with
 instructions). Pass it the CONFIRMED P1/P2 list (IDs + fix locations) inline. STANDARD/DEEP additionally
 require the mapping table. Pass it also every FALSE_POSITIVE of L2.5, each with its claim, its
@@ -1592,9 +1634,14 @@ Final verdict: APPROVED | REVISE | BLOCKED.
 APPROVED → commit. REVISE → implement feedback, re-verify (L5, L5.4, then on STANDARD/DEEP L5.5 and L5.6), re-submit. Each REVISE cycle
 **increments `attempts[FIX-id]`** for every finding it sends back and appends a FIX_JOURNAL row; the
 architect MUST be handed each such finding's prior FIX_JOURNAL rows so its feedback does not contradict
-an already-rejected attempt. A finding reaching the shared 3-cycle cap is **parked** (§ Fix Attempt Budget)
-and dropped from the fix set — the run still commits the findings that did pass. BLOCKED → STOP, report
-blocker, do NOT commit.
+an already-rejected attempt. A finding reaching the shared 3-cycle cap is **parked** (§ Fix Attempt Budget):
+in a fix run with `pipeline end-fix --as parked --reason "<why>"`, in a deferred run by leaving the
+batch, which still commits the findings that did pass.
+
+**BLOCKED in a fix run ends that finding only.** Revert its fix to the pre-fix tree, run
+`python -m cca_checks pipeline end-fix --as blocked --reason "<the architect's blocker>"`, then
+`pipeline close`, and go on with the next finding. It is reported for a human, and `continue` does
+not try it again. BLOCKED in any other run → STOP, report the blocker, do NOT commit.
 
 After the gate resolves, append each finding's **outcome row** to `.claude/audits/AUDITOR_SCORECARD.jsonl`
 so Step 2.6 can measure fix success, not just verification:
@@ -1603,9 +1650,8 @@ so Step 2.6 can measure fix success, not just verification:
 
 A `parked` row also carries `"attempts"`: that fix's FIX_JOURNAL rows as a list of objects, each
 `{"attempt", "gate", "changed", "verdict", "reject_reason"}`, `gate` and `reject_reason` never
-empty. In a first run `pipeline close` puts every finding of a parked fix (its L4 entries name
-them) in the deferred pool with those rows as `prior_attempts`, and refuses while a parked row
-gives none. The ledger is append-only, so to correct a row, append it again: the last row of a
+empty. In a fix run append it before `pipeline end-fix --as parked`, which refuses without it and
+keeps those rows in the queue for the next try. The ledger is append-only, so to correct a row, append it again: the last row of a
 fix id counts. In a deferred run the parked finding is `UNCERTAIN → human` and counts in
 `human_pending`.
 
@@ -1634,22 +1680,19 @@ again.
 
 ## Step 7: Commit
 
-If APPROVED, a separate commit for the audit fixes:
+An audit run that only queued its findings has nothing to commit: close it and go to § The fix queue.
+In a fix run, once APPROVED, make exactly one commit, holding that one fix and its tests: `pipeline
+close` refuses none, and more than one. A deferred run's P3 commit is written as D.8 says.
 ```
-fix(<scope>): N audit fixes from CCA (<TIER> tier)
+fix(<scope>): <claim in one line> (<finding id>)
 
-P1 Critical:
-- <fix, finding ID, +red→green test>
-P2:
-- <fix, finding ID>
-Deferred:
-- <id> <priority> <file:line> <claim>, for every DEFERRED finding, every id L3 deferred and every finding parked at the cap
+<P1 or P2>:
+- <finding id>: <what was wrong, what changed, +red→green test>
 Backlog:
 - <FA id> <priority> <file:line> <claim>, for every item of runs/<run_id>/fixaudit-backlog.json
   (a hop 2 sibling site: <S id> hop 2 <file:line> <reason>)
 
-Audit: <tier>, <K> auditors (STAKES/NUM/DAT/DEP/DEPLOY conditional) → X raw → Y unique → V confirmed
-(F false-positives dropped) → Z fixed. Regression diff: clean. Architect: APPROVED.
+Audit: CCA run <audit run>, <tier> tier. Regression diff: clean. Architect: APPROVED.
 
 Co-Authored-By: Claude <noreply@anthropic.com>
 ```
@@ -1676,7 +1719,95 @@ record them. Do not work around the refusal by deleting `.claude/audits/run-stat
 genuinely must be abandoned, abandon it on the record with
 `python -m cca_checks pipeline abort --reason "<why>"`.
 
+## The fix queue
+
+Reached when an audit run or a deferred run has closed, and with the `continue` argument. `python -m
+cca_checks pipeline queue` prints every queue of this checkout and, as `next`, the one command to run
+next. Follow it, and read it again after each finding: never keep the queue from memory.
+
+**Uncommitted work first.** Each fix is one commit, so it cannot start over uncommitted changes: they
+would be committed with it, and `pipeline start --mode FIX` refuses them. When `git status` shows any
+outside `.claude/audits/` (you audited the user's uncommitted diff, say), ask one question:
+
+> N findings are confirmed and queued. Each fix is a commit of its own, so your uncommitted changes need
+> a commit before them. Commit them first (on a new branch, when you are on the default branch)?
+
+Yes: commit them as their own commit, with a message that describes the user's work and names no
+finding, after `git switch -c <name>` on the default branch. Without a yes, commit nothing: run
+`pipeline queue pause --reason "<why>"`, report the queue, and say that `/audit-fix continue` takes it up.
+
+**The loop.** Take the findings one at a time, in the order the queue gives. For each:
+
+1. **Open its run.** `python -m cca_checks pipeline start --mode FIX --from <audit run> --finding <id>`.
+   It checks out the branch the fix belongs on and carries Layers 1 to 3 over from the audit run, so
+   you run no auditor. When it reports L2.5 as owed, a cited file changed since the audit: have one
+   `fp-check` judge the finding again as D.4 says (MODE=DEFERRED, with the audit run's `base_tree`,
+   `base_commit` and `mode`), append its ledger row and record L2.5. When the verdict is STALE,
+   FALSE_POSITIVE or DUPLICATE, end the run with `pipeline end-fix --as dropped --reason "<why>"` and
+   `pipeline close`; when it is UNCERTAIN, with `--as blocked`.
+2. **Fix it: Steps 4 to 6,** each as written, for this finding alone. A bug you notice beside it is
+   not part of this fix. The fixer's brief also holds what an earlier try left in the queue entry:
+   - `rebuilt` is true: the first fix no longer fits the default branch. Give the fixer the output of
+     `git show <first commit>` (the entry's `commit`) and the entry's `reason`, as a brief and not as a
+     patch to apply.
+   - `attempts` is not empty: the finding was parked before. Give the fixer its `attempts`, so it does not
+     repeat an edit a gate rejected. It has one cycle.
+3. **Commit it** as Step 7 says: `git add <files>`, then `git commit`, exactly one commit.
+4. **Close its run:** `python -m cca_checks pipeline close`. A run that ended without a fix (parked,
+   blocked, dropped) closes with no commit once the tree is reverted, and has no step 5: go to the
+   next finding.
+5. **Check how it lands:** `python -m cca_checks pipeline queue check <id>`. It merges the fix with the
+   current default branch and with every fix of this queue whose pull request is open, runs their tests
+   on the result, and puts the checkout back. When the tests cannot run in this checkout (they
+   run on another host, say), pass `--tests-unavailable "<why>"`. Do what its `verdict` says:
+
+   | `verdict` | What to do |
+   |---|---|
+   | `clean`, `untested`, `push` | publish it (step 6). For `untested`, the pull request and the report both say that the combined tests did not run, and why (`note`). |
+   | `conflict`, `red` | nothing: publish it neither now nor by hand. `status` says what became of it: `waiting` for the pull requests in `against`, `pending` to be built again from the current default branch, or `blocked` for a human. |
+   | `wait` | nothing yet: the audited branch has no pull request, and gets one when the queue is finished. |
+   | `local` | nothing: this queue publishes nothing, so the fix stays a commit on its branch. |
+
+6. **Publish it,** with the commands `check` printed and no others, in their order: `git push`, then, when
+   it is printed, `gh pr create`. Never force a push, and never merge a pull request: a person
+   does that. The title is `fix(<scope>): <claim in one line> (<finding id>)`; the shell reads it, so
+   write it without backticks, `$` or double quotes. Write the body to
+   `.claude/audits/out/pr-<id>.md`: the bug, the fix, the red proof (the test, and the assertion that
+   failed before the fix), the architect's verdict, and the `Backlog:` lines. When the pull request is
+   of an audited branch it holds several fixes: give each its own lines.
+7. **Record it:** `python -m cca_checks pipeline queue opened <id> --run <audit run> --pr <number>`. It
+   checks that GitHub shows the commit there, and refuses otherwise. A refused push or `gh` failure is
+   reported, not worked around: the fix stays `committed`, and `continue` takes it up.
+
+Then the next finding, until `pipeline queue` prints no `next`. After the last one, put the user's
+checkout back with `git switch <start_branch>` (`start_branch` in the queue; when it is null, `git switch
+--detach <base>`). Then § Output Summary.
+
+**Ways out.** `pipeline abort --reason "<why>"` retires an open fix run and marks its finding `skipped`;
+revert its edits before the next one starts. `pipeline queue skip <id> --reason "<why>"` leaves a
+finding out, `pipeline queue pause --reason "<why>"` lets the session stop, and `pipeline queue stop
+--reason "<why>"` ends the queue. Skip, pause or stop only when the user asks, or when a finding cannot
+be started and the refusal says to skip it; each is named in the report.
+
+### Continuing
+
+`/audit-fix continue` runs no audit:
+
+1. `python -m cca_checks pipeline status`: an open run comes first. Finish it (`pipeline resume` when it is
+   paused).
+2. `python -m cca_checks pipeline queue`: when a queue is `paused` or `stopped`, run `pipeline queue resume
+   --run <audit run>`. When two are, ask which.
+3. `python -m cca_checks pipeline queue refresh`. It puts the skipped findings back, and the parked ones
+   once, and prints one action per finding that can move now. Run each action's `command`: `fix` opens a
+   fix run (the loop, from step 1), `check` tests a waiting fix again now that a pull request it waited
+   for has merged or closed (the loop, from step 5), and `update` merges the default branch into an open
+   pull request that conflicts only in a changelog, and prints the push. A conflict in any other file is
+   reported and left to a person.
+4. The loop, until `pipeline queue` prints no `next`, then § Output Summary, for the queue alone.
+
 ## Output Summary
+
+One report for the audit and its queue, written when the queue has nothing left to do:
 
 ```
 ## CCA Audit+Fix Complete — <TIER> tier
@@ -1689,16 +1820,28 @@ genuinely must be abandoned, abandon it on the record with
 | 2. Consolidation | DONE — Y unique after dedup |
 | 2.5 Verification | DONE — V confirmed, F false-positives, U uncertain, Q prior false positives suppressed (adversarial: <n high-stakes P1>) |
 | 2.6 Scorecard | DONE, recorded by the tool (STANDARD/DEEP) |
-| 3. Fix Plan | DONE: Z planned (P1:A P2:B); D deferred (L2.5 and L3) |
-| 4. Implementation | DONE — Z applied (P1 red→green tests: <m>) |
+| 3. Fix Plan | DONE: N queued (P1:A P2:B); D deferred (L2.5 and L3) |
+| 6. Architect Gate (audit) | APPROVED: <F> false positives decided |
+
+| Fix run layer, over all queued findings | Status |
+|---|---|
+| 4. Implementation | DONE: Z of N fixed |
 | 5. Re-verify | DONE — tests pass, lint clean |
 | 5.4 Fix Audit | DONE, recorded by the tool: <H> sibling hits disposed, <M> mechanism flags; <P> passes, <C> confirmed, <R> resolved, <K> parked, <B> to the backlog (FAST: checks only) |
 | 5.5 Regression Diff | DONE — all hunks SAFE |
 | 5.6 Red-State Proof | DONE, recorded by the tool: <N> RED (STANDARD/DEEP) |
-| 6. Architect Gate | APPROVED — all P1/P2 mapped |
-| 7. Commit | <hash> |
+| 6. Architect Gate | <n> APPROVED the first time, <m> after REVISE, <b> BLOCKED |
 
-### P1 Fixes (Critical)   ### P2 Fixes   ### Dropped False Positives (L2.5, with evidence)
+| Finding | Priority | Status | Commit | Pull request | Note |
+|---|---|---|---|---|---|
+| BUG-003 | P1 | pr_open | <hash> | <url> | combined tests green |
+| SEC-001 | P2 | waiting | <hash> | none | waits for <url>: conflict in app/ledger.py |
+| CODE-004 | P2 | parked | none | none | <why, in one line> |
+
+Next: merge the open pull requests, then run `/audit-fix continue` (only when a finding is waiting,
+skipped or parked for the first time)
+
+### Dropped False Positives (L2.5, with evidence)
 ### Suppressed as Prior False Positives (PRIOR_FP, each with its record's citation)
 ### Uncertain, needs human   ### Disputed false positives, needs human (L6 REJECT)
 ### Deferred (the pool)
@@ -1707,7 +1850,8 @@ genuinely must be abandoned, abandon it on the record with
 
 ### Offer the deferred pass
 
-After `pipeline close` has succeeded, and never before it:
+After `pipeline close` has succeeded, and never before it, and once no queued finding is left to fix
+(until then `offered` is false and the reason names `continue`):
 
 ```bash
 python -m cca_checks pipeline deferred
@@ -1751,7 +1895,8 @@ left out of its pool and counted in its `human_pending`. Each time such a summar
 the run's stored L4, with their `attempts` as `prior_attempts`, and take one per parked fix off
 `human_pending`; the stored file is left as that close wrote it. Those rows predate `attempts`, so
 until each parked fix's last row carries them (§ Step 6: append the row again), that run alone is
-not offered, and `--write` and `start` refuse it with the reason. Other runs are unaffected.
+not offered, and `--write` and `start` refuse it with the reason. Other runs are unaffected. A finding
+that a fix run parked is in the fix queue and never in a pool: `/audit-fix continue` takes it.
 
 If `no-fix` was passed, run `python -m cca_checks pipeline deferred`, report what it prints, and
 stop. Never edit or commit.
@@ -1764,10 +1909,11 @@ tier rule is replaced by D.1's.
 
 ```bash
 python -m cca_checks pipeline deferred --write .claude/audits/out/L1.json   # --run <run_id> for an older run
-python -m cca_checks pipeline start --mode DEFERRED --from <run_id> --tier <TIER>
+python -m cca_checks pipeline start --mode DEFERRED --from <run_id> --tier <TIER> [--no-pr]
 ```
 
-`<run_id>` is the `run_id` the first command printed. `<TIER>` is DEEP when the `deep` argument was
+`start` refuses uncommitted changes, because this run commits: ask the user about them as § The fix
+queue says. `<run_id>` is the `run_id` the first command printed. `<TIER>` is DEEP when the `deep` argument was
 given (`/audit-fix-v2 deferred` maps to `/audit-fix deep deferred`), when that run was DEEP (its
 `tier` in `.claude/audits/runs/<run_id>/summary.json`), or when any pool finding has
 `high_stakes: true` or sits on a high-stakes path by Step 0.5; otherwise STANDARD. FAST is
@@ -1862,23 +2008,24 @@ fields, with `"fp_reason": "out_of_scope"` when the reason is "out of scope". Re
 `--stale <S>`, and no `--unverified`: a deferred run cannot defer, and `record` refuses it.
 
 **D.5 Steps 2.6 to 5.5** run as written above, Step 5.4 (the fix audit) included: a deferred run
-owes L5.4 like any other run. At Step 3 every CONFIRMED finding is planned; UNCERTAIN goes to a
-human. A finding with `prior_attempts` was parked by the first run: its L4 prompt, and every
+owes L5.4 like any other run. At Step 3 its CONFIRMED P3 findings go to `to_fix` and are fixed here
+together, in one commit. Its P1 and P2 findings go to `queue`, and are fixed one by one after this
+run closes (§ The fix queue). UNCERTAIN goes to a human. Recording L3 may check out a branch
+for the P3 commit, `cca/<run_id>/P3`; with `to_fix` empty, go from Step 3 to Step 6. A finding with `prior_attempts` was parked by the first run: its L4 prompt, and every
 re-fix prompt after it, MUST include those rows beside this run's FIX_JOURNAL rows, so the fix
 does not repeat an edit a gate already rejected. Its attempt count starts at 0 in this run.
 
-**D.6 Step 5.6.** Record `python -m cca_checks tautology verify --no-proofs --record` only when the pool holds no
-P1 and no fix in it changes code: every fix that changes code needs a `RED` proof, P3 included,
-as Step 5.6 says. A P1 is never deferred unfixed, so a pool holds one only when the first run parked it at the
-repair cap, or when the commit-message fallback parsed one; then Step 5.6 applies as written above, every
-CONFIRMED P1 carries a `RED` proof, and `verify --no-proofs` refuses while one is confirmed and
-fixed.
+**D.6 Step 5.6.** Record `python -m cca_checks tautology verify --no-proofs --record` only when `to_fix` holds no
+fix that changes code: every fix that changes code needs a `RED` proof, P3 included, as Step 5.6
+says. A queued P1 or P2 owes its proof in its own fix run, so `--no-proofs` does not count it here.
 
-**D.7 Step 6.** The architect's fix to finding mapping covers EVERY CONFIRMED finding, P3
-included: in this run they are the point. The architect is handed each finding's
+**D.7 Step 6.** The architect's fix to finding mapping covers EVERY finding in `to_fix`: in this run the
+P3s are the point. The queued ones are listed as "queued". The architect is handed each finding's
 `prior_attempts` as well, and sends back a fix that repeats a rejected attempt.
 
-**D.8 Step 7.** Commit, then close:
+**D.8 Step 7.** Commit the P3 fixes as one commit, then close. The commit joins the queue as the entry
+`P3`, and lands like any other fix: § The fix queue, from step 5 for `P3`, then its loop for the queued
+findings.
 
 ```
 fix(<scope>): N deferred fixes from CCA (<TIER> tier, parent <run_id>)

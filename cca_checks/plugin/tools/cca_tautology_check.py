@@ -541,12 +541,17 @@ def _planned_p1() -> int:
         )
     if carried:
         mine = [row for row in mine if row.get("finding_id") == state.finding]
+    # A queued finding is fixed, and proved, in a run of its own.
+    stored_plan = pipeline_state._stored_json(state, "L3", ".")
+    queued = stored_plan.get("queue", []) if isinstance(stored_plan, dict) else []
+    mine = [row for row in mine if row.get("finding_id") not in queued]
     by_ledger = sum(1 for row in mine if str(row.get("priority", "")).upper() == "P1")
     # The ledger's priority is written by hand and record L2.5 does not check it against L2,
     # so the run's own stored L2 and L2.5 are counted too, and the larger count holds.
     l2 = pipeline_state._stored_l2(state, ".")
     l25 = pipeline_state._stored_l25(state, ".", [r["id"] for r in l2])
-    stored = sum(1 for r in l2 if r["priority"] == "P1" and l25.get(r["id"]) == "CONFIRMED")
+    stored = sum(1 for r in l2 if r["priority"] == "P1" and l25.get(r["id"]) == "CONFIRMED"
+                 and r["id"] not in queued)
     return max(by_ledger, stored)
 
 

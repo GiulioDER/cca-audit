@@ -636,22 +636,17 @@ def test_d1_takes_the_commit_fallback_exactly_on_its_literal():
         in routing
 
 
-def test_d6_records_no_proofs_only_when_the_pool_holds_no_p1():
-    """A pool holds a P1 when the first run parked it at the repair cap, or when the
-    commit-message fallback parsed one; then Step 5.6's P1 rules apply, and
-    `verify --no-proofs` refuses a confirmed, fixed P1.
+def test_d6_records_no_proofs_only_when_no_fix_of_the_batch_changes_code():
+    """A deferred run queues its P1 and P2 findings, so each owes its proof in its own fix run
+    and `verify --no-proofs` does not count it (test_fix_runs.py holds that side).
 
-    Red 2026-10-12 (D6): the D.6 text before the fix ("The pool holds no P1, so record ...");
-    failed at `assert "only when the pool holds no P1" in d6`. The other assertions were also
-    seen False on that same text. Red 2026-12-09: the D.6 text of f506a1e ("A pool loaded from
-    a run's summary never does"); failed at `assert "parked it at the repair cap" in d6`.
+    Red 2026-12-25: the D.6 text of 9e48b8b ("only when the pool holds no P1"); failed at the
+    first assertion.
     """
     second = PIPELINE[PIPELINE.find("## Second Pass"):]
     d6 = " ".join(second[second.find("**D.6 Step 5.6.**"):second.find("**D.7 Step 6.**")].split())
-    assert "only when the pool holds no P1" in d6
-    assert "parked it at the repair cap" in d6
-    assert "commit-message fallback parsed one" in d6
-    assert "every CONFIRMED P1 carries a `RED` proof" in d6
+    assert "only when `to_fix` holds no fix that changes code" in d6
+    assert "owes its proof in its own fix run" in d6
 
 
 def test_audit_fix_runs_the_packaged_tools_not_a_project_copy():
