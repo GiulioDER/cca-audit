@@ -7,6 +7,7 @@ import pathlib
 
 import pytest
 from conftest import (
+    PARKED_ATTEMPTS,
     append_ledger,
     batch_run,
     finding_id,
@@ -15,8 +16,10 @@ from conftest import (
     write_output,
 )
 
-from cca_checks import fix_queue
+from cca_checks import fix_queue, fix_runs
 from cca_checks import pipeline_state as ps
+from cca_checks.fixaudit_record import caps
+from cca_checks.plugin.tools import cca_tautology_check as tc
 
 
 def through_l26(repo, priorities, *, tier="STANDARD", run_id="audit", uncertain=0, **start):
@@ -200,7 +203,7 @@ def fix_and_commit(repo, finding, *, message="fix"):
     app.write_text(app.read_text(encoding="utf-8") + f"# {finding}\n", encoding="utf-8")
     ps.record("L4", fixes=1, output=write_output(repo, [{"fix_id": "FIX-0", "finding": finding}]),
               root=repo)
-    ps.record("L5", detail="green", root=repo)
+    ps.record("L5", detail="green", test_cmds=["python -m pytest -q"], root=repo)
     ps.record("L5.4", detail="fix audit", source="tool", root=repo)
     ps.record("L5.5", detail="all SAFE", root=repo)
     ps.record("L5.6", detail="1 RED", source="tool", root=repo)
@@ -409,3 +412,223 @@ def test_a_deferred_run_does_not_start_over_uncommitted_work(git_repo):
     (git_repo / "app.py").write_text("x = 3\n", encoding="utf-8")
     with pytest.raises(ps.RecordRefused, match=r"uncommitted changes \(app\.py\)"):
         ps.start("STANDARD", "DEFERRED", parent="parent", root=git_repo)
+
+
+# --- finishing a fix run ----------------------------------------------------------------------
+
+
+def edit(repo, text="# half a fix\n") -> None:
+    app = pathlib.Path(repo) / "app.py"
+    app.write_text(app.read_text(encoding="utf-8") + text, encoding="utf-8")
+
+
+def record_l4(repo, *findings):
+    return ps.record("L4", fixes=1, output=write_output(
+        repo, [{"fix_id": f"FIX-{n}", "finding": f} for n, f in enumerate(findings)]), root=repo)
+
+
+def entry(repo, finding="F-1", run_id="audit") -> dict:
+    return fix_queue.entry_of(fix_queue.required(repo, run_id), finding)
+
+
+def park(repo, finding="F-1") -> None:
+    """The open fix run of `finding`, parked at the cap, reverted and closed."""
+    state = ps.load(repo)
+    assert state is not None
+    edit(repo)
+    record_l4(repo, finding)
+    append_ledger(repo, state.run_id, 0, outcome_rows=1, outcome_result="parked",
+                  attempts=PARKED_ATTEMPTS)
+    fix_runs.end("parked", "3 cycles", root=repo)
+    git(repo, "checkout", "--", "app.py")
+    ps.close(root=repo)
+
+
+def test_l4_may_not_answer_another_finding(git_repo):
+    closed_audit(git_repo, ["P2", "P2"])
+    start_fix(git_repo)
+    edit(git_repo)
+    with pytest.raises(ps.RecordRefused, match="L4 answers F-2, but this run fixes F-1 only"):
+        record_l4(git_repo, "F-1", "F-2")
+    record_l4(git_repo, "F-1", "F-1")
+
+
+@pytest.mark.parametrize("given, why", [
+    ([], "needs --test-cmd"),
+    (["pytest -q && rm x"], "uses &&"),
+    (["pytest -q | tee log"], r"uses \|"),
+    (["  "], "no program"),
+    (["PYTHONPATH=. pytest -q"], "uses PYTHONPATH=.;"),
+    (["pytest 'x"], "cannot be split"),
+])
+def test_l5_of_a_fix_run_needs_a_command_it_can_run_again(given, why):
+    with pytest.raises(ps.RecordRefused, match=why):
+        fix_runs.test_commands(given)
+
+
+def test_l5_keeps_the_commands_it_ran(git_repo):
+    closed_audit(git_repo)
+    start_fix(git_repo)
+    edit(git_repo)
+    record_l4(git_repo, "F-1")
+    with pytest.raises(ps.RecordRefused, match="needs --test-cmd"):
+        ps.record("L5", root=git_repo)
+    state = ps.record("L5", test_cmds=["python -m pytest 'tests/a b.py'", r"pytest tests\test_a.py"],
+                      root=git_repo)
+    assert state.layers["L5"]["test_cmds"] == [["python", "-m", "pytest", "tests/a b.py"],
+                                               ["pytest", r"tests\test_a.py"]]
+
+
+@pytest.mark.parametrize("commits", [0, 2])
+def test_close_needs_exactly_one_commit(git_repo, commits):
+    closed_audit(git_repo)
+    start_fix(git_repo)
+    fix_and_commit(git_repo, "F-1")
+    if commits == 0:
+        git(git_repo, "reset", "-q", "--soft", "HEAD~1")
+    else:
+        git(git_repo, "commit", "-q", "--allow-empty", "-m", "and another")
+    with pytest.raises(ps.RecordRefused, match=f"it made {commits} commits since .* must make 1"):
+        ps.close(root=git_repo)
+    assert entry(git_repo)["status"] == "fixing"
+
+
+def test_a_fix_run_closes_on_its_one_commit(git_repo):
+    closed_audit(git_repo)
+    start_fix(git_repo)
+    sha = commit_fix(git_repo, "F-1")
+    assert (entry(git_repo)["status"], entry(git_repo)["commit"]) == ("committed", sha)
+    assert not ps.state_path(git_repo).exists()
+
+
+def test_each_pr_fix_branches_from_the_audited_commit(git_repo):
+    base = publish(git_repo)
+    closed_audit(git_repo, ["P2", "P2"])
+    start_fix(git_repo)
+    first = commit_fix(git_repo, "F-1")
+    state = start_fix(git_repo, "F-2")
+    assert state.start_commit == base
+    assert git(git_repo, "branch", "--show-current") == "cca/audit/F-2"
+    assert git(git_repo, "rev-parse", "cca/audit/F-1") == first
+
+
+def test_fixes_of_a_branchs_own_changes_are_commits_on_it(git_repo):
+    publish(git_repo)
+    git(git_repo, "switch", "-qc", "feature")
+    edit(git_repo, "# the feature\n")
+    git(git_repo, "commit", "-qam", "feature")
+    closed_audit(git_repo, ["P2", "P2"])
+    start_fix(git_repo)
+    first = commit_fix(git_repo, "F-1")
+    git(git_repo, "switch", "-q", "master")
+    with pytest.raises(ps.RecordRefused, match="commits on feature, which is not checked out"):
+        start_fix(git_repo, "F-2")
+    git(git_repo, "switch", "-q", "feature")
+    assert start_fix(git_repo, "F-2").start_commit == first
+    assert git(git_repo, "branch", "--show-current") == "feature"
+
+
+def test_an_ended_run_closes_once_the_fix_is_reverted(git_repo):
+    closed_audit(git_repo)
+    start_fix(git_repo)
+    edit(git_repo)
+    record_l4(git_repo, "F-1")
+    state = fix_runs.end("blocked", "the architect said BLOCKED", root=git_repo)
+    with pytest.raises(ps.RecordRefused, match=r"revert what is left.*app\.py"):
+        ps.close(root=git_repo)
+    with pytest.raises(ps.RecordRefused, match="ended without a fix"):
+        ps.record("L5", test_cmds=["pytest"], root=git_repo)
+    git(git_repo, "checkout", "--", "app.py")
+    decision = ps.verify_commit_allowed(state, git_repo)
+    assert not decision.allowed and "nothing to commit" in decision.reasons[0]
+    ps.close(root=git_repo)
+    assert (entry(git_repo)["status"], entry(git_repo)["reason"]) == (
+        "blocked", "the architect said BLOCKED")
+
+
+def test_parking_needs_the_attempts(git_repo):
+    closed_audit(git_repo)
+    start_fix(git_repo)
+    edit(git_repo)
+    record_l4(git_repo, "F-1")
+    with pytest.raises(ps.RecordRefused, match="no parked outcome row"):
+        fix_runs.end("parked", "3 cycles", root=git_repo)
+    git(git_repo, "checkout", "--", "app.py")
+    park(git_repo)
+    assert (entry(git_repo)["status"], entry(git_repo)["attempts"]) == ("parked", PARKED_ATTEMPTS)
+
+
+def test_only_a_new_verdict_drops_a_finding(git_repo):
+    closed_audit(git_repo)
+    (git_repo / "app.py").write_text("x = 9\n", encoding="utf-8")
+    git(git_repo, "commit", "-qam", "someone else's change")
+    start_fix(git_repo)
+    with pytest.raises(ps.RecordRefused, match="dropped only when L2.5"):
+        fix_runs.end("dropped", "gone", root=git_repo)
+    append_ledger(git_repo, "fix-F-1", 1, verdict="STALE")
+    ps.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0,
+                              "stale": 1}, output=verdicts_output(git_repo, stale=1),
+              root=git_repo)
+    fix_runs.end("dropped", "the line is gone", root=git_repo)
+    ps.close(root=git_repo)
+    assert entry(git_repo)["status"] == "dropped"
+
+
+def test_aborting_a_fix_run_skips_its_finding(git_repo):
+    closed_audit(git_repo, ["P2", "P2"])
+    start_fix(git_repo)
+    ps.abort("the tests need a database", root=git_repo)
+    assert (entry(git_repo)["status"], entry(git_repo)["reason"]) == (
+        "skipped", "the tests need a database")
+    following = fix_queue.next_pending(fix_queue.required(git_repo, "audit"))
+    assert following is not None and following["id"] == "F-2"
+
+
+def test_a_damaged_queue_does_not_stop_an_abort(git_repo, capsys):
+    closed_audit(git_repo)
+    start_fix(git_repo)
+    fix_queue.path(git_repo, "audit").write_text("{", encoding="utf-8")
+    log = ps.abort("give up", root=git_repo)
+    assert log is not None and "fix queue not updated" in log.read_text(encoding="utf-8")
+    assert "warning: the fix queue was not updated" in capsys.readouterr().err
+
+
+def test_a_parked_finding_stays_in_the_queue_and_gets_one_more_cycle(git_repo):
+    closed_audit(git_repo)
+    start_fix(git_repo)
+    assert caps(git_repo, "fix-F-1") == {}
+    park(git_repo)
+    summary = json.loads((git_repo / ".claude" / "audits" / "runs" / "fix-F-1" / "summary.json")
+                         .read_text(encoding="utf-8"))
+    assert summary["pool"] == [] and summary["prior_attempts"] == {}
+    fix_queue.move(git_repo, "audit", "F-1", "pending")
+    ps.start("", "FIX", parent="audit", finding="F-1", run_id="retry", root=git_repo)
+    assert caps(git_repo, "retry") == {"F-1": 1}
+
+
+@pytest.mark.parametrize("priority, owed", [("P1", 1), ("P2", 0)])
+def test_a_carried_finding_is_looked_up_in_the_audits_ledger_rows(git_repo, monkeypatch, priority,
+                                                                  owed):
+    closed_audit(git_repo, [priority, "P1"], queue=["F-1", "F-2"])
+    if priority == "P2":
+        start_fix(git_repo, "F-2")
+        ps.abort("not this one", root=git_repo)
+    start_fix(git_repo)
+    monkeypatch.chdir(git_repo)
+    assert tc._planned_p1() == owed
+
+
+def test_no_deferred_pass_is_offered_while_a_queue_is_unfinished(git_repo):
+    closed_audit(git_repo, ["P2", "P3"], queue=["F-1"], deferred=["F-2"])
+    offer = ps.deferred_report(root=git_repo)
+    assert offer.run_id == "audit" and offer.offered is False
+    assert "/audit-fix continue" in offer.reasons[0]
+
+
+def test_the_newest_run_offered_is_never_a_fix_run(git_repo):
+    closed_audit(git_repo, ["P2", "P3"], queue=["F-1"], deferred=["F-2"])
+    start_fix(git_repo)
+    commit_fix(git_repo, "F-1")
+    offer = ps.deferred_report(root=git_repo)
+    assert offer.run_id == "audit" and offer.offered is True
+    assert "fix run defers nothing" in ps.deferred_report("fix-F-1", root=git_repo).reasons[0]

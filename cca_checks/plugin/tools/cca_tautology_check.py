@@ -526,16 +526,21 @@ def _planned_p1() -> int:
     verified = state.layers.get("L2.5") or {}
     confirmed = int((verified.get("counts") or {}).get("confirmed") or 0)
     rows, _ = reader(".")
-    mine = [row for row in rows if str(row.get("run_id")) == state.run_id
+    # A fix run whose verdict was carried over has no ledger row: its audit run holds it.
+    carried = verified.get("source") == "carried"
+    owner = state.parent if carried else state.run_id
+    mine = [row for row in rows if str(row.get("run_id")) == owner
             and "verdict" in row and str(row.get("verdict")) == "CONFIRMED"]
     if state.tier not in pipeline_state.core.LIGHT_TIERS and len(mine) < confirmed:
         # L2.5 checked these rows against its counts, so fewer now means the ledger was
         # lost, emptied or rewritten; an absence of rows is not an absence of P1s.
         raise ValueError(
             f"the disposition ledger {pipeline_state.LEDGER} holds {len(mine)} CONFIRMED "
-            f"row(s) for run {state.run_id} but L2.5 confirmed {confirmed}; the zero-proof "
+            f"row(s) for run {owner} but L2.5 confirmed {confirmed}; the zero-proof "
             "claim cannot be checked"
         )
+    if carried:
+        mine = [row for row in mine if row.get("finding_id") == state.finding]
     by_ledger = sum(1 for row in mine if str(row.get("priority", "")).upper() == "P1")
     # The ledger's priority is written by hand and record L2.5 does not check it against L2,
     # so the run's own stored L2 and L2.5 are counted too, and the larger count holds.

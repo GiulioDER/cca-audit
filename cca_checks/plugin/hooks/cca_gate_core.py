@@ -399,6 +399,8 @@ def fixes_owed(state: dict, tree: str | None) -> bool:
 
 
 def required_layers(state: dict, owed: bool) -> tuple[str, ...]:
+    if state.get("ended"):
+        return ()
     req: list[str] = []
     if _hunt(state):
         req.append("L0.4")
@@ -513,6 +515,11 @@ def outstanding(state: dict, tree: str | None) -> list[str]:
     reasons: list[str] = []
     for layer in required_layers(state, owed):
         reasons += _layer_reasons(layer, state, owed, tree)
+    if state.get("ended") and (tree is None or tree != state.get("base_tree")):
+        reasons.append(
+            "this fix run ended without a fix, but the tree is not the one it started from; "
+            "revert what is left of the fix"
+        )
     if state.get("no_fix"):
         base = state.get("base_tree")
         if base and tree and tree != base:
@@ -596,6 +603,8 @@ def commit_reasons(state: dict, tree: str | None) -> list[str]:
     reasons = [PAUSED_REASON] if state.get("paused") else []
     if state.get("no_fix"):
         reasons.append(_NO_FIX_REASON)
+    if state.get("ended"):
+        reasons.append("this fix run ended without a fix, so it has nothing to commit; close it")
     return reasons + outstanding(state, tree)
 
 

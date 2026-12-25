@@ -8,13 +8,18 @@ from the audit run, for that one finding, so what the run owes is the fix and ev
 from __future__ import annotations
 
 import json
+import shlex
+import sys
 from dataclasses import asdict
 
-from . import deferred, fix_queue, landing
+from . import deferred, fix_queue, landing, layer_outputs
 from . import pipeline_state as ps
 
 #: The layers an audit run settles once for all its findings.
 CARRIED = ("L0.4", "L1", "L2", "L2.6", "L3")
+#: How a fix run may end without a fix; each is the status its finding takes in the queue.
+ENDS = ("parked", "blocked", "dropped")
+_SHELL = set("();<>|&")
 
 
 def _audit_summary(root, run_id: str) -> dict:
@@ -189,3 +194,118 @@ def open_run(run_id: str, parent: str, finding: str, *, tier: str, started: str,
         landing.leave(root, *before)
         raise
     return state
+
+
+def test_commands(given: list[str]) -> list[list[str]]:
+    """The commands L5 ran, split into arguments. They run again, without a shell, on the merge of
+    this fix with the open ones, so one that needs a shell is refused here."""
+    if not given:
+        raise ps.RecordRefused(
+            'L5 of this run needs --test-cmd "<command>", once per test command it ran: the commit '
+            "is tested again together with the other open fixes before its pull request opens"
+        )
+    commands = []
+    for text in given:
+        lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        lexer.escape = ""  # a Windows path keeps its backslashes
+        try:
+            words = list(lexer)
+        except ValueError as exc:
+            raise ps.RecordRefused(f"--test-cmd {text!r} cannot be split: {exc}") from exc
+        shell = [w for w in words if set(w) <= _SHELL] + [w for w in words[:1] if "=" in w]
+        if not words or shell:
+            raise ps.RecordRefused(
+                f"--test-cmd {text!r} uses {' '.join(shell) or 'no program'}; it runs without "
+                "a shell, so give one program with its arguments, and --test-cmd again for the next"
+            )
+        commands.append(words)
+    return commands
+
+
+def end(kind: str, reason: str, root=".") -> ps.PipelineState:
+    """End the open fix run without a fix. The run then owes only the revert.
+
+    `parked` needs the attempts its outcome row gives, which the next try is briefed with.
+    `dropped` is the new verdict's to give: STALE, FALSE_POSITIVE or DUPLICATE at L2.5.
+    """
+    state = ps.load(root)
+    if state is None or state.mode != "FIX":
+        raise ps.RecordRefused("no fix run is open; `end-fix` ends one that --mode FIX started")
+    if state.paused:
+        raise ps.RecordRefused(ps._PAUSED)
+    ended = {"as": kind, "reason": reason, "at": ps.core.now()}
+    if kind == "parked":
+        l4 = ps._stored_json(state, "L4", root)
+        try:
+            attempts = deferred.parked_attempts(
+                root, state.run_id, layer_outputs.l4_fixes(l4) if l4 is not None else [])
+        except ValueError as exc:
+            raise ps.RecordRefused(str(exc)) from exc
+        if state.finding not in attempts:
+            raise ps.RecordRefused(
+                f"no parked outcome row of run {state.run_id} names the fix of {state.finding}; "
+                "append it to the ledger with its attempts first (Step 6), so the next try knows "
+                "what failed"
+            )
+        ended["attempts"] = attempts[state.finding]
+    elif kind == "dropped":
+        counts = (state.layers.get("L2.5") or {}).get("counts") or {}
+        if not any(counts.get(k) for k in ("fp", "stale", "duplicate", "prior_fp")):
+            raise ps.RecordRefused(
+                f"{state.finding} is dropped only when L2.5 of this run found it STALE, "
+                "FALSE_POSITIVE or DUPLICATE; end it as parked or blocked"
+            )
+    state.ended = ended
+    ps._write(state, root)
+    return state
+
+
+def close_reasons(state: ps.PipelineState, root) -> list[str]:
+    """Why the commits this fix run made do not let it close: exactly one, or none if it ended."""
+    base = str(state.start_commit)
+    try:
+        made = landing.commits_since(root, base)
+        left = landing.uncommitted(root)
+    except landing.LandingError as exc:
+        return [str(exc)]
+    wanted = 0 if state.ended else 1
+    reasons = [] if made == wanted else [
+        f"it made {made} commits since {base[:12]} and must make {wanted}"]
+    if left:
+        reasons.append(f"uncommitted changes are left in {', '.join(left[:5])}")
+    return reasons
+
+
+def settle(state: ps.PipelineState, root) -> bool:
+    """Give the finding its status as the run closes. True when the run is captured for the bug
+    ledger now: it made a fix that nothing will push. Any other fix is captured once it lands."""
+    parent, finding = str(state.parent), str(state.finding)
+    try:
+        queue = fix_queue.required(root, parent)
+        entry = fix_queue.entry_of(queue, finding)
+        if entry["status"] != "fixing" or entry["fix_run"] != state.run_id:
+            return False
+        if state.ended:
+            fields = {k: state.ended[k] for k in ("reason", "attempts") if k in state.ended}
+            fix_queue.move(root, parent, finding, state.ended["as"], **fields)
+            return False
+        fix_queue.move(root, parent, finding, "committed", commit=landing.head(root))
+    except (fix_queue.QueueError, landing.LandingError) as exc:
+        raise ps.RecordRefused(str(exc)) from exc
+    return bool(queue["local_only"])
+
+
+def skip_aborted(state: ps.PipelineState, reason: str, root) -> str:
+    """Mark the finding of an aborted fix run `skipped`, so it does not hold up the next one.
+
+    Returns a note for the run log. A queue that cannot be changed never stops an abort, which is
+    the way out of a broken run: the note and stderr say so instead.
+    """
+    try:
+        fix_queue.move(root, str(state.parent), str(state.finding), "skipped", reason=reason)
+    except fix_queue.QueueError as exc:
+        print(f"warning: the fix queue was not updated: {exc}", file=sys.stderr)
+        return f"; fix queue not updated: {exc}"
+    return ""

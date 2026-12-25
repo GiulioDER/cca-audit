@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import sys
 
-from . import pipeline_state
+from . import fix_runs, pipeline_state
 
 
 def add_parser(sub) -> None:
@@ -89,6 +89,11 @@ def add_parser(sub) -> None:
     )
     pl_record.add_argument("--root", default=".")
 
+    pl_record.add_argument(
+        "--test-cmd", action="append", default=[], metavar="CMD",
+        help="L5 of a FIX or DEFERRED run: a test command it ran, once per command; run again on "
+             "the merge with the other open fixes. One program with its arguments, no shell")
+
     pl_checkpoint = plsub.add_parser("checkpoint", help="save one L2.5 finding check")
     pl_checkpoint.add_argument("finding_id")
     checkpoint_action = pl_checkpoint.add_mutually_exclusive_group(required=True)
@@ -123,6 +128,14 @@ def add_parser(sub) -> None:
 
     pl_close = plsub.add_parser("close", help="retire a run that passed its gates")
     pl_close.add_argument("--root", default=".")
+
+    pl_end = plsub.add_parser(
+        "end-fix", help="end a FIX run without a fix: parked at the cap, blocked by the "
+                        "architect, or dropped by the new verdict; then revert and close"
+    )
+    pl_end.add_argument("--as", dest="kind", required=True, choices=list(fix_runs.ENDS))
+    pl_end.add_argument("--reason", required=True)
+    pl_end.add_argument("--root", default=".")
 
     pl_deferred = plsub.add_parser(
         "deferred", help="after a run closes: what it deferred, and whether a second pass "
@@ -200,6 +213,7 @@ def run(a) -> int:
                 state = pipeline_state.record(
                     a.layer, status=a.status, detail=a.detail, fixes=a.fixes,
                     counts=counts, output=a.output, root=a.root, tree=tree,
+                    test_cmds=a.test_cmd,
                 )
             except pipeline_state.RecordRefused as exc:
                 print(json.dumps({"refused": a.layer, "reason": str(exc)}), file=sys.stderr)
@@ -277,6 +291,16 @@ def run(a) -> int:
                 print(json.dumps({"refused": "deferred", "reason": str(exc)}), file=sys.stderr)
                 return 2
             print(json.dumps(offer.to_json()))
+            return 0
+
+        if a.pipeline_cmd == "end-fix":
+            try:
+                state = fix_runs.end(a.kind, a.reason, root=a.root)
+            except pipeline_state.RecordRefused as exc:
+                print(json.dumps({"refused": "end-fix", "reason": str(exc)}), file=sys.stderr)
+                return 2
+            print(json.dumps({"ended": state.run_id, "finding": state.finding,
+                              **(state.ended or {})}))
             return 0
 
         if a.pipeline_cmd == "abort":

@@ -53,6 +53,10 @@ def head(root) -> str:
     return _git(root, "rev-parse", "HEAD")
 
 
+def commits_since(root, base: str) -> int:
+    return int(_git(root, "rev-list", "--count", f"{base}..HEAD"))
+
+
 def current_branch(root) -> str | None:
     """The checked out branch; None on a detached HEAD."""
     return _git(root, "branch", "--show-current") or None
