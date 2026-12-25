@@ -18,6 +18,7 @@ import pytest
 from conftest import (
     PARKED_ATTEMPTS,
     append_ledger,
+    batch_run,
     closed_parent,
     finding_id,
     findings_output,
@@ -757,7 +758,7 @@ def test_l3_must_plan_or_defer_every_confirmed_finding(git_repo):
     _to_l2(git_repo, "FAST", 2)
     ps.record("L2.5", counts={"confirmed": 2, "fp": 0, "uncertain": 0, "duplicate": 0},
               output=verdicts_output(git_repo, confirmed=2), root=git_repo)
-    with pytest.raises(ps.RecordRefused, match="either planned or deferred"):
+    with pytest.raises(ps.RecordRefused, match="is planned, queued or deferred"):
         ps.record("L3", counts={"to_fix": 1}, output=plan_output(git_repo, to_fix=1),
                   root=git_repo)
     ps.record("L3", counts={"to_fix": 1, "deferred": 1},
@@ -773,6 +774,7 @@ def test_l3_refuses_an_id_l2_5_did_not_confirm(git_repo):
     _to_l2(git_repo, "FAST", 2)
     ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 1, "duplicate": 0},
               output=verdicts_output(git_repo, confirmed=1, uncertain=1), root=git_repo)
+    batch_run(git_repo)
     plan = write_output(git_repo, {"to_fix": [finding_id(2)], "deferred": []})
     with pytest.raises(ps.RecordRefused, match="did not confirm"):
         ps.record("L3", counts={"to_fix": 1}, output=plan, root=git_repo)
@@ -992,6 +994,7 @@ def test_l3_defers_a_confirmed_p2_but_never_a_p1(git_repo):
     _to_l2(git_repo, "FAST", 2, priorities={"F-1": "P1"})
     ps.record("L2.5", counts=_TWO_CONFIRMED, output=verdicts_output(git_repo, confirmed=2),
               root=git_repo)
+    batch_run(git_repo)
     swapped = write_output(git_repo, {"to_fix": [finding_id(2)], "deferred": [finding_id(1)]})
     with pytest.raises(ps.RecordRefused, match=r"L3 defers F-1 \(P1\)"):
         ps.record("L3", counts={"to_fix": 1, "deferred": 1}, output=swapped, root=git_repo)
