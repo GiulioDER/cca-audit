@@ -364,6 +364,58 @@ def test_start_refuses_and_changes_nothing(git_repo, spoil, finding, why):
     assert git(git_repo, "branch", "--list") == "* master"
 
 
+def test_a_fix_never_starts_from_code_that_lacks_the_audited_commit(git_repo):
+    """The landing is decided at the first fix run, from what is checked out then.
+
+    Red 2026-12-25: against 19304cd, `DID NOT RAISE RecordRefused`: the fix was cut from master,
+    where the audited code does not exist.
+    """
+    publish(git_repo)
+    git(git_repo, "switch", "-qc", "feature")
+    edit(git_repo, "# the feature\n")
+    git(git_repo, "commit", "-qam", "feature")
+    closed_audit(git_repo, ["P2"])
+    git(git_repo, "switch", "-q", "master")
+    with pytest.raises(ps.RecordRefused, match="does not hold the audited commit"):
+        start_fix(git_repo)
+    assert entry(git_repo)["status"] == "pending"
+    assert git(git_repo, "branch", "--show-current") == "master"
+    git(git_repo, "switch", "-q", "feature")
+    assert start_fix(git_repo).finding == "F-1"
+
+
+def test_work_never_lands_on_the_branch_of_an_earlier_fix(git_repo):
+    """After its last fix a queue leaves that fix's branch checked out.
+
+    Red 2026-12-25: against 19304cd, `DID NOT RAISE RecordRefused`; the same for the second refusal
+    with the `refuse_fix_branch` call removed from `_refuse_other_code`.
+    """
+    publish(git_repo)
+    closed_audit(git_repo, ["P2"])
+    start_fix(git_repo)
+    commit_fix(git_repo, "F-1")
+    with pytest.raises(ps.RecordRefused, match="git switch master"):
+        ps.start("STANDARD", run_id="again", root=git_repo)
+    ps.start("STANDARD", run_id="look", no_fix=True, root=git_repo)
+    ps.abort("only looking", root=git_repo)
+    git(git_repo, "switch", "-q", "master")
+    closed_audit(git_repo, ["P2"], run_id="again")
+    git(git_repo, "switch", "-q", "cca/audit/F-1")
+    with pytest.raises(ps.RecordRefused, match="git switch master"):
+        ps.start("", "FIX", parent="again", finding="F-1", run_id="second", root=git_repo)
+
+
+def test_no_pr_given_when_a_queue_is_continued_keeps_its_fixes_local(git_repo):
+    """Red 2026-12-25: against 19304cd, `(False, False) == (True, True)`."""
+    publish(git_repo)
+    closed_audit(git_repo, ["P2", "P2"])
+    fix_queue.update(git_repo, "audit", landing="pr", base=git(git_repo, "rev-parse", "HEAD"),
+                     start_branch="master", local_only=False)
+    start_fix(git_repo, no_pr=True)
+    queue = fix_queue.required(git_repo, "audit")
+    assert (queue["no_pr"], queue["local_only"]) == (True, True)
+
+
 def test_a_finding_id_git_cannot_name_a_branch_by_is_refused(git_repo):
     """Red 2026-12-25: with the name check in `branch_name` disabled, git's own error came back
     instead of this refusal.

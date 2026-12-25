@@ -1733,7 +1733,10 @@ outside `.claude/audits/` (you audited the user's uncommitted diff, say), ask on
 > a commit before them. Commit them first (on a new branch, when you are on the default branch)?
 
 Yes: commit them as their own commit, with a message that describes the user's work and names no
-finding, after `git switch -c <name>` on the default branch. Without a yes, commit nothing: run
+finding, after `git switch -c <name>` on the default branch. The fixes of a branch's own changes are
+commits on that branch, and pushing them pushes every commit below it: when that branch has a pull
+request, say in the question that this commit, and any other they have not pushed, goes up with the
+first fix. Without a yes, commit nothing: run
 `pipeline queue pause --reason "<why>"`, report the queue, and say that `/audit-fix continue` takes it up.
 
 **The loop.** Take the findings one at a time, in the order the queue gives. For each:
@@ -1799,7 +1802,8 @@ be started and the refusal says to skip it; each is named in the report.
    paused).
 2. `python -m cca_checks pipeline queue`: when a queue is `paused` or `stopped`, run `pipeline queue resume
    --run <audit run>`. When two are, ask which.
-3. `python -m cca_checks pipeline queue refresh`. It puts the skipped findings back, and the parked ones
+3. `python -m cca_checks pipeline queue refresh`; given `no-pr`, `pipeline queue refresh --no-pr`, after
+   which these queues publish nothing more. It puts the skipped findings back, and the parked ones
    once, and prints one action per finding that can move now. Run each action's `command`: `fix` opens a
    fix run (the loop, from step 1), `check` tests a waiting fix again now that a pull request it waited
    for has merged or closed (the loop, from step 5), and `update` merges the default branch into an open

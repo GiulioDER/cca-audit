@@ -469,6 +469,9 @@ def start(tier: str, mode: str = "DIFF", *, no_fix: bool = False, run_id: str = 
         )
     if mode != "FIX":
         _refuse_over_open_queue(root)
+        if not no_fix:
+            from . import fix_runs
+            fix_runs.refuse_fix_branch(root)
     stamp = core.now()
     new_id = run_id or stamp.replace(":", "").replace("-", "")
     if (deferred.runs_dir(root) / new_id / "summary.json").exists():
@@ -487,7 +490,8 @@ def start(tier: str, mode: str = "DIFF", *, no_fix: bool = False, run_id: str = 
     if mode == "FIX":
         from . import fix_runs
         state = fix_runs.open_run(new_id, parent, finding, tier=tier, started=stamp,
-                                  client=client, owner_session=owner_session, root=root)
+                                  client=client, owner_session=owner_session, no_pr=no_pr,
+                                  root=root)
         _registry("register", root, state.run_id)
         return state
     where = None
@@ -1923,8 +1927,8 @@ def _write_queue(state: PipelineState, root) -> None:
     prior = parent.get("prior_attempts", {})
     fix_queue.create(
         root, state.run_id, [{**rows[i], "prior_attempts": prior.get(i)} for i in queued],
-        no_pr=state.no_pr, owner_session=state.owner_session, batch=batch,
-        landing=state.landing)
+        no_pr=state.no_pr, owner_session=state.owner_session, audited=state.start_commit,
+        batch=batch, landing=state.landing)
 
 
 def close(root: str | pathlib.Path = ".") -> pathlib.Path | None:

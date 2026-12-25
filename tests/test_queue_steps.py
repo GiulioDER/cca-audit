@@ -282,6 +282,21 @@ def test_refresh_leaves_a_stopped_queue_stopped(repo):
     assert entry(repo)["status"] == "skipped"
 
 
+def test_refresh_with_no_pr_offers_nothing_that_publishes(repo):
+    """`/audit-fix continue no-pr`, on a queue that was publishing.
+
+    Red 2026-12-25: with the `keep_local` call in `refresh` removed, and with its `local_only`
+    branch removed, `check` and `update` actions were listed too.
+    """
+    queue(repo, "waiting", "pr_open", "pending", waits_for=[7])
+    github = GitHub(n7={"state": "MERGED"}, n2={"state": "OPEN", "mergeable": "CONFLICTING"})
+    done = queue_steps.refresh(repo, no_pr=True, run=github)
+    assert [(a["finding"], a["action"]) for a in done] == [("F-3", "fix")]
+    kept = fix_queue.required(repo, "audit")
+    assert (kept["no_pr"], kept["local_only"]) == (True, True)
+    assert queue_steps.check(repo, "F-1", run=github)["verdict"] == "local"
+
+
 def test_refresh_names_the_open_pull_requests_in_conflict(repo):
     """Red 2026-12-25: with the state ignored in `refresh`, the merged pull request was named
     too.
@@ -336,6 +351,7 @@ def test_the_command_line_reaches_every_step(repo, capsys):
     assert run("resume")[1]["paused"] is None
     assert run("stop", "--reason", "enough")[1]["stopped"]["reason"] == "enough"
     assert run("refresh") == (0, {"actions": []})
+    assert run("refresh", "--no-pr") == (0, {"actions": []})
     code, refused = run("check", "F-2")
     assert (code, refused["refused"]) == (2, "queue check")
     assert "F-2 is pending in run audit" in refused["reason"]

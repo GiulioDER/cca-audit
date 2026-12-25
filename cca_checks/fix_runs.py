@@ -71,6 +71,33 @@ def _refuse_uncommitted(root) -> None:
         )
 
 
+def refuse_fix_branch(root) -> None:
+    """Refuse to start other work on the branch one queued fix was made on: its commits would
+    land in that fix's pull request."""
+    for queue in fix_queue.all_queues(root):
+        if queue["landing"] != "pr":
+            continue
+        branch = landing.current_branch(root)
+        if branch is not None and branch in [e["branch"] for e in queue["entries"]]:
+            back = queue["start_branch"] or f"--detach {queue['base']}"
+            raise ps.RecordRefused(
+                f"{branch} is checked out, the branch of one fix of run {queue['run_id']}, and "
+                f"what this run fixes would land on it; go back with `git switch {back}` and start "
+                "again")
+
+
+def _refuse_other_code(root, queue: dict) -> None:
+    """The first fix run decides where the fixes land from what is checked out, so that must be
+    the audited code, or later work on top of it."""
+    refuse_fix_branch(root)
+    audited = queue["audited"]
+    if audited is not None and not landing.is_ancestor(root, audited, "HEAD"):
+        raise ps.RecordRefused(
+            f"what is checked out does not hold the audited commit {audited[:12]}, so the findings "
+            f"of run {queue['run_id']} may not be in it; switch to the branch that was audited and "
+            "start again")
+
+
 def landing_of_deferred(run_id: str, *, no_pr: bool, root) -> dict:
     """Where a DEFERRED run's P3 commit and its queue will land, as `landing.Landing` holds it."""
     _refuse_uncommitted(root)
@@ -146,7 +173,8 @@ def _same_file(root, before: str | None, after: str | None, file: str) -> bool:
 
 
 def open_run(run_id: str, parent: str, finding: str, *, tier: str, started: str,
-             client: str | None, owner_session: str | None, root) -> ps.PipelineState:
+             client: str | None, owner_session: str | None, no_pr: bool,
+             root) -> ps.PipelineState:
     """Open the fix run of `finding`, on the branch its fix lands on.
 
     Every refusal comes before the checkout or the queue changes; a failure after that puts the
@@ -160,9 +188,12 @@ def open_run(run_id: str, parent: str, finding: str, *, tier: str, started: str,
         landing.branch_name(root, parent, finding)
         _refuse_uncommitted(root)
         if queue["landing"] is None:
-            where = landing.decide(root, no_pr=queue["no_pr"])
+            _refuse_other_code(root, queue)
+            where = landing.decide(root, no_pr=no_pr or queue["no_pr"])
             queue = fix_queue.update(root, parent, landing=where.kind, base=where.base,
                                      start_branch=where.start_branch, local_only=where.local_only)
+        if no_pr:
+            queue = fix_queue.keep_local(root, parent)
         before = landing.current_branch(root), landing.head(root)
         branch = _enter(root, queue, entry)
     except (fix_queue.QueueError, landing.LandingError) as exc:

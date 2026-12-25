@@ -718,7 +718,7 @@ def test_stale_is_refused_outside_a_deferred_run(git_repo):
     _check_counts; failed at pytest.raises (DID NOT RAISE RecordRefused).
     """
     _to_l2(git_repo, "FAST", 2)
-    with pytest.raises(ps.RecordRefused, match="--stale is for a DEFERRED run only"):
+    with pytest.raises(ps.RecordRefused, match="--stale is for a DEFERRED or FIX run only"):
         ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
                                   "stale": 1},
                   output=verdicts_output(git_repo, confirmed=1, stale=1), root=git_repo)

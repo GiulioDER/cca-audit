@@ -20,6 +20,8 @@ _LOCAL_DEFAULTS = ("refs/heads/main", "refs/heads/master")
 _CAN_PUSH = ("ADMIN", "MAINTAIN", "WRITE")
 #: A fix's branch is printed inside shell commands, and git allows `;` and `$` in a name.
 _PLAIN = re.compile(r"[A-Za-z0-9._/-]+")
+#: Every path of the repository but for the run's own files.
+_USERS_FILES = (":(top)", ":(exclude).claude/audits")
 
 
 class LandingError(ValueError):
@@ -71,8 +73,7 @@ def current_branch(root) -> str | None:
 
 def uncommitted(root) -> list[str]:
     """Changed and untracked paths anywhere in the repository, but for the run's own files."""
-    out = _git(root, "status", "--porcelain", "--untracked-files=all", "--", ":(top)",
-               ":(exclude).claude/audits")
+    out = _git(root, "status", "--porcelain", "--untracked-files=all", "--", *_USERS_FILES)
     return [line[2:].strip() for line in out.splitlines()]
 
 
@@ -172,7 +173,9 @@ def enter_branch(root, run_id: str, finding: str, base: str) -> str:
 def leave(root, branch: str | None, commit: str, *, discard: bool = False) -> None:
     """Check out what was checked out before: `branch`, or `commit` on a detached HEAD.
 
-    `discard` throws away changes to tracked files, for a caller that found none before."""
-    force = ("--discard-changes",) if discard else ()
+    `discard` throws away changes to the tracked files `uncommitted` looks at, for a caller that
+    found none before. The run's own files are not among them, so they keep theirs."""
+    if discard:
+        _git(root, "restore", "--source=HEAD", "--staged", "--worktree", "--", *_USERS_FILES)
     where = (branch,) if branch is not None else ("--detach", commit)
-    _git(root, "switch", "--quiet", *force, *where)
+    _git(root, "switch", "--quiet", *where)

@@ -155,16 +155,19 @@ def _fix_command(queue: dict, entry: dict) -> str:
     return f"start --mode FIX --from {queue['run_id']} --finding {entry['id']}"
 
 
-def refresh(root, run: Runner = gh) -> list[dict]:
+def refresh(root, *, no_pr: bool = False, run: Runner = gh) -> list[dict]:
     """What can move now, one action per finding, for `/audit-fix continue`.
 
     A skipped finding goes back in the queue, and a parked one does once. A waiting fix is checked
     again when a pull request it waits for has merged or closed, and an open pull request that a
-    merge left conflicting is updated.
+    merge left conflicting is updated. Neither is offered for a queue that publishes nothing,
+    which `no_pr` makes of every queue that was not stopped.
     """
     _refuse_open_run(root)
     actions = []
     for queue in fix_queue.all_queues(root):
+        if no_pr and not queue["stopped"]:
+            queue = fix_queue.keep_local(root, queue["run_id"])
         for entry in queue["entries"]:
             here = (entry["id"], "--run", queue["run_id"])
             again = entry["status"] == "skipped" or (
@@ -174,6 +177,8 @@ def refresh(root, run: Runner = gh) -> list[dict]:
             if entry["status"] == "pending" or again:
                 if not queue["stopped"]:
                     actions.append(_action(queue, entry, "fix", _fix_command(queue, entry)))
+            elif queue["local_only"]:
+                continue
             elif entry["status"] == "waiting":
                 states = [_pull_request(root, n, run, "state").get("state")
                           for n in entry["waits_for"]]

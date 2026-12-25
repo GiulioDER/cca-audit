@@ -37,7 +37,7 @@ def _queue_step(a):
     if a.step == "opened":
         return {"opened": queue_steps.opened(a.root, a.finding, a.pr, run_id=a.run)}
     if a.step == "refresh":
-        return {"actions": queue_steps.refresh(a.root)}
+        return {"actions": queue_steps.refresh(a.root, no_pr=a.no_pr)}
     if a.step == "update":
         return queue_steps.update(a.root, a.finding, run_id=a.run)
     if a.step == "skip":
@@ -187,6 +187,9 @@ def add_parser(sub) -> None:
         if name == "check":
             step.add_argument("--tests-unavailable", default="", metavar="WHY",
                               help="merge without running the tests, which cannot run here")
+        if name == "refresh":
+            step.add_argument("--no-pr", action="store_true",
+                              help="publish nothing more for these queues")
         if name == "opened":
             step.add_argument("--pr", type=int, required=True)
         # The value given before the action holds unless it is given again after it.

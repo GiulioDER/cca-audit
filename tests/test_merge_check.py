@@ -180,6 +180,24 @@ def test_the_checkout_is_restored_after_a_crash(repo, monkeypatch):
     assert not (repo / ".git" / "MERGE_HEAD").exists()
 
 
+def test_the_audits_own_files_survive_when_the_repository_tracks_them(git_repo_tracking_claude):
+    """`uncommitted` leaves them out, so nothing else would say they are lost.
+
+    Red 2026-12-25: against 19304cd, the log was `old` again, without the line a close adds.
+    """
+    repo = git_repo_tracking_claude
+    _git(repo, "branch", "-M", "master")
+    log = repo / ".claude" / "audits" / "EXECUTION_LOG.md"
+    log.parent.mkdir(parents=True)
+    change(repo, {".claude/audits/EXECUTION_LOG.md": "old\n", "app.py": FIRST})
+    _git(repo, "tag", "base")
+    entry = fix(repo, "F-1", {"app.py": SAME_LINE}, cmds=[python(
+        "import pathlib; pathlib.Path('app.py').write_text('a test left this')")])
+    log.write_text("old\nclosed\n", encoding="utf-8")
+    assert try_merge(repo, entry).verdict == "clean"
+    assert log.read_text(encoding="utf-8") == "old\nclosed\n"
+
+
 def test_uncommitted_work_is_never_thrown_away(repo):
     """Red 2026-12-25: with the check in `kept_checkout` disabled, git refused for another reason
     and the message did not match.

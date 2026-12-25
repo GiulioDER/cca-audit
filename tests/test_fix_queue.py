@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from cca_checks import fix_queue
@@ -96,6 +98,34 @@ def test_a_damaged_queue_file_is_refused_by_name(tmp_path, text):
         fix_queue.load(tmp_path, "audit")
     with pytest.raises(fix_queue.QueueError, match=r"runs/audit/queue\.json"):
         fix_queue.unfinished(tmp_path)
+
+
+@pytest.mark.parametrize("where", ["queue", "entry"])
+def test_a_queue_that_lost_a_field_is_refused_by_name(tmp_path, where):
+    """Every field is read without a default somewhere, so each one missing must be refused.
+
+    Red 2026-12-25: against 19304cd, both cases `DID NOT RAISE QueueError`.
+    """
+    whole = _queue(tmp_path)
+    for field in whole if where == "queue" else whole["entries"][0]:
+        damaged = json.loads(json.dumps(whole))
+        del (damaged if where == "queue" else damaged["entries"][0])[field]
+        fix_queue.path(tmp_path, "audit").write_text(json.dumps(damaged), encoding="utf-8")
+        with pytest.raises(fix_queue.QueueError, match=r"runs/audit/queue\.json"):
+            fix_queue.load(tmp_path, "audit")
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("paused", True), ("stopped", "yes"), ("waits_for", 7), ("test_cmds", "pytest"),
+    ("retried", "no"), ("local_only", "yes"),
+])
+def test_a_field_of_the_wrong_kind_is_refused_by_name(tmp_path, field, value):
+    """Red 2026-12-25: against 19304cd, every case `DID NOT RAISE QueueError`."""
+    queue = _queue(tmp_path)
+    (queue if field in queue else queue["entries"][0])[field] = value
+    fix_queue.save(tmp_path, queue)
+    with pytest.raises(fix_queue.QueueError, match=field):
+        fix_queue.load(tmp_path, "audit")
 
 
 def test_a_stopped_queue_is_not_unfinished(tmp_path):

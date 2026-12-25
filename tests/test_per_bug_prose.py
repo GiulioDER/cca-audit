@@ -83,6 +83,20 @@ def test_a_fix_does_not_append_its_test_where_the_next_one_will():
     assert "never at the end of the file" in _section("## The fix queue")
 
 
+def test_continue_passes_no_pr_on():
+    """`refresh` is the one step every `continue` runs, a waiting fix alone included.
+    Red 2026-12-25: failed at its assertion against the section as of 19304cd.
+    """
+    assert "pipeline queue refresh --no-pr" in _section("## The fix queue")
+
+
+def test_the_user_hears_that_their_commits_are_pushed_with_the_fixes():
+    """A fix on the user's own branch cannot be pushed without the commits below it.
+    Red 2026-12-25: failed at its assertion against the section as of 19304cd.
+    """
+    assert "every commit below it" in _section("## The fix queue")
+
+
 def test_uncommitted_work_is_committed_only_after_one_question():
     loop = _section("## The fix queue")
     assert "Commit them first" in loop

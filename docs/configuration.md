@@ -141,6 +141,7 @@ Where a fix lands is decided when the first one starts:
 
 Pushing needs an `origin` on GitHub, `gh` signed in, and write permission on the repository. With any
 of them missing, or with the `no-pr` argument, every fix stays a local commit and the report says so.
+`/audit-fix continue no-pr` does the same for a queue that was publishing, from then on.
 
 ### Fix audit files (L5.4)
 
