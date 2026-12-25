@@ -62,6 +62,33 @@ def test_an_unlinked_run_is_superseded_by_rows_keyed_by_its_squash_merge(_privat
     assert (root / "recorded").is_dir()
 
 
+def test_an_unlinked_run_whose_own_commit_reached_master_is_superseded(_private_bugs_dir,
+                                                                       tmp_path):
+    """Invariant: a run commit that is on master as it was made, with no squash, is its own
+    merge. Its unlinked rows are still replaced by evidenced rows with ids of their own, each fix
+    counts once, and a second relink of the same record adds nothing.
+
+    Red 2026-12-25: d7ee61e, where the new row took the unlinked row's ordinal and so its id;
+    failed at `assert (rep.rows, rep.rows_written) == (2, 2)` (got (2, 0)).
+    """
+    root = _private_bugs_dir
+    repo = make_repo(tmp_path / "repo")
+    run = commit(repo, "a.py", "x = 1\n", RUN_MSG, date="2026-10-13T10:00:00+00:00")
+    publish(repo)
+    folder = pending_record(root, tmp_path, "r1", captured="2026-10-13T10:00:00Z", commit=run)
+    unlinked.record_unlinked(root, write=True, now=NOW)
+    old = {r.bug_id for r in _bugs(root)}
+    rep = relink.relink(root, [repo], write=True, now=NOW)
+    assert (rep.rows, rep.rows_written) == (2, 2)
+    new = [r for r in _bugs(root) if r.bug_id not in old]
+    assert {r.supersedes for r in new} == old
+    assert all(r.evidence["fixed"] == EVIDENCED and r.fix_commit == run for r in new)
+    rows, _ = read_ledger(root)
+    assert stats.summarize(rows)["fixes"] == 2
+    (root / "recorded" / folder.name).rename(root / unlinked.UNLINKED / folder.name)
+    assert relink.relink(root, [repo], write=True, now=NOW).rows == 0
+
+
 def test_a_matching_subject_with_a_different_body_links_nothing(_private_bugs_dir, tmp_path):
     """Invariant: only the whole message links. A squash section with the run's subject but other
     bullets (another run with a generic subject) leaves the run unmatched, writing nothing.

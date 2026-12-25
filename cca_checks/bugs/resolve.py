@@ -170,6 +170,11 @@ class _Ordinals:
         held = self.own[(key, row.run_id)]
         if held:
             return held.pop(0)
+        return self.fresh(row)
+
+    def fresh(self, row: BugRow) -> int:
+        """The smallest ordinal no row holds, not even this run's: for a row replacing one."""
+        key = _key(row.project, row.fix_commit, row.finding_id)
         k = 1
         while k in self.taken[key]:
             k += 1
