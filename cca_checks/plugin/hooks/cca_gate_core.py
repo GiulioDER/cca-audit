@@ -44,7 +44,7 @@ TIERS = ("FAST", "STANDARD", "DEEP", "LITE")
 #: LITE is the single agent tier (`/cca-lite`): its L2.5 verdicts are re-settled by the tools
 #: at record time instead of by fp-check, and the tool layers L5.4 and L5.6 stand in for L6.
 LIGHT_TIERS = ("FAST", "LITE")
-MODES = ("DIFF", "HUNT", "DEFERRED")
+MODES = ("DIFF", "HUNT", "DEFERRED", "FIX")
 APPROVING_VERDICT = "APPROVED"
 #: The command that records each tool layer. The package's own copy of each tool, so a
 #: stale `.claude/tools/` from an older install can never be the one that runs.
@@ -373,6 +373,11 @@ def _hunt(state: dict) -> bool:
     return str(state.get("mode", "DIFF")).upper() == "HUNT"
 
 
+def _judges_cells(state: dict) -> bool:
+    """Whether L2.6 is owed: the scorecard judges an audit once, not each fix run of it."""
+    return _std(state) and str(state.get("mode", "DIFF")).upper() != "FIX"
+
+
 def _int(value) -> int:
     try:
         return int(value or 0)
@@ -398,7 +403,7 @@ def required_layers(state: dict, owed: bool) -> tuple[str, ...]:
     if _hunt(state):
         req.append("L0.4")
     req += ["L1", "L2", "L2.5"]
-    if _std(state):
+    if _judges_cells(state):
         req.append("L2.6")
     if not state.get("no_fix"):
         req.append("L3")
@@ -429,7 +434,7 @@ def predecessors(layer: str, state: dict, owed: bool) -> tuple[str, ...]:
         "L2": ("L1",),
         "L2.5": ("L2",),
         "L2.6": ("L2.5",),
-        "L3": ("L2.5", "L2.6") if std else ("L2.5",),
+        "L3": ("L2.5", "L2.6") if _judges_cells(state) else ("L2.5",),
         "L4": ("L3",),
         "L5": ("L4",),
         "L5.4": ("L5",),

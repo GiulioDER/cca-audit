@@ -23,15 +23,20 @@ def add_parser(sub) -> None:
     pl_start = plsub.add_parser(
         "start", help="open a run (call at Step 0.6, once the tier is known)"
     )
-    pl_start.add_argument("--tier", required=True, choices=sorted(pipeline_state.TIERS))
+    pl_start.add_argument("--tier", default="", choices=sorted(pipeline_state.TIERS),
+                          help="required but for --mode FIX, which takes its audit run's")
     pl_start.add_argument("--mode", default="DIFF", choices=list(pipeline_state.MODES))
     pl_start.add_argument("--base", default="HEAD",
                           help="the revision the audited diff is taken against (HEAD~N for "
                                "`commit N`); stored as the run's base_commit. Refused with "
                                "--mode DEFERRED, which takes its parent's base")
     pl_start.add_argument("--from", dest="parent", default="",
-                          help="--mode DEFERRED only: the completed run (or commit:<sha>) "
-                               "whose deferred findings this run takes")
+                          help="--mode DEFERRED: the completed run (or commit:<sha>) whose "
+                               "deferred findings this run takes. --mode FIX: the audit run "
+                               "whose queue holds the finding")
+    pl_start.add_argument("--finding", default="",
+                          help="--mode FIX only: the queued finding this run fixes, the next "
+                               "one `pipeline queue` names")
     pl_start.add_argument("--no-fix", action="store_true")
     pl_start.add_argument("--no-pr", action="store_true",
                           help="keep every fix of this audit a local commit: push nothing")
@@ -153,10 +158,13 @@ def run(a) -> int:
     try:
         if a.pipeline_cmd == "start":
             try:
+                if not a.tier and a.mode != "FIX":
+                    raise pipeline_state.RecordRefused(
+                        "--tier is required; only a FIX run takes its audit run's")
                 state = pipeline_state.start(
                     a.tier, a.mode, no_fix=a.no_fix, run_id=a.run_id, base=a.base,
                     parent=a.parent, root=a.root, client=a.client, auditors=a.auditor,
-                    profile=a.profile, no_pr=a.no_pr,
+                    profile=a.profile, no_pr=a.no_pr, finding=a.finding,
                 )
             except pipeline_state.RecordRefused as exc:
                 print(json.dumps({"refused": "start", "reason": str(exc)}), file=sys.stderr)

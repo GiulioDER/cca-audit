@@ -19,7 +19,8 @@ STATUSES = ("pending", "fixing", "committed", "pr_open", "waiting", "parked", "b
             "skipped", "dropped")
 _MOVES = {
     "pending": ("fixing", "skipped"),
-    "fixing": ("committed", "parked", "blocked", "dropped", "skipped"),
+    # To itself: a fix run whose state file was lost is started again.
+    "fixing": ("fixing", "committed", "parked", "blocked", "dropped", "skipped"),
     "committed": ("pr_open", "waiting", "pending", "blocked"),
     "waiting": ("pr_open", "pending", "blocked", "skipped"),
     "skipped": ("pending",),
@@ -57,19 +58,22 @@ def _entry(finding: dict) -> dict:
 
 
 def create(root, run_id: str, findings: list[dict], *, no_pr: bool, owner_session: str | None,
-           batch: dict | None = None) -> dict:
+           batch: dict | None = None, landing: dict | None = None) -> dict:
     """Write the queue of `run_id`: P1 first, then the given order.
 
     `batch` is the one commit a deferred run made of its P3 fixes, which lands like a finding:
-    its `fix_run`, `commit` and `branch`, stored as the entry `P3`.
+    its `fix_run`, `commit` and `branch`, stored as the entry `P3`; `landing` is where that run
+    decided its fixes land. Any other queue decides at its first fix run.
     """
+    where = landing or {}
     entries = [_entry(f) for f in sorted(findings, key=lambda f: _ORDER.get(f["priority"], 2))]
     if batch is not None:
         entries.insert(0, {**_entry({"id": "P3", "priority": "P3"}), "status": "committed",
                            **batch})
     queue = {
-        "schema": SCHEMA, "run_id": run_id, "landing": None, "base": None, "start_branch": None,
-        "local_only": None, "no_pr": no_pr, "owner_session": owner_session,
+        "schema": SCHEMA, "run_id": run_id, "landing": where.get("kind"),
+        "base": where.get("base"), "start_branch": where.get("start_branch"),
+        "local_only": where.get("local_only"), "no_pr": no_pr, "owner_session": owner_session,
         "stop_refusals": 0, "stop_logged": False, "paused": None, "stopped": None,
         "entries": entries,
     }

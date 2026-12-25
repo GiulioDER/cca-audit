@@ -1,0 +1,114 @@
+"""Where a fix lands: which branch it is made on, and whether anything may be pushed."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+from conftest import _git
+
+from cca_checks import landing
+from cca_checks.bugs.github import GhError
+
+
+def published(repo, *, github=False) -> str:
+    """Make HEAD the tip of the remote's default branch; returns its sha."""
+    head = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "branch", "-M", "master")
+    _git(repo, "update-ref", "refs/remotes/origin/master", head)
+    if github:
+        _git(repo, "remote", "add", "origin", "https://github.com/owner/name.git")
+    return head
+
+
+def commit(repo, name="app.py", text="x = 2\n") -> str:
+    (repo / name).write_text(text, encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", f"change {name}")
+    return _git(repo, "rev-parse", "HEAD")
+
+
+def permission(value):
+    return lambda args: json.dumps({"viewerPermission": value})
+
+
+def test_code_on_the_default_branch_lands_as_pull_requests(git_repo):
+    head = published(git_repo)
+    assert landing.decide(git_repo) == landing.Landing("pr", head, "master", True)
+
+
+def test_a_branch_ahead_of_the_default_lands_as_commits(git_repo):
+    published(git_repo)
+    _git(git_repo, "switch", "-qc", "feature")
+    head = commit(git_repo)
+    assert landing.decide(git_repo) == landing.Landing("commit", head, "feature", True)
+
+
+def test_unpushed_work_on_the_default_branch_itself_is_refused(git_repo):
+    published(git_repo)
+    commit(git_repo)
+    with pytest.raises(landing.LandingError, match="git switch -c"):
+        landing.decide(git_repo)
+
+
+def test_a_detached_head_off_the_default_branch_is_refused(git_repo):
+    published(git_repo)
+    _git(git_repo, "switch", "-q", "--detach")
+    assert landing.decide(git_repo).start_branch is None
+    commit(git_repo)
+    with pytest.raises(landing.LandingError, match="detached"):
+        landing.decide(git_repo)
+
+
+def test_a_repository_without_a_remote_gives_each_fix_a_local_branch(git_repo):
+    _git(git_repo, "branch", "-M", "trunk")
+    found = landing.decide(git_repo)
+    assert (found.kind, found.local_only) == ("pr", True)
+
+
+def test_write_permission_is_what_allows_a_push(git_repo):
+    published(git_repo, github=True)
+    asked = []
+
+    def run(args):
+        asked.append(args)
+        return json.dumps({"viewerPermission": "WRITE"})
+
+    assert landing.decide(git_repo, run=run).local_only is False
+    assert asked == [["repo", "view", "owner/name", "--json", "viewerPermission"]]
+    assert landing.decide(git_repo, no_pr=True, run=run).local_only is True
+    assert landing.decide(git_repo, run=permission("READ")).local_only is True
+
+
+@pytest.mark.parametrize("answer", [GhError("not signed in"), "not json", "[]"])
+def test_no_answer_from_github_keeps_fixes_local(git_repo, answer):
+    published(git_repo, github=True)
+
+    def run(args):
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    assert landing.decide(git_repo, run=run).local_only is True
+
+
+def test_uncommitted_names_every_change_but_the_runs_own_files(git_repo_tracking_claude):
+    repo = git_repo_tracking_claude
+    audits = repo / ".claude" / "audits"
+    audits.mkdir(parents=True)
+    (audits / "run-state.json").write_text("{}", encoding="utf-8")
+    assert landing.uncommitted(repo) == []
+    (repo / "app.py").write_text("x = 3\n", encoding="utf-8")
+    (repo / "notes.txt").write_text("mine\n", encoding="utf-8")
+    assert sorted(landing.uncommitted(repo)) == ["app.py", "notes.txt"]
+
+
+def test_a_branch_that_holds_an_earlier_try_is_left_alone(git_repo):
+    base = published(git_repo)
+    assert landing.enter_branch(git_repo, "audit", "F-1", base) == "cca/audit/F-1"
+    landing.leave(git_repo, "master", base)
+    assert landing.enter_branch(git_repo, "audit", "F-1", base) == "cca/audit/F-1"
+    tried = commit(git_repo)
+    assert landing.enter_branch(git_repo, "audit", "F-1", base) == "cca/audit/F-1-2"
+    assert landing.head(git_repo) == base
+    assert _git(git_repo, "rev-parse", "cca/audit/F-1") == tried
