@@ -6,7 +6,11 @@ to recorded/ after its rows are appended, or to abandoned/ when every PR has bee
 unmerged for more than a day. Append-only end to end: a rerun after any crash appends
 nothing new, and a bug a backfill already recorded under the same merge is reported as
 `already_backfilled` instead of counted twice. A record kept in pending/ for longer than
-`stale_days`, whether waiting, unknown or incomplete, is listed as stale.
+`stale_days`, whether waiting, foreign, unknown or incomplete, is listed as stale.
+
+A run on a repository of no allowed owner is `foreign`, not `unknown`: no later run of this
+module can answer it otherwise, and `unknown` makes the command exit 3, on which the hourly
+worker skips `relink` and `record-unlinked`, the steps that clear such a record.
 
 A record folder may be unfinished (a capture that crashed before writing meta.json) or
 hostile (a harvested copy), so its meta.json is checked before anything reaches gh, and
@@ -40,6 +44,7 @@ class ResolveReport:
     recorded: list[str] = field(default_factory=list)
     abandoned: list[str] = field(default_factory=list)
     waiting: list[str] = field(default_factory=list)
+    foreign: list[str] = field(default_factory=list)
     unknown: list[str] = field(default_factory=list)
     stale: list[str] = field(default_factory=list)
     incomplete: list[str] = field(default_factory=list)
@@ -247,6 +252,9 @@ def resolve(root: Path, *, write: bool, run: github.Runner | None = None,
             report.abandoned.append(folder.name)
             if write:
                 _move(folder, root, ABANDONED)
+        elif isinstance(got, github.Foreign):
+            report.foreign.append(f"{folder.name}: {got.reason}")
+            _stale(report, folder, meta, "foreign", now, stale_days)
         elif isinstance(got, github.Unknown):
             report.unknown.append(f"{folder.name}: {got.reason}")
             _stale(report, folder, meta, "unknown", now, stale_days)

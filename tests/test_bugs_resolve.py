@@ -233,6 +233,55 @@ def test_a_malformed_run_file_stops_only_its_own_record(_private_bugs_dir, tmp_p
     assert f"widgets:{MERGE_SHA[:12]}:BUG-001" in ids  # the good run keeps ordinal 1
 
 
+def _in_repo(folder, repo):
+    meta = json.loads((folder / "meta.json").read_text())
+    (folder / "meta.json").write_text(json.dumps({**meta, "repo": repo}))
+    return folder
+
+
+def test_a_foreign_repository_is_reported_and_exits_0(_private_bugs_dir, tmp_path, capsys,
+                                                      monkeypatch):
+    """Invariant: a run on a repository of no allowed owner is listed under `foreign`, goes
+    stale, stays in pending/ and exits 0. No later tick can answer it otherwise, and exit 3
+    makes the hourly worker skip `relink` and `record-unlinked` for every other run.
+
+    Red 2026-12-25: 25a0f9a, which listed it as unknown; failed at
+    `assert (code, report["unknown"]) == (0, [])` (code 3)."""
+    from cca_checks.bugs.__main__ import main
+    root = _private_bugs_dir
+    folder = _in_repo(pending_record(root, tmp_path, "theirs"), "stranger/widgets")
+    import cca_checks.bugs.resolve as rs
+    monkeypatch.setattr(rs, "DEFAULT_RUNNER", lambda args: pytest.fail(f"gh called: {args}"))
+    code = main(["resolve", "--write", "--json"])
+    report = json.loads(capsys.readouterr().out)
+    assert (code, report["unknown"]) == (0, [])
+    assert [x.split(":")[0] for x in report["foreign"]] == [folder.name]
+    assert report["stale"] == [f"{folder.name}: foreign since 2026-10-13T10:00:00Z"]
+    assert folder.exists() and report["rows_written"] == 0
+
+
+def test_a_foreign_repository_does_not_hide_a_gh_failure(_private_bugs_dir, tmp_path, capsys,
+                                                         monkeypatch):
+    """Invariant: beside a foreign run, a run GitHub did not answer for still exits 3,
+    and only that run is unknown.
+
+    Red 2026-12-25: 25a0f9a; failed at the last assert (the foreign run was unknown too)."""
+    from cca_checks.bugs.__main__ import main
+    root = _private_bugs_dir
+    _in_repo(pending_record(root, tmp_path, "theirs"), "stranger/widgets")
+    ours = pending_record(root, tmp_path, "ours", commit="b" * 40)
+    import cca_checks.bugs.github as g
+    import cca_checks.bugs.resolve as rs
+
+    def broken(args):
+        raise g.GhError("gh: not logged in")
+
+    monkeypatch.setattr(rs, "DEFAULT_RUNNER", broken)
+    code = main(["resolve", "--write", "--json"])
+    unknown = json.loads(capsys.readouterr().out)["unknown"]
+    assert (code, [x.split(":")[0] for x in unknown]) == (3, [ours.name])
+
+
 def test_incomplete_alone_exits_0(_private_bugs_dir, tmp_path, capsys):
     """R3. Invariant: an incomplete record is reported but does not make the worker retry.
 

@@ -42,7 +42,14 @@ class Abandoned:
 
 
 @dataclass(frozen=True)
+class Foreign:
+    """The run's repository belongs to no allowed owner: an answer, and the same one every time."""
+    reason: str
+
+
+@dataclass(frozen=True)
 class Unknown:
+    """GitHub did not answer, or answered with something unusable: worth asking again."""
     reason: str
 
 
@@ -142,7 +149,8 @@ def _commit_missing(exc: GhError) -> bool:
     return any(mark in text for mark in ("No commit found", "HTTP 422", "HTTP 404"))
 
 
-Answer = Merge | Waiting | Abandoned | Unknown
+Judged = Merge | Waiting | Abandoned | Unknown  # what GitHub said of one repository
+Answer = Judged | Foreign
 
 
 def _merged_before(pull: dict, moment: datetime) -> bool:
@@ -151,7 +159,7 @@ def _merged_before(pull: dict, moment: datetime) -> bool:
 
 
 def _judge(repo: str, commit: str, hits: set[int] | None, run: Runner,
-           not_before: datetime | None, now: datetime) -> Answer | None:
+           not_before: datetime | None, now: datetime) -> Judged | None:
     """One repository's answer; None for a searched one that does not hold the commit.
 
     `hits` is None for the repository a record names itself, and otherwise the numbers
@@ -197,7 +205,7 @@ def _judge(repo: str, commit: str, hits: set[int] | None, run: Runner,
 
 def lookup(repo: str | None, commit: str, run: Runner = gh, *,
            not_before: datetime | None = None, now: datetime | None = None) -> Answer:
-    """Merge, Waiting, Abandoned or Unknown for the pull request holding `commit`.
+    """Merge, Waiting, Abandoned, Foreign or Unknown for the pull request holding `commit`.
 
     `not_before` is when the run closed: a PR merged earlier cannot hold this run's work
     (the run closed at a commit already on master), so it is ignored. Without a repo,
@@ -214,7 +222,7 @@ def lookup(repo: str | None, commit: str, run: Runner = gh, *,
                 return Unknown(f"unusable repository name from GitHub: {repo!r}")
             owners = _owners(run)
             if repo.split("/", 1)[0].lower() not in owners:
-                return Unknown(f"repository {repo} is not owned by an allowed owner ("
+                return Foreign(f"repository {repo} is not owned by an allowed owner ("
                                + ", ".join(owners) + ")")
             got = _judge(repo, commit, None, run, not_before, now)
             # Without hits _judge never skips; the fallback only satisfies the type.
