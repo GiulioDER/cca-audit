@@ -186,7 +186,10 @@ def relink(root: Path, clones: list[Path], *, write: bool, assume_repo: str | No
                 if previous is not None:
                     row.supersedes = previous.bug_id
                     report.superseding += 1
-                row.ordinal = ordinals.assign(row)
+                # A commit that reached the default branch unsquashed is its own merge, so the
+                # unlinked row replaced here has the same key: reusing its ordinal would reuse its
+                # id, and the ledger drops a row whose id it holds.
+                row.ordinal = ordinals.fresh(row)
                 rows.append(row)
             report.rows += len(rows)
             report.linked.append(f"{sub}/{folder.name} -> {hit.merge[:12]}")

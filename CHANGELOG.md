@@ -25,6 +25,12 @@ run.** `bugs resolve` reported a run on a repository of no allowed owner as `unk
 in `pending/` by 2026-12-24, 16 days after the first such run. These runs are now listed under
 `foreign`, still go stale, and exit 0. Exit 3 is left for a run GitHub could not answer for.
 
+**`bugs relink` now writes the rows of a run whose own commit reached the default branch.** When
+the commit was merged without a squash, the evidenced row got the same id as the unlinked row it
+replaces, so the ledger dropped it as already there. The run was still reported as linked and
+moved to `recorded/`, and its fixes stayed `claimed`. The new row now takes the next free ordinal
+(`...:BUG-001~2`) and names the old one in `supersedes`, so each fix still counts once.
+
 ## [0.20.0] - 2026-12-15
 
 **Upgrade note: reinstall every client, and route the edit tools in Claude Code.** After `pip
