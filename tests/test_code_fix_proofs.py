@@ -190,6 +190,7 @@ def test_the_prompt_owes_a_red_to_green_test_for_every_code_fix():
 
     Red 2026-12-14: the audit-fix.md text of 4758d59, which owed the test to CONFIRMED P1s
     only; failed at `assert "Every fix that changes code" in step4`.
+    Red 2026-12-25 for the D.6 assertion: with "no fix that changes code" cut to "no P1" there.
     """
     from test_pipeline_prose import PIPELINE
 
@@ -204,4 +205,4 @@ def test_the_prompt_owes_a_red_to_green_test_for_every_code_fix():
     assert "every fix that changes code" in step56
     second = PIPELINE[PIPELINE.find("## Second Pass"):]
     d6 = flat("**D.6 Step 5.6.**", "**D.7 Step 6.**", second)
-    assert "no fix in it changes code" in d6
+    assert "`to_fix` holds no fix that changes code" in d6
