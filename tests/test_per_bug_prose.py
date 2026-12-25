@@ -77,6 +77,12 @@ def test_a_second_try_is_briefed_with_the_first():
     assert "its `attempts`" in loop
 
 
+def test_a_fix_does_not_append_its_test_where_the_next_one_will():
+    """Two branches that each append to one file always conflict, so the second fix would wait.
+    Red 2026-12-25: failed at its assertion against the section as of 98df755."""
+    assert "never at the end of the file" in _section("## The fix queue")
+
+
 def test_uncommitted_work_is_committed_only_after_one_question():
     loop = _section("## The fix queue")
     assert "Commit them first" in loop

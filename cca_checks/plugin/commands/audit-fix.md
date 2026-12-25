@@ -1746,7 +1746,9 @@ finding, after `git switch -c <name>` on the default branch. Without a yes, comm
    FALSE_POSITIVE or DUPLICATE, end the run with `pipeline end-fix --as dropped --reason "<why>"` and
    `pipeline close`; when it is UNCERTAIN, with `--as blocked`.
 2. **Fix it: Steps 4 to 6,** each as written, for this finding alone. A bug you notice beside it is
-   not part of this fix. The fixer's brief also holds what an earlier try left in the queue entry:
+   not part of this fix. Tell the fixer to put its test beside the tests of the code it covers, never
+   at the end of the file: two fixes that each append to one file conflict there, and the second would
+   wait for the first to merge. The brief also holds what an earlier try left in the queue entry:
    - `rebuilt` is true: the first fix no longer fits the default branch. Give the fixer the output of
      `git show <first commit>` (the entry's `commit`) and the entry's `reason`, as a brief and not as a
      patch to apply.
