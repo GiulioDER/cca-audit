@@ -33,7 +33,7 @@ import subprocess
 import sys
 
 import pytest
-from conftest import load_hook, tree_of, write_output
+from conftest import batch_run, load_hook, tree_of, write_output
 
 from cca_checks import pipeline_state as ps
 
@@ -208,6 +208,7 @@ def test_u04_l6_refused_after_a_plan_with_fixes_and_no_l4(git_repo):
               root=git_repo)
     ps.record("L2.5", counts={"confirmed": 2, "fp": 0, "uncertain": 0, "duplicate": 0},
               output=write_output(git_repo, _verdicts(CONFIRMED=2)), root=git_repo)
+    batch_run(git_repo)
     ps.record("L3", counts={"to_fix": 2}, output=write_output(git_repo, _plan(["U01", "U02"])),
               root=git_repo)
     state = ps.load(git_repo)
@@ -294,6 +295,7 @@ def _run_to_l5(repo, *, p1_confirmed: bool, to_fix: int, ledger_priority: str | 
     ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0},
               output=write_output(repo, _verdicts(CONFIRMED=1)), root=repo)
     ps.record("L2.6", source="tool", root=repo)
+    batch_run(repo)
     ps.record("L3", counts={"to_fix": to_fix, "deferred": 1 - to_fix},
               output=write_output(repo, _plan(["U01"][:to_fix], ["U01"][to_fix:])), root=repo)
     (repo / "app.py").write_text("x = 2\n", encoding="utf-8")

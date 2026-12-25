@@ -262,7 +262,7 @@ def test_deferred_and_stale_flags_reach_the_counts(capsys, git_repo):
                         "--uncertain", "0", "--duplicate", "0", "--stale", "1",
                         "--output", verdicts_output(r, confirmed=1, stale=1), "--root", r)
     assert code == 2
-    assert "--stale is for a DEFERRED run only" in err["reason"]
+    assert "--stale is for a DEFERRED or FIX run only" in err["reason"]
     code, _, _ = _cli(capsys, "record", "L2.5", "--confirmed", "1", "--fp", "0",
                       "--uncertain", "0", "--duplicate", "0", "--unverified", "1",
                       "--output", verdicts_output(r, confirmed=1, unverified=1), "--root", r)

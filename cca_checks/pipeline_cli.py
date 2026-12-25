@@ -9,10 +9,43 @@ answers a question about the audit, which is why it lives apart from them.
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 
-from . import pipeline_state
+from . import fix_runs, pipeline_state, queue_steps
+from .bugs.github import GhError
+
+_QUEUE_STEPS = {
+    "check": "merge a committed fix with the default branch and the open fixes, run their "
+             "tests, and print the commands that publish it",
+    "opened": "record the pull request that holds a fix",
+    "refresh": "list what can move now that pull requests have merged",
+    "update": "merge the default branch into an open fix that conflicts only in a changelog",
+    "skip": "leave a finding out until the queue is continued",
+    "pause": "let the session stop before the queue is finished",
+    "resume": "carry on with a paused or stopped queue",
+    "stop": "end a queue where it stands",
+}
+
+
+def _queue_step(a):
+    if a.step is None:
+        return queue_steps.report(a.root)
+    if a.step == "check":
+        return queue_steps.check(a.root, a.finding, run_id=a.run, untested=a.tests_unavailable)
+    if a.step == "opened":
+        return {"opened": queue_steps.opened(a.root, a.finding, a.pr, run_id=a.run)}
+    if a.step == "refresh":
+        return {"actions": queue_steps.refresh(a.root, no_pr=a.no_pr)}
+    if a.step == "update":
+        return queue_steps.update(a.root, a.finding, run_id=a.run)
+    if a.step == "skip":
+        return queue_steps.skip(a.root, a.finding, a.reason, run_id=a.run)
+    if a.step == "resume":
+        return queue_steps.resume(a.root, run_id=a.run)
+    change = queue_steps.pause if a.step == "pause" else queue_steps.stop
+    return change(a.root, a.reason, run_id=a.run)
 
 
 def add_parser(sub) -> None:
@@ -23,16 +56,23 @@ def add_parser(sub) -> None:
     pl_start = plsub.add_parser(
         "start", help="open a run (call at Step 0.6, once the tier is known)"
     )
-    pl_start.add_argument("--tier", required=True, choices=sorted(pipeline_state.TIERS))
+    pl_start.add_argument("--tier", default="", choices=sorted(pipeline_state.TIERS),
+                          help="required but for --mode FIX, which takes its audit run's")
     pl_start.add_argument("--mode", default="DIFF", choices=list(pipeline_state.MODES))
     pl_start.add_argument("--base", default="HEAD",
                           help="the revision the audited diff is taken against (HEAD~N for "
                                "`commit N`); stored as the run's base_commit. Refused with "
                                "--mode DEFERRED, which takes its parent's base")
     pl_start.add_argument("--from", dest="parent", default="",
-                          help="--mode DEFERRED only: the completed run (or commit:<sha>) "
-                               "whose deferred findings this run takes")
+                          help="--mode DEFERRED: the completed run (or commit:<sha>) whose "
+                               "deferred findings this run takes. --mode FIX: the audit run "
+                               "whose queue holds the finding")
+    pl_start.add_argument("--finding", default="",
+                          help="--mode FIX only: the queued finding this run fixes, the next "
+                               "one `pipeline queue` names")
     pl_start.add_argument("--no-fix", action="store_true")
+    pl_start.add_argument("--no-pr", action="store_true",
+                          help="keep every fix of this audit a local commit: push nothing")
     pl_start.add_argument("--run-id", default="")
     pl_start.add_argument("--root", default=".")
     pl_start.add_argument("--client", choices=["claude", "codex", "opencode"], default=None)
@@ -68,7 +108,8 @@ def add_parser(sub) -> None:
                          "each marked DEFERRED in the L2.5 file"),
         ("--stale", "L2.5, DEFERRED run only: findings whose code moved on (STALE)"),
         ("--prior-fp", "L2.5: findings the PRIOR_FP matcher suppressed (bugs match-fp)"),
-        ("--to-fix", "L3: findings the plan will fix"),
+        ("--to-fix", "L3: findings this run fixes itself (a deferred run's P3; LITE)"),
+        ("--queue", "L3: P1 and P2 findings, each fixed in a run of its own"),
         ("--deferred", "L3: confirmed findings deferred, not fixed"),
     ):
         pl_record.add_argument(flag, type=int, default=None, help=help_text)
@@ -80,6 +121,11 @@ def add_parser(sub) -> None:
              "when L2.5 has any)",
     )
     pl_record.add_argument("--root", default=".")
+
+    pl_record.add_argument(
+        "--test-cmd", action="append", default=[], metavar="CMD",
+        help="L5 of a FIX or DEFERRED run: a test command it ran, once per command; run again on "
+             "the merge with the other open fixes. One program with its arguments, no shell")
 
     pl_checkpoint = plsub.add_parser("checkpoint", help="save one L2.5 finding check")
     pl_checkpoint.add_argument("finding_id")
@@ -116,6 +162,39 @@ def add_parser(sub) -> None:
     pl_close = plsub.add_parser("close", help="retire a run that passed its gates")
     pl_close.add_argument("--root", default=".")
 
+    pl_end = plsub.add_parser(
+        "end-fix", help="end a FIX run without a fix: parked at the cap, blocked by the "
+                        "architect, or dropped by the new verdict; then revert and close"
+    )
+    pl_end.add_argument("--as", dest="kind", required=True, choices=list(fix_runs.ENDS))
+    pl_end.add_argument("--reason", required=True)
+    pl_end.add_argument("--root", default=".")
+
+    pl_queue = plsub.add_parser(
+        "queue", help="the fix queue: with no action, every queue and the next command"
+    )
+    pl_queue.add_argument("--root", default=".")
+    steps = pl_queue.add_subparsers(dest="step")
+    for name, about in _QUEUE_STEPS.items():
+        step = steps.add_parser(name, help=about)
+        if name in ("check", "opened", "update", "skip"):
+            step.add_argument("finding")
+        if name in ("skip", "pause", "stop"):
+            step.add_argument("--reason", required=True)
+        if name != "refresh":
+            step.add_argument("--run", default="",
+                              help="the audit run whose queue is meant, when two could be")
+        if name == "check":
+            step.add_argument("--tests-unavailable", default="", metavar="WHY",
+                              help="merge without running the tests, which cannot run here")
+        if name == "refresh":
+            step.add_argument("--no-pr", action="store_true",
+                              help="publish nothing more for these queues")
+        if name == "opened":
+            step.add_argument("--pr", type=int, required=True)
+        # The value given before the action holds unless it is given again after it.
+        step.add_argument("--root", default=argparse.SUPPRESS)
+
     pl_deferred = plsub.add_parser(
         "deferred", help="after a run closes: what it deferred, and whether a second pass "
                          "over it is offered (RUN or SKIP, with reasons)"
@@ -150,10 +229,13 @@ def run(a) -> int:
     try:
         if a.pipeline_cmd == "start":
             try:
+                if not a.tier and a.mode != "FIX":
+                    raise pipeline_state.RecordRefused(
+                        "--tier is required; only a FIX run takes its audit run's")
                 state = pipeline_state.start(
                     a.tier, a.mode, no_fix=a.no_fix, run_id=a.run_id, base=a.base,
                     parent=a.parent, root=a.root, client=a.client, auditors=a.auditor,
-                    profile=a.profile,
+                    profile=a.profile, no_pr=a.no_pr, finding=a.finding,
                 )
             except pipeline_state.RecordRefused as exc:
                 print(json.dumps({"refused": "start", "reason": str(exc)}), file=sys.stderr)
@@ -179,7 +261,8 @@ def run(a) -> int:
             counts = {"unique": a.unique, "confirmed": a.confirmed, "fp": a.fp,
                       "uncertain": a.uncertain, "duplicate": a.duplicate,
                       "unverified": a.unverified, "stale": a.stale,
-                      "prior_fp": a.prior_fp, "to_fix": a.to_fix, "deferred": a.deferred}
+                      "prior_fp": a.prior_fp, "to_fix": a.to_fix, "queue": a.queue,
+                      "deferred": a.deferred}
             # Recording writes only under .claude/audits/, which the fingerprint
             # excludes, so the tree taken before it is the tree after it.
             run_state = pipeline_state.load(a.root)
@@ -188,6 +271,7 @@ def run(a) -> int:
                 state = pipeline_state.record(
                     a.layer, status=a.status, detail=a.detail, fixes=a.fixes,
                     counts=counts, output=a.output, root=a.root, tree=tree,
+                    test_cmds=a.test_cmd,
                 )
             except pipeline_state.RecordRefused as exc:
                 print(json.dumps({"refused": a.layer, "reason": str(exc)}), file=sys.stderr)
@@ -265,6 +349,26 @@ def run(a) -> int:
                 print(json.dumps({"refused": "deferred", "reason": str(exc)}), file=sys.stderr)
                 return 2
             print(json.dumps(offer.to_json()))
+            return 0
+
+        if a.pipeline_cmd == "queue":
+            try:
+                result = _queue_step(a)
+            except (ValueError, GhError) as exc:
+                print(json.dumps({"refused": f"queue {a.step or ''}".strip(),
+                                  "reason": str(exc)}), file=sys.stderr)
+                return 2
+            print(json.dumps(result))
+            return 0
+
+        if a.pipeline_cmd == "end-fix":
+            try:
+                state = fix_runs.end(a.kind, a.reason, root=a.root)
+            except pipeline_state.RecordRefused as exc:
+                print(json.dumps({"refused": "end-fix", "reason": str(exc)}), file=sys.stderr)
+                return 2
+            print(json.dumps({"ended": state.run_id, "finding": state.finding,
+                              **(state.ended or {})}))
             return 0
 
         if a.pipeline_cmd == "abort":

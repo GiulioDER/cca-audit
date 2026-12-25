@@ -22,7 +22,7 @@ Eleven specialised auditors read the diff in parallel, each in its own scope.
 
 - **Prove.** A tool settles a finding where one can (`pyright`, `tsc`, `clippy`, `semgrep`, `pytest`, `hypothesis`).
 - **Challenge.** Where no tool can, adversarial review decides, and it may not overturn a tool verdict.
-- **Fix.** Only the findings that survived are fixed.
+- **Fix, one bug at a time.** Only the findings that survived are fixed, each P1 and P2 in its own run, commit and pull request.
 - **Audit the fix.** The fix hunks are audited in turn, so a run does not commit a bug of its own.
 - **Map.** Every changed hunk must trace to a finding, or it is flagged as scope creep.
 - **Red proof.** Each fix is reverted and its test must fail; a test that passes on the old code is tautological.
@@ -120,6 +120,8 @@ npm install -g typescript@6.0.3    # the compiler for TypeScript claims; needs n
 /audit-fix hunt src/       # find existing bugs in code you did not write
 /audit-fix hunt src/ bugs  # the same with only the auditors that raise provable bugs
 /audit-fix deferred        # gated pass over what the last run deferred, or a no-fix run confirmed
+/audit-fix continue        # carry on with the bugs still to fix, or waiting for a pull request
+/audit-fix no-pr           # keep every fix a local commit: push nothing
 ```
 
 In Codex, drop the slash: `audit+fix`, `audit+fix hunt src/`.
@@ -131,7 +133,9 @@ In Codex, drop the slash: `audit+fix`, `audit+fix hunt src/`.
 | **DEEP** | money, auth, numeric, hunt | STANDARD plus 2-of-3 adversarial review |
 | **LITE** | `/cca-lite` in opencode only | one agent, no reviewers; the gate settles each verdict again with the tools, every fix needs a red proof ([opencode.md](https://github.com/GiulioDER/cca-audit/blob/master/docs/opencode.md)) |
 
-- P1 findings are fixed with a red to green test, P2 are fixed now, P3 go to the optional deferred pass.
+- P1 and P2 findings are fixed one after another, each with a red to green test and its own architect review; P3 go to the optional deferred pass.
+- Before a fix's pull request opens, it is merged with the other open fixes and tested. One that conflicts waits, and `/audit-fix continue` takes it up after the merge.
+- Fixes are pushed only where `gh` says you have write permission. Nothing is force pushed, and merging is yours.
 - Hunt mode runs the audited repository's tests and imports: run it on third-party code in a sandbox ([Security Policy](https://github.com/GiulioDER/cca-audit/blob/master/SECURITY.md)).
 
 ## Limits

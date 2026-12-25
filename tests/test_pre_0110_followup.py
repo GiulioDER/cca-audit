@@ -31,7 +31,7 @@ import subprocess
 import sys
 
 import pytest
-from conftest import finding_id, load_hook, make_repo, tree_of, write_output
+from conftest import batch_run, finding_id, load_hook, make_repo, tree_of, write_output
 
 from cca_checks import pipeline_state as ps
 
@@ -123,6 +123,7 @@ def _run_through_l3(repo, *, rows, to_fix, tier="DEEP", filed_as=None):
     ps.record("L2.6", source="tool", root=repo)
     confirmed = [i for i, (_, v) in zip(ids, rows, strict=True) if v == "CONFIRMED"]
     plan = {"to_fix": confirmed[:to_fix], "deferred": confirmed[to_fix:]}
+    batch_run(repo)
     ps.record("L3", counts={"to_fix": to_fix, "deferred": len(plan["deferred"])},
               output=write_output(repo, plan), root=repo)
     return state

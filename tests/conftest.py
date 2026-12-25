@@ -166,9 +166,23 @@ def verdicts_output(root, *, ids=None, **counts) -> str:
     return write_output(root, rows)
 
 
+def batch_run(root) -> None:
+    """Make the open run one that 0.20.0 started: it fixes every finding it plans in one batch,
+    which a run started now leaves to a fix run each (tests/test_fix_runs.py)."""
+    from cca_checks import pipeline_state
+
+    state = pipeline_state.load(root)
+    if state is not None:
+        state.per_bug = False
+        pipeline_state._write(state, root)
+
+
 def plan_output(root, *, to_fix=0, deferred=0, ids=None) -> str:
     """An L3 file planning the first `to_fix` CONFIRMED ids and deferring the next `deferred`;
-    the ids are F-1, F-2, ... or, when given, the first ones of `ids`."""
+    the ids are F-1, F-2, ... or, when given, the first ones of `ids`. A plan that fixes
+    anything makes the open run a `batch_run`."""
+    if to_fix:
+        batch_run(root)
     count = to_fix + deferred
     chosen = list(ids)[:count] if ids is not None else [finding_id(i) for i in range(1, count + 1)]
     return write_output(root, {"to_fix": chosen[:to_fix], "deferred": chosen[to_fix:]})

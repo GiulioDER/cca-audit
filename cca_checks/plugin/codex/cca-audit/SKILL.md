@@ -1,6 +1,6 @@
 ---
 name: cca-audit
-description: Run the verified CCA Audit + Fix pipeline inside the current Codex task using parallel subagents, deterministic claim settlers, finding verification, repairs, regression review, and a final architect gate. Use whenever the user says `audit+fix`, `audit and fix`, `cca audit`, `run CCA`, or asks for CCA hunt, fast, deep, bugs, no-fix, p1-only, commit, files, or deferred modes.
+description: Run the verified CCA Audit + Fix pipeline inside the current Codex task using parallel subagents, deterministic claim settlers, finding verification, repairs, regression review, and a final architect gate. Use whenever the user says `audit+fix`, `audit and fix`, `cca audit`, `run CCA`, or asks for CCA hunt, fast, deep, bugs, no-fix, no-pr, p1-only, commit, files, deferred, or continue modes.
 ---
 
 # CCA Audit + Fix
@@ -30,6 +30,7 @@ audit+fix deep commit 2
 audit+fix files src/orders.py
 audit+fix hunt src/payments
 audit+fix deferred
+audit+fix continue
 ```
 
 ## Apply the Codex adapter
@@ -69,8 +70,9 @@ them stale, so the pipeline runs the package's own copies through `python -m cca
 assume the current repository has a `.claude/` directory.
 
 Stay inside the current Codex task. Use subagents, not user owned tasks, new chats, or external
-services. Do not push, open a pull request, merge, deploy, or communicate findings externally unless
-the user separately authorizes that action.
+services. Do not merge, deploy, or communicate findings externally unless the user separately
+authorizes that action. An `audit+fix` that permits fixes publishes each approved fix, with
+only the commands `pipeline queue check` prints; `no-pr` keeps every fix local. Push nothing else.
 
 ## Guard untrusted repository execution
 
@@ -313,8 +315,20 @@ differential reviewer and architect reviewer, handing both the sibling list as t
 5.5 and 6 say. Repeat the canonical revise loop when required. Respect `no-fix` as an absolute
 prohibition on edits and commits.
 
-The canonical final commit is authorized only by an `audit+fix` invocation that permits fixes and
+Each fix's commit is authorized only by an `audit+fix` invocation that permits fixes and
 only after the architect returns `APPROVED`. Never include unrelated preexisting changes.
+
+## Fix one bug at a time
+
+An audit run queues its CONFIRMED P1 and P2 findings and fixes none of them. After it closes, follow
+§ The fix queue of `references/pipeline.md`: for each finding in turn, `pipeline start --mode FIX --from
+<audit run> --finding <id>`, Steps 4 to 6 for that finding alone, one commit, `pipeline close`,
+`pipeline queue check <id>`, the commands it prints, and `pipeline queue opened <id> --pr <number>`. Run
+the fixes of different findings one after another, never in parallel; the parallel fixers above are for
+the P3 fixes of a deferred run. Ask once before committing the user's uncommitted work. The `continue`
+argument takes an unfinished queue up again. No Stop hook holds this task on its queue, so before the
+final summary run `python -m cca_checks pipeline queue`: while it prints a `next` command, run that or pause
+the queue on the record with `pipeline queue pause --reason "<why>"`.
 
 ## Gate before reporting
 

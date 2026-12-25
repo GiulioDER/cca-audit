@@ -161,7 +161,7 @@ def test_l3_refuses_an_id_both_fixed_and_deferred():
     """Red 2026-10-11: mutation `if both:` became `if False:` in l3_plan; failed at
     pytest.raises (DID NOT RAISE ShapeError)."""
     l25 = {"F-1": "CONFIRMED"}
-    with pytest.raises(lo.ShapeError, match="both fixes and defers"):
+    with pytest.raises(lo.ShapeError, match="names F-1 in more than one list"):
         lo.l3_plan({"to_fix": ["F-1"], "deferred": ["F-1"]}, 1, 1, l25)
 
 

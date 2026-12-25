@@ -10,6 +10,30 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**`/audit-fix` fixes each P1 and P2 in its own run, commit and pull request.** Until now one run
+planned every confirmed bug into one batch, judged the combined diff and made one commit, and larger
+batches had more bugs found in their own fixes: over 41 stored runs, 0.25 confirmed per fix in the
+runs that fixed one bug and about 1.4 in those that fixed four or more (a correlation, few single-fix
+runs; the prediction to test is in `docs/preregistrations/2026-12-25-per-bug-fix-runs.md`). Now the
+audit run queues its confirmed P1 and P2 findings and closes. Each one then gets a fix run that owes
+every gate from L4 to the architect's approval, for that finding alone, and must end in exactly one
+commit, before the next bug starts. A bug that is parked or blocked no longer holds back the others.
+
+- **Pushing is new.** Before a fix's pull request opens, the fix is merged with the default branch and
+  with the other open fixes, and their tests run on the result. A clean fix is pushed on a branch of its
+  own; one that conflicts waits. In an audit of a branch's own changes, each fix is a commit on that branch
+  instead. Fixes are pushed only where `gh` reports write permission, never force pushed and never
+  merged. The new `no-pr` argument keeps every fix a local commit.
+- **`/audit-fix continue`** takes an unfinished queue up again: bugs still to fix, a parked one once more,
+  and a fix that waited for a pull request that has now merged. `pipeline queue` prints the queue and
+  the next command, and `pipeline queue skip`, `pause` and `stop` are the ways out of it.
+- **What it costs:** every bug on STANDARD or DEEP pays for a fix audit, a regression review and an
+  architect review of its own, which a batch shared. The audit itself still runs once.
+- `pipeline record L3` takes `--queue <N>` and refuses a P1 or P2 in `to_fix`; `pipeline record L5` of a
+  fix run or a deferred run needs `--test-cmd`. A run that an older version opened finishes under its
+  own rules. P3 findings are deferred as before and fixed together by the deferred pass, which queues
+  the P1 and P2 findings of its pool.
+
 **A hunt's auditor brief now carries every bug already fixed in its files.** `bugs brief --files`
 tells the RE-call reader how many whole files the scope holds and accepts a block of up to 4000
 characters per file. In a whole-file scope every remembered bug matches at `file_only` with no

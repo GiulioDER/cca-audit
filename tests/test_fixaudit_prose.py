@@ -416,11 +416,11 @@ def test_step_4_gives_each_fix_its_own_agent():
 
 
 def test_the_cap_prose_states_the_carried_cap_the_code_uses():
-    """Invariant: the prose's deferred-run budget is the code's CARRIED_CAP.
-    Red 2026-12-10: against audit-fix.md at 3577bb4; failed
-    `assert 'gets **1** more cycle there' in ...`."""
+    """Invariant: the prose's budget for a finding that was parked before is the code's
+    CARRIED_CAP. Red 2026-12-25: against audit-fix.md at 9e48b8b, which gave it to a deferred run
+    only; failed `assert 'gets **1** more cycle, not a fresh' in ...`."""
     budget = _flat(_section(PIPELINE, "## Fix Attempt Budget", "## Step 4"))
-    assert f"gets **{fixaudit_record.CARRIED_CAP}** more cycle there" in budget
+    assert f"gets **{fixaudit_record.CARRIED_CAP}** more cycle, not a fresh" in budget
 
 
 def test_the_sibling_sweep_stops_at_one_hop_in_every_reader():

@@ -211,6 +211,8 @@ def why_not_offered(summary: dict, summaries) -> str | None:
     """
     if summary.get("mode") == "DEFERRED":
         return "a deferred run never offers a third pass"
+    if summary.get("mode") == "FIX":
+        return "a fix run defers nothing; what it leaves unfixed stays in its fix queue"
     refused = summary.get(PARKED_REFUSED)
     if refused and not consumed_by(summary["run_id"], summaries):
         return str(refused)

@@ -22,7 +22,7 @@ The design of record is [v3-design.md](v3-design.md). The [feature map](feature-
 document and the test for every command, claim type, auditor and pipeline layer.
 
 The dated plans and specs that once sat under `docs/superpowers/` were retired from the tree on
-2026-11-28; the [retired records](retired-records.md) index prints each from git history. The four
+2026-11-28; the [retired records](retired-records.md) index prints each from git history. Those
 still in the tree carry a banner and are kept because code, a test or evidence cites them. The
 [fresh corpus benchmark](specs/2026-07-24-fresh-corpus-scale-design.md) is one; its results are in
 the [benchmark README](../benchmarks/README.md).

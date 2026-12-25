@@ -44,7 +44,7 @@ import subprocess
 import sys
 from dataclasses import dataclass, field
 
-from cca_checks import deferred, layer_outputs
+from cca_checks import deferred, fix_queue, layer_outputs
 
 __all__ = [
     "CommitDecision", "LAYERS", "MODES", "OUTPUT_LAYERS", "PipelineState", "RecordRefused",
@@ -130,6 +130,20 @@ class PipelineState:
     auditors: list[str] = field(default_factory=list)
     profile: str = "full"
     checkpoints: dict = field(default_factory=dict)
+    #: A run started by a version that queues its P1 and P2 findings for a run each. An older
+    #: run lacks the key and finishes with the one batch of fixes it planned.
+    per_bug: bool = False
+    #: The user asked that no fix of this audit be pushed (`no-pr`).
+    no_pr: bool = False
+    #: HEAD when the run started: what tells the commits it made.
+    start_commit: str | None = None
+    #: FIX only: the queued finding this run fixes; `parent` is the audit run that queued it.
+    finding: str | None = None
+    #: FIX only: how the run ended without a fix (`fix_runs.end`), and why.
+    ended: dict | None = None
+    #: DEFERRED only: where its P3 commit and its queue land, decided at `start` (the fields
+    #: of `landing.Landing`); a queue of any other run decides at its first fix run.
+    landing: dict | None = None
 
     def to_json(self) -> dict:
         return {
@@ -142,7 +156,10 @@ class PipelineState:
             "base_commit": self.base_commit, "parent": self.parent,
             "owner_session": self.owner_session,
             "client": self.client, "auditors": self.auditors, "profile": self.profile,
-            "checkpoints": self.checkpoints,
+            "checkpoints": self.checkpoints, "per_bug": self.per_bug, "no_pr": self.no_pr,
+            "start_commit": self.start_commit, "finding": self.finding,
+            "ended": self.ended,
+            "landing": self.landing,
         }
 
     @classmethod
@@ -178,6 +195,13 @@ class PipelineState:
             client=raw.get("client"), auditors=raw.get("auditors", []),
             profile=str(raw.get("profile", "full")),
             checkpoints=raw.get("checkpoints", {}),
+            per_bug=bool(raw.get("per_bug", False)), no_pr=bool(raw.get("no_pr", False)),
+            start_commit=(
+                raw.get("start_commit") if isinstance(raw.get("start_commit"), str) else None
+            ),
+            finding=raw.get("finding") if isinstance(raw.get("finding"), str) else None,
+            ended=raw.get("ended") if isinstance(raw.get("ended"), dict) else None,
+            landing=raw.get("landing") if isinstance(raw.get("landing"), dict) else None,
         )
 
     @property
@@ -231,7 +255,8 @@ def _is_ancestor(root, sha: str) -> bool:
 
 
 _NO_DEFERRAL = (
-    "a DEFERRED run cannot defer: its findings are the deferred ones, so each is verified and "
+    "a DEFERRED or FIX run cannot defer: its findings are the ones left to it, so each is "
+    "verified and "
     "then fixed, or left UNCERTAIN for a human"
 )
 #: What `--from commit:<sha>` may hold: an abbreviated or full object name, never a revision
@@ -312,19 +337,30 @@ def _deferred_parent(tier: str, no_fix: bool, parent: str, root) -> tuple[str, s
 
 
 def _capture_pending(state: PipelineState, root) -> None:
-    """Save the closed run for the bug ledger; a failure is a warning, never a refusal.
+    gate = state.layers.get("L6")
+    capture_run(root, state.run_id,
+                str(gate.get("detail", "")) if isinstance(gate, dict) else "")
+
+
+def capture_run(root, run_id: str, verdict: str) -> None:
+    """Save a closed run for the bug ledger; a failure is a warning, never a refusal.
 
     The ledger records a run only after its pull request merges (`bugs resolve`), and by
     then the worktree may be gone, so the run's files are copied out now.
     """
     try:
         from .bugs import pending
-        gate = state.layers.get("L6")
-        pending.capture(root, state.run_id,
-                        str(gate.get("detail", "")) if isinstance(gate, dict) else "")
+        pending.capture(root, run_id, verdict)
     except Exception as exc:  # noqa: BLE001 (see the docstring)
         print(f"warning: could not save this run for the bug ledger "
               f"({exc.__class__.__name__}: {exc})", file=sys.stderr)
+
+
+def forget_if_done(root) -> None:
+    """Take `root` out of the open run registry, unless its fix queue still has findings to fix:
+    the Stop hook finds a queue below the session's directory through that registry."""
+    if core.open_queue(root) is None:
+        _registry("unregister", root)
 
 
 def _registry(action: str, *args) -> None:
@@ -345,10 +381,24 @@ def _registry(action: str, *args) -> None:
         )
 
 
+def _refuse_over_open_queue(root) -> None:
+    """Refuse a new audit while an earlier one still has findings to fix in this checkout."""
+    try:
+        queue = fix_queue.unfinished(root)
+    except fix_queue.QueueError as exc:
+        raise RecordRefused(str(exc)) from exc
+    if queue is not None:
+        raise RecordRefused(
+            f"the fix queue of run {queue['run_id']} still has findings to fix; carry on with "
+            "`/audit-fix continue`, or end it with `python -m cca_checks pipeline queue stop "
+            '--reason "<why>"`'
+        )
+
+
 def start(tier: str, mode: str = "DIFF", *, no_fix: bool = False, run_id: str = "",
           base: str = "HEAD", parent: str = "", client: str | None = None,
-          auditors: list[str] | None = None, profile: str = "full",
-          root: str | pathlib.Path = ".") -> PipelineState:
+          auditors: list[str] | None = None, profile: str = "full", no_pr: bool = False,
+          finding: str = "", root: str | pathlib.Path = ".") -> PipelineState:
     """Open a run: at Step 0.6, or at Step 0.4 for a hunt.
 
     Refused while a state file exists, readable or not. Overwriting an open run would
@@ -365,11 +415,20 @@ def start(tier: str, mode: str = "DIFF", *, no_fix: bool = False, run_id: str = 
     `base_commit` (None when it no longer resolves) rather than resolving `base`, and `parent`
     is stored as given by that check. `parent` is refused in any other mode, and `base` is
     refused in DEFERRED mode.
+
+    A FIX run fixes `finding`, the next one in the queue of the audit run `parent`, whose tier it
+    takes; `fix_runs.open_run` opens it.
     """
     tier = tier.upper()
+    mode = mode.upper()
+    if finding and mode != "FIX":
+        raise RecordRefused(f"--finding names what a FIX run fixes; it is refused with --mode "
+                            f"{mode}")
+    if mode == "FIX":
+        from . import fix_runs
+        tier = fix_runs.tier_of(tier, parent, root)
     if tier not in TIERS:
         raise ValueError(f"unknown tier {tier!r} (expected one of {', '.join(TIERS)})")
-    mode = mode.upper()
     if mode not in MODES:
         raise ValueError(f"unknown mode {mode!r} (expected one of {', '.join(MODES)})")
     if tier == "LITE" and mode != "DIFF":
@@ -384,15 +443,18 @@ def start(tier: str, mode: str = "DIFF", *, no_fix: bool = False, run_id: str = 
         auditors = dispatch_receipts.scope(client, mode, auditors or [], tier, profile)
     except ValueError as exc:
         raise RecordRefused(str(exc)) from exc
-    if parent and mode != "DEFERRED":
+    if parent and mode not in ("DEFERRED", "FIX"):
         raise RecordRefused(
-            f"--from names the run a DEFERRED run follows up; it is refused with --mode {mode}"
+            f"--from names the run a DEFERRED or FIX run follows; it is refused with --mode "
+            f"{mode}"
         )
-    if mode == "DEFERRED" and base != "HEAD":
+    if mode in ("DEFERRED", "FIX") and base != "HEAD":
         raise RecordRefused(
-            f"--base {base} is refused with --mode DEFERRED: the run takes its parent's base, "
+            f"--base {base} is refused with --mode {mode}: the run takes its parent's base, "
             "so there is no diff base to choose"
         )
+    if mode == "FIX" and no_fix:
+        raise RecordRefused("--no-fix is refused with --mode FIX, a run that exists to fix")
     if run_id and (not _RUN_ID.fullmatch(run_id) or run_id in (".", "..")):
         raise RecordRefused(
             f"run id {run_id!r} is refused: it names the directory "
@@ -405,6 +467,11 @@ def start(tier: str, mode: str = "DIFF", *, no_fix: bool = False, run_id: str = 
             "close`, or retire it with `python -m cca_checks pipeline abort --reason "
             '"<why>"`'
         )
+    if mode != "FIX":
+        _refuse_over_open_queue(root)
+        if not no_fix:
+            from . import fix_runs
+            fix_runs.refuse_fix_branch(root)
     stamp = core.now()
     new_id = run_id or stamp.replace(":", "").replace("-", "")
     if (deferred.runs_dir(root) / new_id / "summary.json").exists():
@@ -419,8 +486,19 @@ def start(tier: str, mode: str = "DIFF", *, no_fix: bool = False, run_id: str = 
             f"run id {new_id!r} was used by an earlier run (its outputs or ledger rows "
             "exist); start with a new --run-id"
         )
+    owner_session = os.environ.get("CLAUDE_CODE_SESSION_ID") or None
+    if mode == "FIX":
+        from . import fix_runs
+        state = fix_runs.open_run(new_id, parent, finding, tier=tier, started=stamp,
+                                  client=client, owner_session=owner_session, no_pr=no_pr,
+                                  root=root)
+        _registry("register", root, state.run_id)
+        return state
+    where = None
     if mode == "DEFERRED":
         stored_parent, base_commit = _deferred_parent(tier, no_fix, parent, root)
+        from . import fix_runs
+        where = fix_runs.landing_of_deferred(new_id, no_pr=no_pr, root=root)
     else:
         stored_parent = None
         base_commit = _commit_of(root, base)
@@ -435,8 +513,10 @@ def start(tier: str, mode: str = "DIFF", *, no_fix: bool = False, run_id: str = 
         schema=core.SCHEMA, base_tree=core.fingerprint(root), base_commit=base_commit,
         fix_audit=True,
         parent=stored_parent,
-        owner_session=os.environ.get("CLAUDE_CODE_SESSION_ID") or None,
+        owner_session=owner_session,
         client=client, auditors=auditors, profile=profile,
+        per_bug=True, no_pr=no_pr, start_commit=_commit_of(root, "HEAD"),
+        landing=where,
     )
     _write(state, root)
     _registry("register", root, state.run_id)
@@ -773,6 +853,11 @@ def _layer_count(state: PipelineState, layer: str, key: str) -> int | None:
     return None if value is None else int(value)
 
 
+def _queues(state: PipelineState) -> bool:
+    """Whether this run leaves its P1 and P2 findings to a fix run each."""
+    return state.per_bug and state.tier != "LITE" and state.mode != "FIX"
+
+
 def _check_counts(layer: str, state: PipelineState, counts: dict, root) -> None:
     if layer == "L2":
         _need(counts, "unique", layer)
@@ -786,12 +871,12 @@ def _check_counts(layer: str, state: PipelineState, counts: dict, root) -> None:
         unverified = _optional(counts, "unverified", layer)
         given["stale"] = _optional(counts, "stale", layer)
         given["prior_fp"] = _optional(counts, "prior_fp", layer)
-        if unverified and state.mode == "DEFERRED":
+        if unverified and state.mode in ("DEFERRED", "FIX"):
             raise RecordRefused(_NO_DEFERRAL)
-        if given["stale"] and state.mode != "DEFERRED":
+        if given["stale"] and state.mode not in ("DEFERRED", "FIX"):
             raise RecordRefused(
-                "--stale is for a DEFERRED run only: STALE means the code moved on since the "
-                "run that deferred the finding, and a first run has no earlier run"
+                "--stale is for a DEFERRED or FIX run only: STALE means the code moved on since "
+                "the run that found it, and a first run has no earlier run"
             )
         judged = sum(given.values())
         total = judged + unverified
@@ -832,7 +917,7 @@ def _check_counts(layer: str, state: PipelineState, counts: dict, root) -> None:
                 )
             fp_rows = _verdict_rows(root, state.run_id, "FALSE_POSITIVE")
             _check_fp_rows(fp_rows)
-            if state.mode == "DEFERRED" and _parent_mode(state, root) == "HUNT":
+            if state.mode in ("DEFERRED", "FIX") and _parent_mode(state, root) == "HUNT":
                 scoped = [r["finding_id"] for r in fp_rows if r["fp_reason"] == "out_of_scope"]
                 if scoped:
                     raise RecordRefused(
@@ -848,11 +933,24 @@ def _check_counts(layer: str, state: PipelineState, counts: dict, root) -> None:
         n_deferred = _optional(counts, "deferred", layer)
         if n_deferred and state.mode == "DEFERRED":
             raise RecordRefused(_NO_DEFERRAL)
-        confirmed = _layer_count(state, "L2.5", "confirmed")
-        if confirmed is not None and to_fix + n_deferred != confirmed:
+        n_queued = _optional(counts, "queue", layer)
+        if n_queued and not _queues(state):
             raise RecordRefused(
-                f"L3 plans {to_fix} (--to-fix) and defers {n_deferred} (--deferred) but L2.5 "
-                f"confirmed {confirmed}; every confirmed finding is either planned or deferred"
+                "--queue is refused: a LITE run, and one opened by an older version, fixes what "
+                "it plans in this same run"
+            )
+        if to_fix and _queues(state) and state.mode != "DEFERRED":
+            raise RecordRefused(
+                f"L3 plans {to_fix} fix(es) in the audit run, which fixes nothing itself: a "
+                "CONFIRMED P1 or P2 goes to `queue` (--queue), where each gets a run, a commit "
+                "and a pull request of its own, and a P3 to `deferred`"
+            )
+        confirmed = _layer_count(state, "L2.5", "confirmed")
+        if confirmed is not None and to_fix + n_queued + n_deferred != confirmed:
+            raise RecordRefused(
+                f"L3 plans {to_fix} (--to-fix), queues {n_queued} (--queue) and defers "
+                f"{n_deferred} (--deferred) but L2.5 confirmed {confirmed}; every confirmed "
+                "finding is planned, queued or deferred"
             )
 
 
@@ -1154,6 +1252,19 @@ def _held_to_pool(state: PipelineState, findings: list, root) -> None:
         )
 
 
+def _check_queue_priorities(plan: dict[str, list[str]], priority: dict[str, str]) -> None:
+    """P1 and P2 are queued, for a run each; a P3 never is."""
+    batched = [f"{i} ({priority[i]})" for i in plan["to_fix"] if priority[i] != "P3"]
+    if batched:
+        raise layer_outputs.ShapeError(
+            f"L3 plans {', '.join(batched)} in this run; a P1 or P2 goes to `queue`, for a fix "
+            "run of its own")
+    queued = [f"{i} (P3)" for i in plan["queue"] if priority[i] == "P3"]
+    if queued:
+        raise layer_outputs.ShapeError(
+            f"L3 queues {', '.join(queued)}; only a P1 or P2 gets a fix run of its own")
+
+
 def _check_shape(layer: str, state: PipelineState, counts: dict, data: bytes, root) -> None:
     """Refuse an L2, L2.5 or L3 file that disagrees with its counts or with the earlier files,
     and an L4 file the ledger could not read back.
@@ -1193,17 +1304,26 @@ def _check_shape(layer: str, state: PipelineState, counts: dict, data: bytes, ro
         elif layer == "L3":
             l2 = _stored_l2(state, root)
             l25 = _stored_l25(state, root, [r["id"] for r in l2])
-            plan = layer_outputs.l3_plan(value, counts["to_fix"], counts.get("deferred", 0), l25)
+            plan = layer_outputs.l3_plan(
+                value, counts["to_fix"], counts.get("deferred", 0), l25,
+                counts.get("queue", 0) if _queues(state) else None)
             priority = {r["id"]: r["priority"] for r in l2}
             barred = [i for i in plan["deferred"] if priority[i] == "P1"]
             if barred:
                 raise layer_outputs.ShapeError(
                     f"L3 defers {', '.join(barred)} (P1); a confirmed P1 is always fixed"
                 )
+            if _queues(state):
+                _check_queue_priorities(plan, priority)
         elif layer == "L4":
             # The ledger reads this file back at resolve; a shape it cannot read lost every
             # fix of 12 runs as "no ledger rows could be built" (2026-10-21 to 2026-10-27).
-            layer_outputs.l4_fixes(value)
+            fixes = layer_outputs.l4_fixes(value)
+            others = sorted({f["finding"] for f in fixes} - {state.finding})
+            if state.mode == "FIX" and others:
+                raise layer_outputs.ShapeError(
+                    f"L4 answers {', '.join(others)}, but this run fixes {state.finding} only; "
+                    "another finding is fixed in a run of its own")
     except layer_outputs.ShapeError as exc:
         raise RecordRefused(str(exc)) from exc
 
@@ -1309,6 +1429,7 @@ def _store_run_file(state: PipelineState, name: str, value: object, root) -> Non
 
 def record(layer: str, *, status: str = "done", detail: str = "", fixes: int | None = None,
            counts: dict | None = None, source: str = "cli", output=None,
+           test_cmds: list[str] | None = None,
            root: str | pathlib.Path = ".",
            tree: str | None | _Unset = _UNSET) -> PipelineState:
     """Record that `layer` was reached and given a verdict.
@@ -1319,6 +1440,9 @@ def record(layer: str, *, status: str = "done", detail: str = "", fixes: int | N
     that disagrees with its counts or with the earlier files (see `_check_shape`). A layer outside
     OUTPUT_LAYERS given an `output` is refused too, so the prose cannot drift from the
     code by passing a flag that would be silently ignored.
+
+    `test_cmds` are the commands L5 ran. A run whose commit is test-merged with others before it
+    lands must name them (`fix_runs.test_commands`).
 
     `tree`, when passed, must be a fingerprint taken in this same call chain with
     nothing but `.claude/audits/` written since; omitted, it is computed here.
@@ -1333,6 +1457,19 @@ def record(layer: str, *, status: str = "done", detail: str = "", fixes: int | N
         )
     if state.paused:
         raise RecordRefused(_PAUSED)
+    from . import fix_runs
+    if state.mode == "FIX" and layer in fix_runs.CARRIED:
+        raise RecordRefused(
+            f"{layer} of a FIX run is carried over from audit run {state.parent}; it is not "
+            "recorded again"
+        )
+    if state.ended:
+        raise RecordRefused(
+            f"this fix run ended without a fix ({state.ended['as']}); revert what is left of it "
+            "and close the run"
+        )
+    if test_cmds and layer != "L5":
+        raise RecordRefused(f"--test-cmd is what L5 ran; it is refused with {layer}")
     if output is not None and layer not in OUTPUT_LAYERS and layer != "L6":
         raise RecordRefused(
             f"{layer} does not take --output; only {', '.join(OUTPUT_LAYERS)} and L6 store "
@@ -1386,10 +1523,14 @@ def record(layer: str, *, status: str = "done", detail: str = "", fixes: int | N
                     dispatch_receipts.require(state, root, tree)
                 except ValueError as exc:
                     raise RecordRefused(str(exc)) from exc
+        elif layer == "L5" and state.per_bug and state.mode in ("FIX", "DEFERRED"):
+            entry["test_cmds"] = fix_runs.test_commands(test_cmds or [])
         elif layer == "L6":
             # Optional: only an APPROVED verdict over false positives requires the file.
             data = _read_output(layer, output, root) if output is not None else None
             _check_l6(state, detail, None if data is None else json.loads(data), root)
+        if layer == "L3" and counts.get("to_fix") and state.landing:
+            fix_runs.enter_p3_branch(state.run_id, state.landing, root)
         if layer == "L3" and state.fix_audit:
             _store_prefix_tree(state, tree if isinstance(tree, str) else None, root)
         if layer == "L2.5" and state.tier not in core.LIGHT_TIERS:
@@ -1412,6 +1553,8 @@ def record(layer: str, *, status: str = "done", detail: str = "", fixes: int | N
     state.layers[layer] = entry
     if fixes is not None:
         state.fixes_applied = int(fixes)
+    if state.mode == "FIX" and layer == "L2.5" and entry.get("counts", {}).get("confirmed"):
+        fix_runs.carry_plan(state, tree if isinstance(tree, str) else None, root)
     _write(state, root)
     return state
 
@@ -1465,9 +1608,12 @@ def abort(reason: str, root: str | pathlib.Path = ".") -> pathlib.Path | None:
         run_id = "unparseable"
     # Only a fix audit run pins trees (refs/cca/<run_id>/), and an unreadable state names none.
     left = _unpin(run_id, root) if state is not None and state.fix_audit else ""
+    if state is not None and state.mode == "FIX":
+        from . import fix_runs
+        left += fix_runs.skip_aborted(state, reason, root)
     log = core.append_log(root, f"| {core.now()} | run {run_id} | ABORTED | {reason}{left} |")
     path.unlink()
-    _registry("unregister", root)
+    forget_if_done(root)
     return log
 
 
@@ -1712,12 +1858,12 @@ def _write_summary(state: PipelineState, root) -> None:
 
     A finding parked at the repair cap joins the pool of a first run, with the attempts its fix
     made as `prior_attempts`, and no longer waits on a human. A deferred run is never offered
-    another pass, so what it parks still does.
+    another pass, so what it parks still does. A fix run's stays in its queue.
     """
     pool = deferred.pool_ids(_stored_json(state, "L2.5", root),
                              _stored_json(state, "L3", root), no_fix=state.no_fix)
     parked: dict[str, list[dict]] = {}
-    if state.mode != "DEFERRED":
+    if state.mode not in ("DEFERRED", "FIX"):
         l4 = _stored_json(state, "L4", root)
         try:
             pool, parked = deferred.with_parked(
@@ -1758,6 +1904,33 @@ def _write_summary(state: PipelineState, root) -> None:
         ) from exc
 
 
+def _write_queue(state: PipelineState, root) -> None:
+    """Write the fix queue of a run that queued findings, or that made one commit of its P3s.
+
+    The findings are the run's stored L2 rows, in plan order. One the parent run parked brings
+    its attempts, which leave it one retry (see `fix_queue`).
+    """
+    plan = _stored_json(state, "L3", root)
+    queued = plan.get("queue", []) if isinstance(plan, dict) else []
+    head = _commit_of(root, "HEAD")
+    batch = None
+    if state.mode == "DEFERRED" and head != state.start_commit:
+        branch = _git(root, "symbolic-ref", "--quiet", "--short", "HEAD")
+        name = branch.stdout.decode("utf-8", "replace").strip() if branch else ""
+        batch = {"fix_run": state.run_id, "commit": head, "branch": name or None,
+                 "test_cmds": state.layers.get("L5", {}).get("test_cmds", [])}
+    if not queued and batch is None:
+        return
+    rows = {r["id"]: r for r in _stored_l2(state, root)}
+    summaries, _ = deferred.load_summaries(root)
+    parent = next((s for s in summaries if s["run_id"] == state.parent), {})
+    prior = parent.get("prior_attempts", {})
+    fix_queue.create(
+        root, state.run_id, [{**rows[i], "prior_attempts": prior.get(i)} for i in queued],
+        no_pr=state.no_pr, owner_session=state.owner_session, audited=state.start_commit,
+        batch=batch, landing=state.landing)
+
+
 def close(root: str | pathlib.Path = ".") -> pathlib.Path | None:
     """Retire a run that is complete. An incomplete or paused run is refused, not logged.
 
@@ -1772,15 +1945,21 @@ def close(root: str | pathlib.Path = ".") -> pathlib.Path | None:
         return None
     if state.paused:
         raise RecordRefused(_PAUSED)
+    from . import fix_runs
     missing = outstanding(state, root)
+    if state.mode == "FIX":
+        missing += fix_runs.close_reasons(state, root)
     if missing:
         raise RecordRefused(
             "this run is not complete: " + "; ".join(missing)
             + ". Finish it, or retire it with `python -m cca_checks pipeline abort --reason`."
         )
     if not state.legacy:
+        if _queues(state):
+            _write_queue(state, root)
         _write_summary(state, root)
-        _capture_pending(state, root)
+        if state.mode != "FIX" or fix_runs.settle(state, root):
+            _capture_pending(state, root)
     recorded = ", ".join(sorted(state.layers))
     log = core.append_log(
         root,
@@ -1788,7 +1967,7 @@ def close(root: str | pathlib.Path = ".") -> pathlib.Path | None:
         f"layers: {recorded}{_unpin(state.run_id, root) if state.fix_audit else ''} |",
     )
     path.unlink()
-    _registry("unregister", root)
+    forget_if_done(root)
     return log
 
 
@@ -1877,8 +2056,8 @@ def _deferred_context(run_id: str, root) -> tuple[dict, list[dict], deferred.Off
                 f"--run {run_id!r} is not a completed run with a readable summary (completed "
                 f"runs: {known}); omit --run for the newest, or name one of those"
             )
-    elif summaries:
-        summary = summaries[-1]
+    elif audits := [s for s in summaries if s.get("mode") != "FIX"]:
+        summary = audits[-1]
     elif unreadable:
         # No `commit:<sha>` fallback here: `start` refuses while any summary is unreadable, so
         # offering it would send the caller to a start that refuses.
@@ -1920,6 +2099,12 @@ def deferred_report(run_id: str = "", root: str | pathlib.Path = ".") -> deferre
     the gate will refuse.
     """
     offer = _deferred_context(run_id, root)[2]
+    try:
+        _refuse_over_open_queue(root)
+    except RecordRefused as exc:
+        offer.offered = False
+        offer.recommendation = None
+        offer.reasons.insert(0, str(exc))
     if offer.unreadable:
         offer.offered = False
         offer.recommendation = None

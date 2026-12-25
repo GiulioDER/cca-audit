@@ -93,11 +93,17 @@ def cycles(root: pathlib.Path, run_id: str) -> dict[str, int]:
 
 
 def caps(root: pathlib.Path, run_id: str) -> dict[str, int]:
-    """The cap of each finding that does not have the full CAP: in a deferred run, each finding
-    its parent parked at the cap, whose count would otherwise start again at zero."""
-    from . import deferred
+    """The cap of each finding that does not have the full CAP: one parked at the cap before,
+    whose count would otherwise start again at zero. A deferred run reads them from its parent's
+    summary, a fix run from its queue entry."""
+    from . import deferred, fix_queue
     state = pipeline_state.load(root)
-    if state is None or state.run_id != run_id or state.mode != "DEFERRED" or not state.parent:
+    if state is None or state.run_id != run_id or not state.parent:
+        return {}
+    if state.mode == "FIX":
+        entry = fix_queue.entry_of(fix_queue.required(root, state.parent), str(state.finding))
+        return {entry["id"]: CARRIED_CAP} if entry["attempts"] else {}
+    if state.mode != "DEFERRED":
         return {}
     summaries, _ = deferred.load_summaries(root)
     parent = next((s for s in summaries if s["run_id"] == state.parent), {})

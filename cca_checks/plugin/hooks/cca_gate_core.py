@@ -44,7 +44,7 @@ TIERS = ("FAST", "STANDARD", "DEEP", "LITE")
 #: LITE is the single agent tier (`/cca-lite`): its L2.5 verdicts are re-settled by the tools
 #: at record time instead of by fp-check, and the tool layers L5.4 and L5.6 stand in for L6.
 LIGHT_TIERS = ("FAST", "LITE")
-MODES = ("DIFF", "HUNT", "DEFERRED")
+MODES = ("DIFF", "HUNT", "DEFERRED", "FIX")
 APPROVING_VERDICT = "APPROVED"
 #: The command that records each tool layer. The package's own copy of each tool, so a
 #: stale `.claude/tools/` from an older install can never be the one that runs.
@@ -117,7 +117,10 @@ def read_state(root) -> dict | None:
 
 
 def write_state(root, state: dict) -> None:
-    path = state_file(root)
+    write_json(state_file(root), state)
+
+
+def write_json(path: pathlib.Path, state: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
@@ -195,6 +198,32 @@ def unregister(root) -> None:
     kept = {k: v for k, v in runs.items() if not _same_root(k, key)}
     if len(kept) != len(runs):
         _write_registry(path, kept)
+
+
+def open_queue(root) -> tuple[pathlib.Path, dict] | None:
+    """The fix queue at `root` that still has a finding to fix, with its file; None without one.
+
+    `cca_checks.fix_queue` owns the file and its rules. A paused or stopped queue holds nobody,
+    and neither does one that cannot be read: the package refuses to work with that one.
+    """
+    for file in sorted((state_file(root).parent / "runs").glob("*/queue.json")):
+        try:
+            queue = json.loads(file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(queue, dict) or queue.get("stopped") or queue.get("paused"):
+            continue
+        entries = queue.get("entries")
+        if isinstance(entries, list) and any(
+                isinstance(e, dict) and e.get("status") in ("pending", "fixing") for e in entries):
+            return file, queue
+    return None
+
+
+def registered_queue_roots() -> list[pathlib.Path]:
+    """Every registered root with no open run and a fix queue still to finish, sorted."""
+    return [pathlib.Path(key) for key in sorted(_read_registry(registry_path()))
+            if not state_file(key).exists() and open_queue(key) is not None]
 
 
 def registered_roots() -> list[pathlib.Path]:
@@ -373,6 +402,11 @@ def _hunt(state: dict) -> bool:
     return str(state.get("mode", "DIFF")).upper() == "HUNT"
 
 
+def _judges_cells(state: dict) -> bool:
+    """Whether L2.6 is owed: the scorecard judges an audit once, not each fix run of it."""
+    return _std(state) and str(state.get("mode", "DIFF")).upper() != "FIX"
+
+
 def _int(value) -> int:
     try:
         return int(value or 0)
@@ -394,11 +428,13 @@ def fixes_owed(state: dict, tree: str | None) -> bool:
 
 
 def required_layers(state: dict, owed: bool) -> tuple[str, ...]:
+    if state.get("ended"):
+        return ()
     req: list[str] = []
     if _hunt(state):
         req.append("L0.4")
     req += ["L1", "L2", "L2.5"]
-    if _std(state):
+    if _judges_cells(state):
         req.append("L2.6")
     if not state.get("no_fix"):
         req.append("L3")
@@ -429,7 +465,7 @@ def predecessors(layer: str, state: dict, owed: bool) -> tuple[str, ...]:
         "L2": ("L1",),
         "L2.5": ("L2",),
         "L2.6": ("L2.5",),
-        "L3": ("L2.5", "L2.6") if std else ("L2.5",),
+        "L3": ("L2.5", "L2.6") if _judges_cells(state) else ("L2.5",),
         "L4": ("L3",),
         "L5": ("L4",),
         "L5.4": ("L5",),
@@ -508,6 +544,11 @@ def outstanding(state: dict, tree: str | None) -> list[str]:
     reasons: list[str] = []
     for layer in required_layers(state, owed):
         reasons += _layer_reasons(layer, state, owed, tree)
+    if state.get("ended") and (tree is None or tree != state.get("base_tree")):
+        reasons.append(
+            "this fix run ended without a fix, but the tree is not the one it started from; "
+            "revert what is left of the fix"
+        )
     if state.get("no_fix"):
         base = state.get("base_tree")
         if base and tree and tree != base:
@@ -591,6 +632,8 @@ def commit_reasons(state: dict, tree: str | None) -> list[str]:
     reasons = [PAUSED_REASON] if state.get("paused") else []
     if state.get("no_fix"):
         reasons.append(_NO_FIX_REASON)
+    if state.get("ended"):
+        reasons.append("this fix run ended without a fix, so it has nothing to commit; close it")
     return reasons + outstanding(state, tree)
 
 
@@ -711,6 +754,9 @@ def edit_reasons(root, state: dict, agent_type: str, path) -> list[str]:
     layers = state.get("layers")
     if not (isinstance(layers, dict) and "L3" in layers):
         return ["the fixer edits once L3 has planned the fixes (Step 3)"]
+    if state.get("per_bug") and not _fixes_planned(state):
+        return ["L3 planned no fix in this run: each queued finding is edited in its own fix "
+                "run, once this one is closed"]
     return []
 
 
@@ -718,7 +764,8 @@ def edit_reasons(root, state: dict, agent_type: str, path) -> list[str]:
 AUDIT_SKILLS = ("audit-fix", "audit-fix-v2")
 #: The words the Arguments section of `audit-fix.md` reads as arguments rather than paths.
 AUDIT_KEYWORDS = frozenset({
-    "bugs", "commit", "deep", "deferred", "fast", "files", "hunt", "no-fix", "p1-only",
+    "bugs", "commit", "continue", "deep", "deferred", "fast", "files", "hunt", "no-fix", "no-pr",
+    "p1-only",
 })
 _AUDIT_COMMAND = re.compile(r"(?:^|(?<=[\s`>(]))/(audit-fix(?:-v2)?)(?=[\s`]|$)", re.MULTILINE)
 _SLASH_COMMAND = re.compile(
