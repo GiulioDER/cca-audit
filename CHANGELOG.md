@@ -18,6 +18,13 @@ and said nothing: a rerun of one RE-call batch saw 5 of 18 records, and 1 of the
 hunt fixed. This needs the RE-call reader that takes `whole_files`; with an older reader installed
 the brief reports memory unavailable, so install that reader first.
 
+**One audit of someone else's repository no longer stops the bug ledger from closing every other
+run.** `bugs resolve` reported a run on a repository of no allowed owner as `unknown` and exited
+3, the code that says GitHub did not answer, so an hourly worker that runs `bugs relink` and
+`bugs record-unlinked` only after exit 0 never ran them again: on one machine 49 runs had piled up
+in `pending/` by 2026-12-24, 16 days after the first such run. These runs are now listed under
+`foreign`, still go stale, and exit 0. Exit 3 is left for a run GitHub could not answer for.
+
 ## [0.20.0] - 2026-12-15
 
 **Upgrade note: reinstall every client, and route the edit tools in Claude Code.** After `pip

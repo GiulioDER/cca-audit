@@ -364,12 +364,14 @@ def test_only_mention_only_hits_are_waiting_with_the_right_reason():
     assert got == Waiting("no searched repository holds the commit")
 
 
-def test_an_explicit_repo_with_a_foreign_owner_is_unknown():
+def test_an_explicit_repo_with_a_foreign_owner_is_foreign_not_unknown():
     """Invariant: a repository named in meta.json (untrusted when harvested) passes the
-    same owner allowlist as a searched one.
+    same owner allowlist as a searched one, and refusing it is an answer, never the
+    Unknown that says GitHub did not give one.
 
     Red 2026-10-13: mutation deleting the owner check on the explicit repo path; failed
-    at `assert isinstance(got, Unknown) ...` (got a Merge in attacker/widgets)."""
+    at `assert isinstance(got, Unknown) ...` (got a Merge in attacker/widgets).
+    Red 2026-12-25: 25a0f9a, which answered Unknown; failed at `assert not isinstance(...)`."""
     run = multi({"attacker/widgets": [pr(7, merged="2026-10-14T09:00:00Z")]}, [])
     got = lookup("attacker/widgets", SHA, run)
-    assert isinstance(got, Unknown) and "allowed owner" in got.reason
+    assert not isinstance(got, (Merge, Unknown)) and "allowed owner" in got.reason
