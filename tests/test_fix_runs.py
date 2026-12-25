@@ -610,6 +610,10 @@ def test_a_parked_finding_stays_in_the_queue_and_gets_one_more_cycle(git_repo):
 def test_a_carried_finding_is_looked_up_in_the_audits_ledger_rows(git_repo, monkeypatch, priority,
                                                                   owed):
     closed_audit(git_repo, [priority, "P1"], queue=["F-1", "F-2"])
+    with (git_repo / ps.LEDGER).open("a", encoding="utf-8") as ledger:
+        for finding, given in (("F-1", priority), ("F-2", "P1")):
+            ledger.write(json.dumps({"run_id": "audit", "finding_id": finding,
+                                     "priority": given, "verdict": "CONFIRMED"}) + "\n")
     if priority == "P2":
         start_fix(git_repo, "F-2")
         ps.abort("not this one", root=git_repo)

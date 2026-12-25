@@ -9,10 +9,43 @@ answers a question about the audit, which is why it lives apart from them.
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 
-from . import fix_runs, pipeline_state
+from . import fix_runs, pipeline_state, queue_steps
+from .bugs.github import GhError
+
+_QUEUE_STEPS = {
+    "check": "merge a committed fix with the default branch and the open fixes, run their "
+             "tests, and print the commands that publish it",
+    "opened": "record the pull request that holds a fix",
+    "refresh": "list what can move now that pull requests have merged",
+    "update": "merge the default branch into an open fix that conflicts only in a changelog",
+    "skip": "leave a finding out until the queue is continued",
+    "pause": "let the session stop before the queue is finished",
+    "resume": "carry on with a paused or stopped queue",
+    "stop": "end a queue where it stands",
+}
+
+
+def _queue_step(a):
+    if a.step is None:
+        return queue_steps.report(a.root)
+    if a.step == "check":
+        return queue_steps.check(a.root, a.finding, run_id=a.run, untested=a.tests_unavailable)
+    if a.step == "opened":
+        return {"opened": queue_steps.opened(a.root, a.finding, a.pr, run_id=a.run)}
+    if a.step == "refresh":
+        return {"actions": queue_steps.refresh(a.root)}
+    if a.step == "update":
+        return queue_steps.update(a.root, a.finding, run_id=a.run)
+    if a.step == "skip":
+        return queue_steps.skip(a.root, a.finding, a.reason, run_id=a.run)
+    if a.step == "resume":
+        return queue_steps.resume(a.root, run_id=a.run)
+    change = queue_steps.pause if a.step == "pause" else queue_steps.stop
+    return change(a.root, a.reason, run_id=a.run)
 
 
 def add_parser(sub) -> None:
@@ -136,6 +169,28 @@ def add_parser(sub) -> None:
     pl_end.add_argument("--as", dest="kind", required=True, choices=list(fix_runs.ENDS))
     pl_end.add_argument("--reason", required=True)
     pl_end.add_argument("--root", default=".")
+
+    pl_queue = plsub.add_parser(
+        "queue", help="the fix queue: with no action, every queue and the next command"
+    )
+    pl_queue.add_argument("--root", default=".")
+    steps = pl_queue.add_subparsers(dest="step")
+    for name, about in _QUEUE_STEPS.items():
+        step = steps.add_parser(name, help=about)
+        if name in ("check", "opened", "update", "skip"):
+            step.add_argument("finding")
+        if name in ("skip", "pause", "stop"):
+            step.add_argument("--reason", required=True)
+        if name != "refresh":
+            step.add_argument("--run", default="",
+                              help="the audit run whose queue is meant, when two could be")
+        if name == "check":
+            step.add_argument("--tests-unavailable", default="", metavar="WHY",
+                              help="merge without running the tests, which cannot run here")
+        if name == "opened":
+            step.add_argument("--pr", type=int, required=True)
+        # The value given before the action holds unless it is given again after it.
+        step.add_argument("--root", default=argparse.SUPPRESS)
 
     pl_deferred = plsub.add_parser(
         "deferred", help="after a run closes: what it deferred, and whether a second pass "
@@ -291,6 +346,16 @@ def run(a) -> int:
                 print(json.dumps({"refused": "deferred", "reason": str(exc)}), file=sys.stderr)
                 return 2
             print(json.dumps(offer.to_json()))
+            return 0
+
+        if a.pipeline_cmd == "queue":
+            try:
+                result = _queue_step(a)
+            except (ValueError, GhError) as exc:
+                print(json.dumps({"refused": f"queue {a.step or ''}".strip(),
+                                  "reason": str(exc)}), file=sys.stderr)
+                return 2
+            print(json.dumps(result))
             return 0
 
         if a.pipeline_cmd == "end-fix":

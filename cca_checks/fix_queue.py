@@ -22,7 +22,7 @@ _MOVES = {
     # To itself: a fix run whose state file was lost is started again.
     "fixing": ("fixing", "committed", "parked", "blocked", "dropped", "skipped"),
     "committed": ("pr_open", "waiting", "pending", "blocked"),
-    "waiting": ("pr_open", "pending", "blocked", "skipped"),
+    "waiting": ("waiting", "pr_open", "pending", "blocked", "skipped"),
     "skipped": ("pending",),
     "parked": ("pending",),
 }
@@ -53,7 +53,7 @@ def _entry(finding: dict) -> dict:
         "id": finding["id"], "priority": finding["priority"], "status": "pending",
         "fix_run": None, "branch": None, "base": None, "commit": None, "pr": None,
         "waits_for": [], "reason": "", "attempts": attempts, "retried": bool(attempts),
-        "rebuilt": False,
+        "rebuilt": False, "test_cmds": [], "verdict": "",
     }
 
 
@@ -62,8 +62,8 @@ def create(root, run_id: str, findings: list[dict], *, no_pr: bool, owner_sessio
     """Write the queue of `run_id`: P1 first, then the given order.
 
     `batch` is the one commit a deferred run made of its P3 fixes, which lands like a finding:
-    its `fix_run`, `commit` and `branch`, stored as the entry `P3`; `landing` is where that run
-    decided its fixes land. Any other queue decides at its first fix run.
+    its `fix_run`, `commit`, `branch` and `test_cmds`, stored as the entry `P3`; `landing` is
+    where that run decided its fixes land. Any other queue decides at its first fix run.
     """
     where = landing or {}
     entries = [_entry(f) for f in sorted(findings, key=lambda f: _ORDER.get(f["priority"], 2))]

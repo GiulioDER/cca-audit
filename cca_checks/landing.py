@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 from dataclasses import dataclass
 
 from .bugs.github import GhError, Runner, gh
@@ -17,6 +18,8 @@ from .bugs.gitread import GitError, default_ref, git, remote_repo
 #: The default branch of a clone with no remote one.
 _LOCAL_DEFAULTS = ("refs/heads/main", "refs/heads/master")
 _CAN_PUSH = ("ADMIN", "MAINTAIN", "WRITE")
+#: A fix's branch is printed inside shell commands, and git allows `;` and `$` in a name.
+_PLAIN = re.compile(r"[A-Za-z0-9._/-]+")
 
 
 class LandingError(ValueError):
@@ -53,6 +56,10 @@ def head(root) -> str:
     return _git(root, "rev-parse", "HEAD")
 
 
+def is_ancestor(root, commit: str, of: str) -> bool:
+    return _succeeds(root, "merge-base", "--is-ancestor", commit, of)
+
+
 def commits_since(root, base: str) -> int:
     return int(_git(root, "rev-list", "--count", f"{base}..HEAD"))
 
@@ -77,6 +84,29 @@ def _default(root) -> str | None:
                                                          r)), None)
 
 
+def default_branch(root) -> str:
+    """The short name of the default branch, as a pull request names it."""
+    ref = _default(root)
+    if ref is None:
+        raise LandingError("this clone has no default branch")
+    return re.sub(r"^refs/(heads|remotes/[^/]+)/", "", ref)
+
+
+def default_tip(root) -> str | None:
+    ref = _default(root)
+    return _git(root, "rev-parse", ref) if ref else None
+
+
+def fetch(root) -> str:
+    """Bring the default branch up to date. A failure is returned as a note: the check then
+    runs against the last known one."""
+    try:
+        _git(root, "fetch", "--quiet", "origin")
+    except LandingError as exc:
+        return f"origin could not be fetched, so its last known state was used ({exc})"
+    return ""
+
+
 def _may_push(root, run: Runner) -> bool:
     repo = remote_repo(pathlib.Path(root))
     if repo is None:
@@ -96,7 +126,7 @@ def decide(root, *, no_pr: bool = False, run: Runner | None = None) -> Landing:
     """
     base, branch, default = head(root), current_branch(root), _default(root)
     local_only = no_pr or not _may_push(root, run or gh)
-    if default is None or _succeeds(root, "merge-base", "--is-ancestor", base, default):
+    if default is None or is_ancestor(root, base, default):
         return Landing("pr", base, branch, local_only)
     if branch is None:
         raise LandingError(
@@ -113,7 +143,8 @@ def decide(root, *, no_pr: bool = False, run: Runner | None = None) -> Landing:
 def branch_name(root, run_id: str, finding: str) -> str:
     """The branch of a fix. Refuses an id git cannot name one by, before anything is created."""
     name = f"cca/{run_id}/{finding}"
-    if not _succeeds(root, "check-ref-format", "--branch", name):
+    if not _PLAIN.fullmatch(name) or not _succeeds(root, "check-ref-format", "--branch",
+                                                   name):
         raise LandingError(
             f"finding id {finding!r} cannot name a git branch ({name}); skip it with `python -m "
             "cca_checks pipeline queue skip` and report it")
@@ -138,9 +169,10 @@ def enter_branch(root, run_id: str, finding: str, base: str) -> str:
     return name
 
 
-def leave(root, branch: str | None, commit: str) -> None:
-    """Check out what was checked out before: `branch`, or `commit` on a detached HEAD."""
-    if branch is not None:
-        _git(root, "switch", "--quiet", branch)
-    else:
-        _git(root, "switch", "--quiet", "--detach", commit)
+def leave(root, branch: str | None, commit: str, *, discard: bool = False) -> None:
+    """Check out what was checked out before: `branch`, or `commit` on a detached HEAD.
+
+    `discard` throws away changes to tracked files, for a caller that found none before."""
+    force = ("--discard-changes",) if discard else ()
+    where = (branch,) if branch is not None else ("--detach", commit)
+    _git(root, "switch", "--quiet", *force, *where)

@@ -291,7 +291,10 @@ def settle(state: ps.PipelineState, root) -> bool:
             fields = {k: state.ended[k] for k in ("reason", "attempts") if k in state.ended}
             fix_queue.move(root, parent, finding, state.ended["as"], **fields)
             return False
-        fix_queue.move(root, parent, finding, "committed", commit=landing.head(root))
+        # Kept here because closing the run deletes its state, and both are needed to land it.
+        fix_queue.move(root, parent, finding, "committed", commit=landing.head(root),
+                       test_cmds=state.layers["L5"].get("test_cmds", []),
+                       verdict=str(state.layers["L6"].get("detail", "")))
     except (fix_queue.QueueError, landing.LandingError) as exc:
         raise ps.RecordRefused(str(exc)) from exc
     return bool(queue["local_only"])

@@ -337,16 +337,20 @@ def _deferred_parent(tier: str, no_fix: bool, parent: str, root) -> tuple[str, s
 
 
 def _capture_pending(state: PipelineState, root) -> None:
-    """Save the closed run for the bug ledger; a failure is a warning, never a refusal.
+    gate = state.layers.get("L6")
+    capture_run(root, state.run_id,
+                str(gate.get("detail", "")) if isinstance(gate, dict) else "")
+
+
+def capture_run(root, run_id: str, verdict: str) -> None:
+    """Save a closed run for the bug ledger; a failure is a warning, never a refusal.
 
     The ledger records a run only after its pull request merges (`bugs resolve`), and by
     then the worktree may be gone, so the run's files are copied out now.
     """
     try:
         from .bugs import pending
-        gate = state.layers.get("L6")
-        pending.capture(root, state.run_id,
-                        str(gate.get("detail", "")) if isinstance(gate, dict) else "")
+        pending.capture(root, run_id, verdict)
     except Exception as exc:  # noqa: BLE001 (see the docstring)
         print(f"warning: could not save this run for the bug ledger "
               f"({exc.__class__.__name__}: {exc})", file=sys.stderr)
@@ -1902,7 +1906,8 @@ def _write_queue(state: PipelineState, root) -> None:
     if state.mode == "DEFERRED" and head != state.start_commit:
         branch = _git(root, "symbolic-ref", "--quiet", "--short", "HEAD")
         name = branch.stdout.decode("utf-8", "replace").strip() if branch else ""
-        batch = {"fix_run": state.run_id, "commit": head, "branch": name or None}
+        batch = {"fix_run": state.run_id, "commit": head, "branch": name or None,
+                 "test_cmds": state.layers.get("L5", {}).get("test_cmds", [])}
     if not queued and batch is None:
         return
     rows = {r["id"]: r for r in _stored_l2(state, root)}
