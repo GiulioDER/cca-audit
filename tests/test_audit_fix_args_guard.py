@@ -182,6 +182,9 @@ def test_hook_snippet_routes_skill_calls_through_the_guard(tmp_path):
     ("continue", ""),
 ])
 def test_continue_and_no_pr_are_arguments(monkeypatch, tmp_path, asked, called):
+    """Red 2026-12-25: with each word in turn taken out of `AUDIT_KEYWORDS`, its call was allowed
+    (0 == 2).
+    """
     transcript = _transcript(tmp_path, _entry(f"Task:\n/audit-fix {asked}\n"))
     assert _call(monkeypatch, transcript, called) == 2
     assert _call(monkeypatch, transcript, asked) == 0

@@ -81,6 +81,9 @@ OPEN = {"state": "OPEN", "mergeable": "MERGEABLE"}
 
 @pytest.mark.parametrize("verdict", ["clean", "untested"])
 def test_a_fix_that_merges_prints_how_to_publish_it(repo, monkeypatch, verdict):
+    """Red 2026-12-25: with `check` publishing a `clean` fix only, the untested case printed no
+    command.
+    """
     queue(repo, "committed")
     outcome(monkeypatch, verdict)
     found = queue_steps.check(repo, "F-1", run=GitHub())
@@ -93,6 +96,7 @@ def test_a_fix_that_merges_prints_how_to_publish_it(repo, monkeypatch, verdict):
 
 
 def test_a_fix_that_clashes_with_an_open_one_waits_for_it(repo, monkeypatch):
+    """Red 2026-12-25: with the `against` branch of `check` disabled, the finding was `pending`."""
     queue(repo, "pr_open", "committed")
     outcome(monkeypatch, "conflict", [1], ["app.py"])
     found = queue_steps.check(repo, "F-2", run=GitHub(n1=OPEN))
@@ -102,6 +106,9 @@ def test_a_fix_that_clashes_with_an_open_one_waits_for_it(repo, monkeypatch):
 
 
 def test_only_fixes_still_open_are_merged_with(repo, monkeypatch):
+    """Red 2026-12-25: with `check` keeping a pull request in any state, the merged one was
+    included.
+    """
     queue(repo, "pr_open", "pr_open", "committed")
     seen = []
     monkeypatch.setattr(merge_check, "try_merge", lambda root, e, others, base, **k: (
@@ -111,6 +118,7 @@ def test_only_fixes_still_open_are_merged_with(repo, monkeypatch):
 
 
 def test_a_fix_the_default_branch_overtook_is_built_again_once(repo, monkeypatch):
+    """Red 2026-12-25: with `rebuilt` ignored in `check`, the second time was `pending` too."""
     queue(repo, "committed")
     outcome(monkeypatch, "red")
     head = _git(repo, "rev-parse", "HEAD")
@@ -122,12 +130,14 @@ def test_a_fix_the_default_branch_overtook_is_built_again_once(repo, monkeypatch
 
 
 def test_the_batch_of_p3_fixes_is_not_built_again(repo, monkeypatch):
+    """Red 2026-12-25: with the P3 case dropped from `check`, the batch was `pending`."""
     queue(repo, "committed", priority="P3")
     outcome(monkeypatch, "conflict", files=["app.py"])
     assert queue_steps.check(repo, "F-1", run=GitHub())["status"] == "blocked"
 
 
 def test_a_waiting_fix_takes_in_the_default_branch_before_it_is_published(repo, monkeypatch):
+    """Red 2026-12-25: with the merge in `check` disabled, nothing was merged."""
     queue(repo, "waiting")
     outcome(monkeypatch, "clean")
     merged = []
@@ -138,6 +148,7 @@ def test_a_waiting_fix_takes_in_the_default_branch_before_it_is_published(repo, 
 
 
 def test_nothing_is_published_for_a_local_queue(repo):
+    """Red 2026-12-25: with the local case of `check` disabled, it printed the push commands."""
     queue(repo, "committed", local_only=True)
     github = GitHub()
     found = queue_steps.check(repo, "F-1", run=github)
@@ -145,6 +156,9 @@ def test_nothing_is_published_for_a_local_queue(repo):
 
 
 def test_commits_on_the_audited_branch_go_to_its_pull_request(repo):
+    """Red 2026-12-25: with the unfinished queue ignored in `_check_commit`, the verdict was
+    `push`.
+    """
     queue(repo, "committed", "pending", landing="commit")
     github = GitHub()
     assert queue_steps.check(repo, "F-1", run=github)["verdict"] == "wait"
@@ -155,6 +169,7 @@ def test_commits_on_the_audited_branch_go_to_its_pull_request(repo):
 
 
 def test_the_audited_branch_gets_a_pull_request_when_the_queue_is_finished(repo):
+    """Red 2026-12-25: with the entry's own branch published, the push named `cca/audit/F-1`."""
     queue(repo, "committed", "parked", landing="commit")
     commands = queue_steps.check(repo, "F-1", run=GitHub())["commands"]
     assert commands[0] == "git push --set-upstream origin master"
@@ -162,6 +177,7 @@ def test_the_audited_branch_gets_a_pull_request_when_the_queue_is_finished(repo)
 
 
 def test_an_open_run_comes_first(repo):
+    """Red 2026-12-25: with `_refuse_open_run` disabled, `DID NOT RAISE`."""
     queue(repo, "committed")
     ps.state_path(repo).parent.mkdir(parents=True, exist_ok=True)
     ps.state_path(repo).write_text("{}", encoding="utf-8")
@@ -170,6 +186,7 @@ def test_an_open_run_comes_first(repo):
 
 
 def test_an_id_in_two_queues_needs_the_run(repo):
+    """Red 2026-12-25: with `_find` taking the first match, `DID NOT RAISE`."""
     queue(repo, "committed", local_only=True)
     queue(repo, "committed", local_only=True, run_id="later")
     with pytest.raises(queue_steps.StepError, match="audit, later; name one with --run"):
@@ -185,6 +202,7 @@ def pull(*shas, state="OPEN", tip=""):
 
 
 def test_opened_checks_that_the_pull_request_holds_the_commit(repo, captured):
+    """Red 2026-12-25: with the check in `opened` disabled, `DID NOT RAISE`."""
     queue(repo, "committed")
     with pytest.raises(queue_steps.StepError, match="does not hold"):
         queue_steps.opened(repo, "F-1", 5, run=GitHub(n5=pull("0" * 40)))
@@ -194,6 +212,7 @@ def test_opened_checks_that_the_pull_request_holds_the_commit(repo, captured):
 
 
 def test_the_run_is_captured_when_its_pull_request_opens(repo, captured):
+    """Red 2026-12-25: with the `capture_run` call in `opened` removed, nothing was captured."""
     made = queue(repo, "committed", "waiting")
     queue_steps.opened(repo, "F-1", 5, run=GitHub(n5=pull(made["entries"][0]["commit"])))
     assert (entry(repo)["status"], entry(repo)["pr"]) == ("pr_open", 5)
@@ -201,6 +220,7 @@ def test_the_run_is_captured_when_its_pull_request_opens(repo, captured):
 
 
 def test_a_pull_request_with_more_commits_than_github_lists_is_accepted(repo, captured):
+    """Red 2026-12-25: with only the listed commits looked at in `opened`, it raised StepError."""
     queue(repo, "committed")
     tip = _git(repo, "rev-parse", "HEAD")
     queue_steps.opened(repo, "F-1", 5, run=GitHub(n5=pull(tip=tip)))
@@ -208,6 +228,7 @@ def test_a_pull_request_with_more_commits_than_github_lists_is_accepted(repo, ca
 
 
 def test_one_pull_request_holds_every_commit_of_an_audited_branch(repo, captured):
+    """Red 2026-12-25: with `opened` moving only the named finding, one was recorded, not two."""
     made = queue(repo, "committed", "committed", "pending", landing="commit")
     github = GitHub(n5=pull(made["entries"][0]["commit"]))
     assert len(queue_steps.opened(repo, "F-1", 5, run=github)) == 2
@@ -217,6 +238,9 @@ def test_one_pull_request_holds_every_commit_of_an_audited_branch(repo, captured
 
 @pytest.mark.parametrize("fields", [{"local_only": True}, {"priority": "P3"}])
 def test_a_run_saved_at_close_is_not_saved_again(repo, captured, fields):
+    """Red 2026-12-25: with the condition on the capture in `opened` removed, the run was
+    captured twice.
+    """
     made = queue(repo, "committed", **fields)
     queue_steps.opened(repo, "F-1", 5, run=GitHub(n5=pull(made["entries"][0]["commit"])))
     assert (entry(repo)["status"], captured) == ("pr_open", [])
@@ -226,6 +250,8 @@ def test_a_run_saved_at_close_is_not_saved_again(repo, captured, fields):
 
 
 def test_a_merged_blocker_releases_the_waiting_fix(repo):
+    """Red 2026-12-25: with the state of the blockers ignored in `refresh`, no action was listed.
+    """
     queue(repo, "waiting", waits_for=[7])
     assert queue_steps.refresh(repo, run=GitHub(n7=OPEN)) == []
     assert queue_steps.refresh(repo, run=GitHub(n7={"state": "MERGED"})) == [{
@@ -234,6 +260,9 @@ def test_a_merged_blocker_releases_the_waiting_fix(repo):
 
 
 def test_refresh_retries_skipped_and_once_parked(repo):
+    """Red 2026-12-25: with `refresh` retrying a blocked finding too, the queue raised
+    QueueError.
+    """
     queue(repo, "parked", "skipped", "blocked", "dropped")
     done = queue_steps.refresh(repo, run=GitHub())
     assert [(a["finding"], a["action"]) for a in done] == [("F-1", "fix"), ("F-2", "fix")]
@@ -244,6 +273,9 @@ def test_refresh_retries_skipped_and_once_parked(repo):
 
 
 def test_refresh_leaves_a_stopped_queue_stopped(repo):
+    """Red 2026-12-25: with `refresh` ignoring that the queue was stopped, the skipped finding
+    was `pending`.
+    """
     queue(repo, "skipped", "pending")
     queue_steps.stop(repo, "enough")
     assert queue_steps.refresh(repo, run=GitHub()) == []
@@ -251,6 +283,9 @@ def test_refresh_leaves_a_stopped_queue_stopped(repo):
 
 
 def test_refresh_names_the_open_pull_requests_in_conflict(repo):
+    """Red 2026-12-25: with the state ignored in `refresh`, the merged pull request was named
+    too.
+    """
     queue(repo, "pr_open", "pr_open", "pr_open")
     done = queue_steps.refresh(repo, run=GitHub(
         n1=OPEN, n2={"state": "OPEN", "mergeable": "CONFLICTING"},
@@ -259,6 +294,7 @@ def test_refresh_names_the_open_pull_requests_in_conflict(repo):
 
 
 def test_update_pushes_only_a_branch_it_could_merge(repo, monkeypatch):
+    """Red 2026-12-25: with the conflicting files ignored in `update`, it printed the push."""
     queue(repo, "pr_open")
     monkeypatch.setattr(merge_check, "merge_default", lambda *a: [])
     assert queue_steps.update(repo, "F-1")["commands"] == ["git push origin cca/audit/F-1"]
@@ -268,6 +304,9 @@ def test_update_pushes_only_a_branch_it_could_merge(repo, monkeypatch):
 
 
 def test_the_next_step_follows_the_queue(repo):
+    """Red 2026-12-25: with `next_step` checking every commit first, a commit queue was not told
+    to fix the next finding.
+    """
     assert queue_steps.next_step(repo) is None
     queue(repo, "committed", "pending")
     step = "python -m cca_checks pipeline "
@@ -282,6 +321,8 @@ def test_the_next_step_follows_the_queue(repo):
 
 
 def test_the_command_line_reaches_every_step(repo, capsys):
+    """Red 2026-12-25: with `stop` wired to `pause` in `pipeline_cli`, the queue was not stopped.
+    """
     queue(repo, "pending", "pending")
 
     def run(*args):

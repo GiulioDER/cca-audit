@@ -39,6 +39,9 @@ def _loaded(repo) -> dict:
 
 
 def test_a_pending_queue_holds_its_session_three_times(monkeypatch, capsys, git_repo):
+    """Red 2026-12-25: with the refusal not counted in `_judge_queue`, all five stops were
+    blocked.
+    """
     _queue(git_repo, "pr_open", "pending", "pending")
     reasons = [_stop(monkeypatch, capsys, git_repo) for _ in range(5)]
     assert [r is not None for r in reasons] == [True, True, True, False, False]
@@ -50,6 +53,9 @@ def test_a_pending_queue_holds_its_session_three_times(monkeypatch, capsys, git_
 
 @pytest.mark.parametrize("why", ["paused", "stopped", "waiting", "truncated", "theirs"])
 def test_a_queue_that_asks_for_nothing_does_not_hold(monkeypatch, capsys, git_repo, why):
+    """Red 2026-12-25: with, in turn, the paused, the stopped, the status and the owner condition
+    dropped, the matching case was blocked. The truncated file is a control.
+    """
     _queue(git_repo, "waiting" if why == "waiting" else "pending", "pr_open",
            owner="another" if why == "theirs" else "mine")
     if why == "paused":
@@ -62,6 +68,9 @@ def test_a_queue_that_asks_for_nothing_does_not_hold(monkeypatch, capsys, git_re
 
 
 def test_an_open_run_is_judged_before_the_queue(monkeypatch, capsys, git_repo):
+    """Red 2026-12-25: with the open run check removed from `find_queue_root`, the stop was
+    blocked.
+    """
     ps.start("FAST", root=git_repo)
     ps.pause("the session ends here", root=git_repo)
     _queue(git_repo, "pending")
@@ -73,6 +82,9 @@ def test_an_open_run_is_judged_before_the_queue(monkeypatch, capsys, git_repo):
     ("mine", "mine", True), ("another", "mine", False), (None, "mine", False), (None, None, False)])
 def test_a_queue_below_the_session_holds_only_its_owner(monkeypatch, capsys, tmp_path, owner,
                                                         session, held):
+    """Red 2026-12-25: with a queue of no known owner held below, and with the registered queues
+    not looked at, the matching case failed.
+    """
     main = make_repo(tmp_path, ".claude/\n")
     child = main / ".claude" / "worktrees" / "x"
     child.mkdir(parents=True)
@@ -84,6 +96,7 @@ def test_a_queue_below_the_session_holds_only_its_owner(monkeypatch, capsys, tmp
 
 
 def test_a_checkout_stays_registered_until_its_queue_is_done(git_repo):
+    """Red 2026-12-25: with `forget_if_done` always unregistering, no queue root was left."""
     ps.start("FAST", root=git_repo)
     _queue(git_repo, "pending", "pending")
     ps.abort("only to end the run", root=git_repo)
@@ -96,6 +109,9 @@ def test_a_checkout_stays_registered_until_its_queue_is_done(git_repo):
 
 
 def test_an_open_queue_blocks_no_commit(monkeypatch, git_repo):
+    """Control: the commit guard reads open runs only, and no line of it changed, so there is no
+    red run to show. It pins that a registered queue is not taken for a run.
+    """
     _queue(git_repo, "pending")
     ps.core.register(git_repo, "audit")
     (git_repo / "app.py").write_text("x = 5\n", encoding="utf-8")

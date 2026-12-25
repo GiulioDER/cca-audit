@@ -59,6 +59,7 @@ PASSES = python("")
 
 
 def test_two_fixes_of_different_lines_are_clean(repo):
+    """Red 2026-12-25: with `_join` dropping what it merged, the combined assertion was red."""
     both = python(READS + "t = pathlib.Path('app.py').read_text(); "
                           "assert 'a = 2' in t and 'e = 2' in t")
     other = fix(repo, "F-1", {"app.py": FIRST}, pr=7)
@@ -69,6 +70,7 @@ def test_two_fixes_of_different_lines_are_clean(repo):
 
 
 def test_a_real_conflict_names_the_pull_request(repo):
+    """Red 2026-12-25: with `_conflicts` never blaming one pull request, both were named."""
     harmless = fix(repo, "F-0", {"other.py": "z = 2\n"}, pr=6)
     other = fix(repo, "F-1", {"app.py": FIRST}, pr=7)
     entry = fix(repo, "F-2", {"app.py": SAME_LINE}, cmds=[PASSES])
@@ -77,6 +79,7 @@ def test_a_real_conflict_names_the_pull_request(repo):
 
 
 def test_a_conflict_with_the_default_branch_names_no_pull_request(repo):
+    """Red 2026-12-25: with `_conflicts` skipping the default branch alone, #7 was blamed."""
     other = fix(repo, "F-1", {"other.py": "z = 2\n"}, pr=7)
     entry = fix(repo, "F-2", {"app.py": SAME_LINE}, cmds=[PASSES])
     change(repo, {"app.py": FIRST})
@@ -86,6 +89,9 @@ def test_a_conflict_with_the_default_branch_names_no_pull_request(repo):
 
 @pytest.mark.parametrize("name, verdict", [("CHANGELOG.md", "clean"), ("NOTES.md", "conflict")])
 def test_only_a_changelog_keeps_both_entries(repo, name, verdict):
+    """Red 2026-12-25: with `merge` keeping both sides of any file, `NOTES.md` was clean; with
+    `--ours` in place of `--union`, the changelog lost an entry.
+    """
     title = "Changes" if name == "CHANGELOG.md" else "Notes"
     has_both = python(READS + f"t = pathlib.Path('{name}').read_text(); "
                               "assert 'one' in t and 'two' in t and '<<<' not in t")
@@ -96,6 +102,7 @@ def test_only_a_changelog_keeps_both_entries(repo, name, verdict):
 
 
 def test_a_deleted_changelog_is_a_conflict(repo):
+    """Red 2026-12-25: with `_keep_both` reading a missing side as empty, the merge was clean."""
     entry = fix(repo, "F-1", {"CHANGELOG.md": "# Changes\n\n## Next\n\n- one\n\n## 1.0\n"},
                 cmds=[PASSES])
     _git(repo, "rm", "-q", "CHANGELOG.md")
@@ -105,6 +112,7 @@ def test_a_deleted_changelog_is_a_conflict(repo):
 
 
 def test_fixes_that_break_each_other_are_red(repo):
+    """Red 2026-12-25: with only the fix's own commands run on the merge, it was clean."""
     apart = python(READS + "assert not ('a = 2' in pathlib.Path('app.py').read_text() and "
                            "'z = 2' in pathlib.Path('other.py').read_text()), 'both changed'")
     other = fix(repo, "F-1", {"app.py": FIRST}, pr=7, cmds=[apart])
@@ -115,6 +123,7 @@ def test_fixes_that_break_each_other_are_red(repo):
 
 
 def test_a_fix_the_default_branch_broke_names_no_pull_request(repo):
+    """Red 2026-12-25: with the second run on the default branch alone ignored, #7 was blamed."""
     needs_a_1 = python(READS + "assert 'a = 1' in pathlib.Path('app.py').read_text()")
     other = fix(repo, "F-1", {"NOTES.md": "# other\n"}, pr=7)
     entry = fix(repo, "F-2", {"other.py": "z = 2\n"}, cmds=[needs_a_1])
@@ -124,6 +133,9 @@ def test_a_fix_the_default_branch_broke_names_no_pull_request(repo):
 
 
 def test_commands_that_cannot_run_leave_it_untested(repo):
+    """Red 2026-12-25: with `_run` reporting clean when nothing could run, the verdict was
+    `clean`.
+    """
     entry = fix(repo, "F-1", {"app.py": FIRST}, cmds=[["no-such-program-here", "-q"]])
     found = try_merge(repo, entry)
     assert found.verdict == "untested"
@@ -135,12 +147,16 @@ def test_commands_that_cannot_run_leave_it_untested(repo):
 
 
 def test_a_test_that_never_ends_leaves_it_untested(repo):
+    """Red 2026-12-25: with a timeout counted as a failure, the verdict was `red`."""
     entry = fix(repo, "F-1", {"app.py": FIRST}, cmds=[python("import time; time.sleep(60)")])
     found = try_merge(repo, entry, timeout=1)
     assert found.verdict == "untested" and "TimeoutExpired" in found.note
 
 
 def test_an_open_fix_that_no_longer_merges_is_left_out(repo):
+    """Red 2026-12-25: with the left out pull request dropped from the note, the assertion on the
+    note failed.
+    """
     other = fix(repo, "F-1", {"app.py": SAME_LINE}, pr=7)
     entry = fix(repo, "F-2", {"other.py": "z = 2\n"}, cmds=[PASSES])
     change(repo, {"app.py": FIRST})
@@ -149,6 +165,7 @@ def test_an_open_fix_that_no_longer_merges_is_left_out(repo):
 
 
 def test_the_checkout_is_restored_after_a_crash(repo, monkeypatch):
+    """Red 2026-12-25: with the `leave` call in `kept_checkout` removed, HEAD stayed detached."""
     entry = fix(repo, "F-1", {"app.py": FIRST}, cmds=[PASSES])
 
     def crash(root, commands, timeout):
@@ -164,6 +181,9 @@ def test_the_checkout_is_restored_after_a_crash(repo, monkeypatch):
 
 
 def test_uncommitted_work_is_never_thrown_away(repo):
+    """Red 2026-12-25: with the check in `kept_checkout` disabled, git refused for another reason
+    and the message did not match.
+    """
     entry = fix(repo, "F-1", {"app.py": FIRST}, cmds=[PASSES])
     (repo / "app.py").write_text("mine\n", encoding="utf-8")
     with pytest.raises(landing.LandingError, match="uncommitted changes"):
@@ -172,6 +192,7 @@ def test_uncommitted_work_is_never_thrown_away(repo):
 
 
 def test_merging_the_default_branch_changes_the_branch_or_leaves_it(repo):
+    """Red 2026-12-25: with `merge_default` merging nothing, the branch lacked the second entry."""
     added = "# Changes\n\n## Next\n\n- %s\n\n## 1.0\n"
     entry = fix(repo, "F-1", {"CHANGELOG.md": added % "one"})
     stuck = fix(repo, "F-2", {"app.py": SAME_LINE})

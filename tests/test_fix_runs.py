@@ -268,6 +268,9 @@ def commit_fix(repo, finding) -> str:
 
 
 def test_a_fix_run_carries_the_audit_up_to_l3(git_repo):
+    """Red 2026-12-25: with `_judges_cells` in the gate core ignoring the mode, the run owed
+    L2.6, not L4.
+    """
     base = publish(git_repo)
     closed_audit(git_repo, ["P2", "P1"])
     state = start_fix(git_repo, "F-2")
@@ -290,6 +293,9 @@ def test_a_fix_run_carries_the_audit_up_to_l3(git_repo):
 
 
 def test_a_changed_file_owes_a_new_verdict_and_then_the_plan_follows(git_repo):
+    """Red 2026-12-25: with `_same_file` always true, L2.5 and L3 were carried over a changed
+    file.
+    """
     publish(git_repo)
     closed_audit(git_repo)
     (git_repo / "app.py").write_text("x = 9\n", encoding="utf-8")
@@ -305,6 +311,9 @@ def test_a_changed_file_owes_a_new_verdict_and_then_the_plan_follows(git_repo):
 
 
 def test_a_finding_whose_code_moved_on_gets_stale_and_no_plan(git_repo):
+    """Red 2026-12-25: with `record` carrying the plan after any L2.5, L3 was there for a STALE
+    finding.
+    """
     publish(git_repo)
     closed_audit(git_repo)
     (git_repo / "app.py").write_text("x = 9\n", encoding="utf-8")
@@ -319,6 +328,7 @@ def test_a_finding_whose_code_moved_on_gets_stale_and_no_plan(git_repo):
 
 
 def test_the_carried_layers_are_not_recorded_by_hand(git_repo):
+    """Red 2026-12-25: with the refusal of carried layers in `record` disabled, `DID NOT RAISE`."""
     closed_audit(git_repo)
     start_fix(git_repo)
     with pytest.raises(ps.RecordRefused, match="carried over from audit run audit"):
@@ -333,6 +343,10 @@ def test_the_carried_layers_are_not_recorded_by_hand(git_repo):
     ("open", "F-1", "already open"),
 ])
 def test_start_refuses_and_changes_nothing(git_repo, spoil, finding, why):
+    """Red 2026-12-25: with, in turn, the uncommitted work check, the test for the next id, the
+    paused and the stopped queue dropped from `fix_runs`, the matching case `DID NOT RAISE`.
+    The open run case is a control: that refusal is older than fix runs.
+    """
     publish(git_repo)
     closed_audit(git_repo, ["P2", "P2"])
     if spoil == "dirty":
@@ -351,6 +365,9 @@ def test_start_refuses_and_changes_nothing(git_repo, spoil, finding, why):
 
 
 def test_a_finding_id_git_cannot_name_a_branch_by_is_refused(git_repo):
+    """Red 2026-12-25: with the name check in `branch_name` disabled, git's own error came back
+    instead of this refusal.
+    """
     publish(git_repo)
     closed_audit(git_repo)
     for layer in ("L2", "L2.5"):
@@ -364,6 +381,9 @@ def test_a_finding_id_git_cannot_name_a_branch_by_is_refused(git_repo):
 
 
 def test_a_failed_start_puts_the_checkout_back(git_repo, monkeypatch):
+    """Red 2026-12-25: with the `landing.leave` call in `open_run` removed, the checkout stayed
+    on `cca/audit/F-1`.
+    """
     publish(git_repo)
     closed_audit(git_repo)
     monkeypatch.setattr(ps.core, "fingerprint", lambda root: None)
@@ -376,6 +396,9 @@ def test_a_failed_start_puts_the_checkout_back(git_repo, monkeypatch):
 
 
 def test_a_fix_run_whose_state_was_lost_can_be_started_again(git_repo):
+    """Red 2026-12-25: with `fixing` to `fixing` taken out of the queue's moves, the second start
+    raised QueueError.
+    """
     publish(git_repo)
     closed_audit(git_repo)
     start_fix(git_repo)
@@ -385,6 +408,7 @@ def test_a_fix_run_whose_state_was_lost_can_be_started_again(git_repo):
 
 
 def test_a_fix_run_takes_the_tier_of_its_audit(git_repo):
+    """Red 2026-12-25: with the comparison in `tier_of` disabled, `DID NOT RAISE`."""
     closed_audit(git_repo)
     with pytest.raises(ps.RecordRefused, match="takes the tier of its audit run, STANDARD"):
         ps.start("DEEP", "FIX", parent="audit", finding="F-1", root=git_repo)
@@ -393,6 +417,7 @@ def test_a_fix_run_takes_the_tier_of_its_audit(git_repo):
 
 
 def test_a_deferred_run_makes_its_p3_commit_on_a_branch_of_its_own(git_repo):
+    """Red 2026-12-25: with `enter_p3_branch` returning at once, the commit was on `master`."""
     base = publish(git_repo)
     deferred_through_l26(git_repo, ["P2", "P3"])
     assert git(git_repo, "branch", "--show-current") == "master"
@@ -407,6 +432,7 @@ def test_a_deferred_run_makes_its_p3_commit_on_a_branch_of_its_own(git_repo):
 
 
 def test_a_deferred_run_does_not_start_over_uncommitted_work(git_repo):
+    """Red 2026-12-25: with the check removed from `landing_of_deferred`, `DID NOT RAISE`."""
     through_l26(git_repo, ["P3"], run_id="parent", no_fix=True)
     ps.close(root=git_repo)
     (git_repo / "app.py").write_text("x = 3\n", encoding="utf-8")
@@ -445,6 +471,7 @@ def park(repo, finding="F-1") -> None:
 
 
 def test_l4_may_not_answer_another_finding(git_repo):
+    """Red 2026-12-25: with the check in `_check_shape` disabled, `DID NOT RAISE`."""
     closed_audit(git_repo, ["P2", "P2"])
     start_fix(git_repo)
     edit(git_repo)
@@ -462,11 +489,15 @@ def test_l4_may_not_answer_another_finding(git_repo):
     (["pytest 'x"], "cannot be split"),
 ])
 def test_l5_of_a_fix_run_needs_a_command_it_can_run_again(given, why):
+    """Red 2026-12-25: with `test_commands` accepting shell operators, `DID NOT RAISE`."""
     with pytest.raises(ps.RecordRefused, match=why):
         fix_runs.test_commands(given)
 
 
 def test_l5_keeps_the_commands_it_ran(git_repo):
+    """Red 2026-12-25: with the backslash left as shlex's escape character, the Windows path lost
+    its separator.
+    """
     closed_audit(git_repo)
     start_fix(git_repo)
     edit(git_repo)
@@ -481,6 +512,9 @@ def test_l5_keeps_the_commands_it_ran(git_repo):
 
 @pytest.mark.parametrize("commits", [0, 2])
 def test_close_needs_exactly_one_commit(git_repo, commits):
+    """Red 2026-12-25: with `close_reasons` accepting any number of commits, the refusal no
+    longer named the count.
+    """
     closed_audit(git_repo)
     start_fix(git_repo)
     fix_and_commit(git_repo, "F-1")
@@ -494,6 +528,7 @@ def test_close_needs_exactly_one_commit(git_repo, commits):
 
 
 def test_a_fix_run_closes_on_its_one_commit(git_repo):
+    """Red 2026-12-25: with `settle` storing the base commit, the entry named the wrong commit."""
     closed_audit(git_repo)
     start_fix(git_repo)
     sha = commit_fix(git_repo, "F-1")
@@ -502,6 +537,9 @@ def test_a_fix_run_closes_on_its_one_commit(git_repo):
 
 
 def test_each_pr_fix_branches_from_the_audited_commit(git_repo):
+    """Red 2026-12-25: with `_enter` branching from HEAD, the second fix started from the first
+    one's commit.
+    """
     base = publish(git_repo)
     closed_audit(git_repo, ["P2", "P2"])
     start_fix(git_repo)
@@ -513,6 +551,8 @@ def test_each_pr_fix_branches_from_the_audited_commit(git_repo):
 
 
 def test_fixes_of_a_branchs_own_changes_are_commits_on_it(git_repo):
+    """Red 2026-12-25: with the branch check in `_enter` disabled, `DID NOT RAISE` from `master`.
+    """
     publish(git_repo)
     git(git_repo, "switch", "-qc", "feature")
     edit(git_repo, "# the feature\n")
@@ -529,6 +569,9 @@ def test_fixes_of_a_branchs_own_changes_are_commits_on_it(git_repo):
 
 
 def test_an_ended_run_closes_once_the_fix_is_reverted(git_repo):
+    """Red 2026-12-25: with the `ended` reason removed from `commit_reasons`, a commit was
+    allowed after the revert.
+    """
     closed_audit(git_repo)
     start_fix(git_repo)
     edit(git_repo)
@@ -547,6 +590,7 @@ def test_an_ended_run_closes_once_the_fix_is_reverted(git_repo):
 
 
 def test_parking_needs_the_attempts(git_repo):
+    """Red 2026-12-25: with the `parked` branch of `end` disabled, `DID NOT RAISE`."""
     closed_audit(git_repo)
     start_fix(git_repo)
     edit(git_repo)
@@ -559,6 +603,7 @@ def test_parking_needs_the_attempts(git_repo):
 
 
 def test_only_a_new_verdict_drops_a_finding(git_repo):
+    """Red 2026-12-25: with the verdict check in `end` disabled, `DID NOT RAISE`."""
     closed_audit(git_repo)
     (git_repo / "app.py").write_text("x = 9\n", encoding="utf-8")
     git(git_repo, "commit", "-qam", "someone else's change")
@@ -575,6 +620,7 @@ def test_only_a_new_verdict_drops_a_finding(git_repo):
 
 
 def test_aborting_a_fix_run_skips_its_finding(git_repo):
+    """Red 2026-12-25: with the queue update removed from `abort`, the finding stayed `fixing`."""
     closed_audit(git_repo, ["P2", "P2"])
     start_fix(git_repo)
     ps.abort("the tests need a database", root=git_repo)
@@ -585,6 +631,7 @@ def test_aborting_a_fix_run_skips_its_finding(git_repo):
 
 
 def test_a_damaged_queue_does_not_stop_an_abort(git_repo, capsys):
+    """Red 2026-12-25: with `skip_aborted` not catching QueueError, the abort itself raised it."""
     closed_audit(git_repo)
     start_fix(git_repo)
     fix_queue.path(git_repo, "audit").write_text("{", encoding="utf-8")
@@ -594,6 +641,9 @@ def test_a_damaged_queue_does_not_stop_an_abort(git_repo, capsys):
 
 
 def test_a_parked_finding_stays_in_the_queue_and_gets_one_more_cycle(git_repo):
+    """Red 2026-12-25: with `caps` ignoring the queue entry, the retry had the full cap; with a
+    FIX run's parked finding pooled by `_write_summary`, the pool held F-1.
+    """
     closed_audit(git_repo)
     start_fix(git_repo)
     assert caps(git_repo, "fix-F-1") == {}
@@ -609,6 +659,9 @@ def test_a_parked_finding_stays_in_the_queue_and_gets_one_more_cycle(git_repo):
 @pytest.mark.parametrize("priority, owed", [("P1", 1), ("P2", 0)])
 def test_a_carried_finding_is_looked_up_in_the_audits_ledger_rows(git_repo, monkeypatch, priority,
                                                                   owed):
+    """Red 2026-12-25: with `_planned_p1` reading the fix run's own rows it raised ValueError (0
+    CONFIRMED rows); without its filter by finding, the P2 case counted the P1 beside it.
+    """
     closed_audit(git_repo, [priority, "P1"], queue=["F-1", "F-2"])
     with (git_repo / ps.LEDGER).open("a", encoding="utf-8") as ledger:
         for finding, given in (("F-1", priority), ("F-2", "P1")):
@@ -623,6 +676,8 @@ def test_a_carried_finding_is_looked_up_in_the_audits_ledger_rows(git_repo, monk
 
 
 def test_no_deferred_pass_is_offered_while_a_queue_is_unfinished(git_repo):
+    """Red 2026-12-25: with the queue check removed from `deferred_report`, the pass was offered.
+    """
     closed_audit(git_repo, ["P2", "P3"], queue=["F-1"], deferred=["F-2"])
     offer = ps.deferred_report(root=git_repo)
     assert offer.run_id == "audit" and offer.offered is False
@@ -630,6 +685,9 @@ def test_no_deferred_pass_is_offered_while_a_queue_is_unfinished(git_repo):
 
 
 def test_the_newest_run_offered_is_never_a_fix_run(git_repo):
+    """Red 2026-12-25: with FIX summaries left in `_deferred_context`, the report was about the
+    fix run.
+    """
     closed_audit(git_repo, ["P2", "P3"], queue=["F-1"], deferred=["F-2"])
     start_fix(git_repo)
     commit_fix(git_repo, "F-1")

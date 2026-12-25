@@ -33,11 +33,15 @@ def permission(value):
 
 
 def test_code_on_the_default_branch_lands_as_pull_requests(git_repo):
+    """Red 2026-12-25: with the pull request case of `decide` returning kind `commit`, the first
+    assertion failed.
+    """
     head = published(git_repo)
     assert landing.decide(git_repo) == landing.Landing("pr", head, "master", True)
 
 
 def test_a_branch_ahead_of_the_default_lands_as_commits(git_repo):
+    """Red 2026-12-25: with the last line of `decide` returning kind `pr`, the assertion failed."""
     published(git_repo)
     _git(git_repo, "switch", "-qc", "feature")
     head = commit(git_repo)
@@ -45,6 +49,7 @@ def test_a_branch_ahead_of_the_default_lands_as_commits(git_repo):
 
 
 def test_unpushed_work_on_the_default_branch_itself_is_refused(git_repo):
+    """Red 2026-12-25: with the default branch refusal in `decide` disabled, `DID NOT RAISE`."""
     published(git_repo)
     commit(git_repo)
     with pytest.raises(landing.LandingError, match="git switch -c"):
@@ -52,6 +57,7 @@ def test_unpushed_work_on_the_default_branch_itself_is_refused(git_repo):
 
 
 def test_a_detached_head_off_the_default_branch_is_refused(git_repo):
+    """Red 2026-12-25: with the detached HEAD refusal in `decide` disabled, `DID NOT RAISE`."""
     published(git_repo)
     _git(git_repo, "switch", "-q", "--detach")
     assert landing.decide(git_repo).start_branch is None
@@ -61,12 +67,18 @@ def test_a_detached_head_off_the_default_branch_is_refused(git_repo):
 
 
 def test_a_repository_without_a_remote_gives_each_fix_a_local_branch(git_repo):
+    """Red 2026-12-25: with a missing default branch no longer counted as landed in `decide`, the
+    kind was `commit`.
+    """
     _git(git_repo, "branch", "-M", "trunk")
     found = landing.decide(git_repo)
     assert (found.kind, found.local_only) == ("pr", True)
 
 
 def test_write_permission_is_what_allows_a_push(git_repo):
+    """Red 2026-12-25: with `_may_push` accepting any permission, the READ case was not local
+    only.
+    """
     published(git_repo, github=True)
     asked = []
 
@@ -82,6 +94,9 @@ def test_write_permission_is_what_allows_a_push(git_repo):
 
 @pytest.mark.parametrize("answer", [GhError("not signed in"), "not json", "[]"])
 def test_no_answer_from_github_keeps_fixes_local(git_repo, answer):
+    """Red 2026-12-25: with `_may_push` returning True on an error, the fixes were not local
+    only.
+    """
     published(git_repo, github=True)
 
     def run(args):
@@ -93,6 +108,7 @@ def test_no_answer_from_github_keeps_fixes_local(git_repo, answer):
 
 
 def test_uncommitted_names_every_change_but_the_runs_own_files(git_repo_tracking_claude):
+    """Red 2026-12-25: with `--untracked-files=no`, `notes.txt` was missing from the list."""
     repo = git_repo_tracking_claude
     audits = repo / ".claude" / "audits"
     audits.mkdir(parents=True)
@@ -104,6 +120,9 @@ def test_uncommitted_names_every_change_but_the_runs_own_files(git_repo_tracking
 
 
 def test_a_branch_that_holds_an_earlier_try_is_left_alone(git_repo):
+    """Red 2026-12-25: with `enter_branch` reusing any existing branch, the second try got
+    `cca/audit/F-1` again.
+    """
     base = published(git_repo)
     assert landing.enter_branch(git_repo, "audit", "F-1", base) == "cca/audit/F-1"
     landing.leave(git_repo, "master", base)
