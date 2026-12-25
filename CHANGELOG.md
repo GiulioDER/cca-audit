@@ -10,6 +10,15 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-25
+
+**Upgrade note: reinstall every client, and expect `/audit-fix` to push.** After `pip install -U
+cca-audit`, run `cca-audit install`, `cca-audit install-codex` and, for opencode, `cca-audit
+install-opencode`: the `/audit-fix` command, the agents, the guards and the Codex skill changed in this
+release. The guards of an older install expect a layer that a fix run no longer records, so they would
+hold every fix's commit. Where `gh` reports write permission, fixes are now pushed and their pull
+requests opened; `/audit-fix no-pr` keeps them local.
+
 **`/audit-fix` fixes each P1 and P2 in its own run, commit and pull request.** Until now one run
 planned every confirmed bug into one batch, judged the combined diff and made one commit, and larger
 batches had more bugs found in their own fixes: over 103 stored runs, 0.18 confirmed per fix in the
@@ -40,9 +49,6 @@ commit, before the next bug starts. A bug that is parked or blocked no longer ho
 - **What is refused before it can be published:** a branch whose name a shell would read as more than a
   name (`$`, `;`, a quote), since the printed commands name it; and closing a fix run whose commit was
   made on another branch, or that rewrote the commit the fix started from.
-- **Upgrade note: reinstall every client.** After `pip install -U cca-audit`, run `cca-audit install`,
-  `cca-audit install-codex` and, for opencode, `cca-audit install-opencode`. The guards of an older
-  install expect a layer that a fix run no longer records, so they would hold every fix's commit.
 
 **A hunt's auditor brief now carries every bug already fixed in its files.** `bugs brief --files`
 tells the RE-call reader how many whole files the scope holds and accepts a block of up to 4000
