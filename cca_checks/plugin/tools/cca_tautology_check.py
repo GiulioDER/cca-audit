@@ -474,15 +474,15 @@ def _control_problem(r: ProofResult, control: str, snapdir: Path) -> str | None:
 def _class_proof_aliases(defect_class: str) -> dict[str, set[str]]:
     """Map proof keys to their recorded findings of the requested class, upper case.
 
-    Empty with no open run or no package. Raises ValueError (a ShapeError) when the run's
-    stored L2 or L4 cannot be read, since then no proof can be shown to owe nothing.
+    Empty with no open run or no package. Path-containment findings need a recorded L2.
+    Raises ValueError when a required stored layer cannot be read.
     """
     try:
         from cca_checks import layer_outputs, pipeline_state
     except ImportError:
         return {}
     state = pipeline_state.load(".")
-    if state is None:
+    if state is None or (defect_class == "path-containment" and "L2" not in state.layers):
         return {}
     findings = {str(f["id"]).strip().upper() for f in pipeline_state._stored_l2(state, ".")
                 if f.get("defect_class") == defect_class}

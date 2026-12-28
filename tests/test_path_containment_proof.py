@@ -82,6 +82,26 @@ def test_the_shared_writer_refuses_a_bare_containment_red(containment_run):
     assert not (repo / ".claude" / "audits" / "runs" / state.run_id / "L5.6.json").exists()
 
 
+@pytest.mark.parametrize("damage", ["missing", "corrupt"])
+def test_shared_writer_refuses_an_unreadable_recorded_l2(git_repo, monkeypatch, damage):
+    """Treating an unreadable L2 as unrecorded failed both refusal assertions."""
+    ps.start("STANDARD", root=git_repo)
+    ps.record("L1", output=write_output(git_repo), root=git_repo)
+    findings = findings_output(git_repo, 1, classes={"F-1": "path-containment"})
+    state = ps.record("L2", counts={"unique": 1}, output=findings, root=git_repo)
+    stored = git_repo / state.layers["L2"]["output"]
+    if damage == "missing":
+        stored.unlink()
+    else:
+        stored.write_text("{", encoding="utf-8")
+
+    monkeypatch.chdir(git_repo)
+    results = [tc.ProofResult(KEY, EXCLUSION, tc.RED, "ordinary assertion")]
+    with pytest.raises(ValueError, match="L2's stored file is missing or unreadable"):
+        tc._save_proofs(results)
+    assert not (git_repo / ".claude" / "audits" / "runs" / state.run_id / "L5.6.json").exists()
+
+
 def _fixture(repo, before, after):
     app = repo / "app.py"
     app.write_text(f"MODE = {before!r}\n", encoding="utf-8")
