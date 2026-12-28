@@ -128,8 +128,10 @@ removes the cause; run it to see it pass. Write `.claude/audits/out/L4.json`:
 Run the project's tests for the changed files, then
 `python -m cca_checks pipeline record L5 --detail "<tests run>: green"`.
 
-If the fix changes Python, add `--pyright-advisory` and include the result and coverage in the
-final report. The L5 receipt compares the saved pre-fix tree with the current tree.
+If the fix changes Python, add `--pyright-advisory` every time you record L5, including after
+fixing a sibling site or rewriting a proof test. The L5 receipt compares the saved pre-fix tree
+with the current tree. Read `pyright_advisory` and its receipt path from the latest L5 response,
+and include its result and coverage in the final report.
 
 Run `python -m cca_checks fixaudit check`. For each hit in its `sibling_hits`, either fix that site
 too (add its file to the fix's `files` and record L4 and L5 again) or dispose of it in

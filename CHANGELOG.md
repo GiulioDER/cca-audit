@@ -37,6 +37,12 @@ its predecessor still points to the receipt for its own comparison.
 **Pyright advisory comparisons refuse snapshot file collisions.** If the filesystem maps two
 Python paths to the same file, discovery and L5 report the comparison as unavailable.
 
+**Pyright point checks respect multiline diagnostic endpoints.** A diagnostic that ends at column
+zero on a later line covers only the preceding lines, consistent with advisory receipts.
+
+**Pyright receipts limit diagnostic source previews.** Each anchor shows up to 200 characters,
+and matching still accounts for the complete source span.
+
 ## [0.21.0] - 2026-12-25
 
 **Upgrade note: reinstall every client, and expect `/audit-fix` to push.** After `pip install -U

@@ -243,7 +243,8 @@ def _line_bounds(d: dict) -> tuple[int, int] | None:
     untrusted: `range` may be missing or a list, `start`/`end` may be non-dicts,
     and `line` may be None or a string. None means "this diagnostic's location
     cannot be determined" -- which the caller must escalate on, never silently
-    drop (see `_unlocatable_in_rules`).
+    drop (see `_unlocatable_in_rules`). An explicit zero end column on a later
+    line excludes that line from the diagnostic.
     """
     rng = d.get("range")
     if not isinstance(rng, dict):
@@ -256,9 +257,14 @@ def _line_bounds(d: dict) -> tuple[int, int] | None:
     if not isinstance(first, int) or isinstance(first, bool):
         return None
     end = rng.get("end")
-    last = end.get("line") if isinstance(end, dict) else None
+    if not isinstance(end, dict):
+        return first + 1, first + 1
+    last = end.get("line")
     if not isinstance(last, int) or isinstance(last, bool) or last < first:
-        last = first
+        return first + 1, first + 1
+    end_column = end.get("character")
+    if last > first and type(end_column) is int and end_column == 0:
+        last -= 1
     return first + 1, last + 1
 
 

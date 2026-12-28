@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -317,6 +318,54 @@ def test_unicode_separator_in_string_preserves_diagnostic_anchor(git_repo, capsy
     assert [d["line"] for d in report["baseline"]["diagnostics"]] == [3]
     assert [d["line"] for d in report["examined"]["diagnostics"]] == [3]
     assert report["new_diagnostics"] == []
+
+
+@pytest.mark.skipif(
+    os.environ.get("CCA_PYRIGHT_BASELINE_COMPARISON") == "1",
+    reason="the baseline predates the Pyright pilot",
+)
+def test_discovery_bounds_overlapping_diagnostic_anchors(git_repo, capsys, monkeypatch):
+    """At 64823d43 with CODE-001 applied, full spans failed the anchor preview assertion."""
+    from cca_checks import pyright_pilot
+
+    prefix = "value = '" + "x" * 512
+    _put(git_repo, "app.py", f"{prefix}a'\n")
+    _commit(git_repo)
+    _put(git_repo, "app.py", f"{prefix}b'\n")
+    run = subprocess.run
+
+    def run_pyright(command, *args, **kwargs):
+        if command[0] != "pyright-fixture":
+            return run(command, *args, **kwargs)
+        diagnostics = [
+            {"file": str(kwargs["cwd"] / "app.py"), "severity": "error",
+             "rule": "reportAssignmentType", "message": message,
+             "range": {"start": {"line": 0, "character": 0},
+                       "end": {"line": 0, "character": 5}}}
+            for message in ("First diagnostic", "Second diagnostic")
+        ]
+        stdout = json.dumps({
+            "version": "fixture", "generalDiagnostics": diagnostics,
+            "summary": {"filesAnalyzed": 1, "errorCount": 2, "warningCount": 0,
+                        "informationCount": 0},
+        })
+        return subprocess.CompletedProcess(command, 1, stdout, "")
+
+    monkeypatch.setattr(subprocess, "run", run_pyright)
+    monkeypatch.setattr(pyright_pilot, "resolve_tool", lambda *_: "pyright-fixture")
+
+    opened = _result(capsys, ["pipeline", "start", "--tier", "STANDARD", "--no-fix",
+                              "--root", str(git_repo), "--pyright-file", "app.py"])
+    summary = opened["pyright_discovery"]
+    report = json.loads((git_repo / summary["receipt"]).read_text(encoding="utf-8"))
+    assert summary["status"] == "complete", report
+    baseline = report["baseline"]["diagnostics"]
+    examined = report["examined"]["diagnostics"]
+    assert len(baseline) == len(examined) == len(report["new_diagnostics"]) == 2
+    assert all(
+        diag["anchor"] == prefix[:200] for diag in baseline + examined + report["new_diagnostics"]
+    )
+    assert pyright_pilot._key(baseline[0], "app.py") != pyright_pilot._key(examined[0], "app.py")
 
 
 @pytest.mark.skipif(

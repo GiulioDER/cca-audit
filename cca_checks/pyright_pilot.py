@@ -11,6 +11,7 @@ import tempfile
 import tokenize
 from bisect import bisect_right
 from collections import Counter
+from hashlib import sha256
 from pathlib import Path, PurePosixPath
 from unicodedata import normalize
 from uuid import uuid4
@@ -18,7 +19,7 @@ from uuid import uuid4
 from . import pipeline_state as ps
 from .config import TIMEOUT_S
 from .fixaudit import _HUNK
-from .pyright_check import RULES_BY_CLAIM, _has_pyright_directive, parse_result
+from .pyright_check import RULES_BY_CLAIM, _has_pyright_directive, _line_bounds, parse_result
 from .toolpath import is_windows_batch_launcher, resolve_tool
 
 _CLAIM_BY_RULE = {rule: claim for claim, rules in RULES_BY_CLAIM.items() for rule in rules}
@@ -26,6 +27,7 @@ _ENVIRONMENT_RULES = {"reportMissingImports", "reportMissingModuleSource", "repo
 _MAX_ENTRY_POINTS = 32
 _MAX_BLOBS = 3_000
 _MAX_BYTES = 32 * 1024 * 1024
+_ANCHOR_PREVIEW_CHARS = 200
 _PROFILE = "cca-pyright-standard-v1"
 
 
@@ -136,6 +138,7 @@ def _scan(exe: str, root: Path, paths: list[str], skipped: set[str]) -> dict:
         with tokenize.open(path) as source:
             sources[name] = [line.removesuffix("\n") for line in source]
     diagnostics = []
+    anchors: dict[tuple[str, int, int], tuple[str, str]] = {}
     for raw in result.diagnostics:
         name = names.get(os.path.normcase(os.path.normpath(raw["file"])))
         if name is None:
@@ -145,17 +148,22 @@ def _scan(exe: str, root: Path, paths: list[str], skipped: set[str]) -> dict:
             gaps.setdefault(name, f"Pyright reported {rule or 'an unclassified diagnostic'}")
         if raw["severity"] != "error" or rule not in _CLAIM_BY_RULE:
             continue
-        span = raw["range"]
-        first, end = span["start"], span["end"]
-        last_line = end["line"] - (end["line"] > first["line"] and end["character"] == 0)
-        if first["line"] >= len(sources[name]) or last_line >= len(sources[name]):
+        bounds = _line_bounds(raw)
+        if bounds is None or bounds[1] > len(sources[name]):
             raise PilotUnavailable("Pyright emitted an out-of-file diagnostic range")
-        anchor = "\n".join(sources[name][first["line"]:last_line + 1])
-        diagnostics.append({"file": name, "line": first["line"] + 1,
-                            "column": first["character"] + 1, "end_line": last_line + 1,
+        first_line, last_line = bounds
+        span_key = (name, first_line, last_line)
+        if span_key not in anchors:
+            span = "\n".join(sources[name][first_line - 1:last_line])
+            anchors[span_key] = (span[:_ANCHOR_PREVIEW_CHARS],
+                                 sha256(span.encode("utf-8", errors="surrogatepass")).hexdigest())
+            del span
+        preview, digest = anchors[span_key]
+        diagnostics.append({"file": name, "line": first_line,
+                            "column": raw["range"]["start"]["character"] + 1, "end_line": last_line,
                             "rule": rule, "claim_type": _CLAIM_BY_RULE[rule],
                             "message": raw["message"].replace(str(root), "<snapshot>"),
-                            "anchor": anchor})
+                            "anchor": preview, "anchor_sha256": digest})
     return {"files": entry_points, "version": result.version, "diagnostics": diagnostics,
             "gaps": gaps}
 
@@ -192,7 +200,8 @@ def _line_changes(root: Path, old_file: Path, new_file: Path,
 
 def _key(diagnostic: dict, file: str, offset: int = 0) -> tuple:
     return (file, diagnostic["line"] + offset, diagnostic["end_line"] + offset,
-            diagnostic["rule"], diagnostic["message"], diagnostic["anchor"], diagnostic["column"])
+            diagnostic["rule"], diagnostic["message"], diagnostic["anchor_sha256"],
+            diagnostic["column"])
 
 
 def _selection_key(name: str) -> str:

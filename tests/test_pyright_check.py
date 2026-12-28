@@ -58,6 +58,35 @@ def test_matching_rule_at_line_confirms():
     assert "is not defined" in v.evidence
 
 
+@pytest.mark.parametrize(("end_line", "end_col", "cited_line", "expected"), [
+    (2, 0, 3, "UNCERTAIN"),
+    (2, 1, 3, "CONFIRMED"),
+    (2, 0, 2, "CONFIRMED"),
+    (1, 0, 2, "CONFIRMED"),
+    (2, None, 3, "CONFIRMED"),
+], ids=["zero-column-end", "positive-column-end", "covered-line", "empty-range", "legacy-end"])
+def test_claim_verdict_uses_end_exclusive_diagnostic_lines(
+    tmp_path, end_line, end_col, cited_line, expected,
+):
+    """At 64823d43 the excluded terminal line returned CONFIRMED where UNCERTAIN was expected."""
+    src = tmp_path / "multiline.py"
+    src.write_text("def f():\n    value = 1\n    return value\n", encoding="utf-8")
+    end = {"line": end_line}
+    if end_col is not None:
+        end["character"] = end_col
+    diagnostic = {
+        "range": {"start": {"line": 1, "character": 0}, "end": end},
+        "rule": "reportUndefinedVariable",
+        "message": "fixture",
+    }
+    verdict = verdict_for_claim(
+        Claim("F-1", str(src), cited_line, "definedness"), [diagnostic], DEFINEDNESS_RULES,
+    )
+    assert verdict.verdict == expected
+    if expected == "UNCERTAIN":
+        assert "enclosing scope" in verdict.evidence
+
+
 def test_matching_rule_on_a_different_line_does_not_confirm():
     diags = [diag(99, "reportUndefinedVariable")]
     v = verdict_for_claim(claim(), diags, DEFINEDNESS_RULES)

@@ -86,8 +86,12 @@ On Windows, use a native Pyright launcher. CCA reports batch launchers as unavai
 The pilot matches pre-existing diagnostics by rule, message and source span on corresponding
 unchanged lines in a Git diff that uses Python line endings, including shifts and Git-detected
 renames. Source spans follow physical Python lines even when a string contains a Unicode
-separator. An identical diagnostic at a different site is reported as new. A changed diagnostic
-message or span may need human review.
+separator. Point checks and advisory anchors both exclude a diagnostic's terminal line when its
+range ends at column zero on a later line. An identical diagnostic at a different site is reported
+as new. A changed diagnostic message or span may need human review.
+
+The receipt's `anchor` shows the first 200 characters of the source span. `anchor_sha256`
+identifies the full span for matching, including any text after the preview.
 
 ### Installing the tools
 
