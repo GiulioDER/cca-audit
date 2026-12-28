@@ -170,6 +170,53 @@ def test_discovery_uses_checkout_identity_for_normalized_names(
     os.environ.get("CCA_PYRIGHT_BASELINE_COMPARISON") == "1",
     reason="the baseline predates the Pyright pilot",
 )
+@pytest.mark.parametrize("collision", [True, False], ids=["collision", "distinct-paths"])
+def test_discovery_reports_snapshot_path_collision(git_repo, capsys, monkeypatch, collision):
+    """At 33cd3572 discovery reported complete and failed the unavailable assertion."""
+    from cca_checks import pyright_pilot
+
+    _put(git_repo, "first.py", "value = 1\n")
+    _put(git_repo, "second.py", "value = 2\n")
+    real_open = type(git_repo).open
+
+    def snapshot_open(path, mode="r", *args, **kwargs):
+        if (collision and mode in {"wb", "xb"} and path.name == "second.py"
+                and path.parent.name == "after"
+                and path.parent.parent.name.startswith("cca-pyright-")):
+            path = path.with_name("first.py")
+        return real_open(path, mode, *args, **kwargs)
+
+    examined_sources = []
+
+    def scan_snapshot(exe, root, paths, skipped):
+        files = [name for name in paths if (root / name).is_file()]
+        if root.name == "after":
+            examined_sources.extend((root / name).read_text(encoding="utf-8") for name in files)
+        return {"files": files, "version": "fixture", "diagnostics": [], "gaps": {}}
+
+    scan = Mock(side_effect=scan_snapshot)
+    monkeypatch.setattr(type(git_repo), "open", snapshot_open)
+    monkeypatch.setattr(pyright_pilot, "resolve_tool", lambda *_: "pyright-fixture")
+    monkeypatch.setattr(pyright_pilot, "_scan", scan)
+
+    opened = _result(capsys, ["pipeline", "start", "--tier", "STANDARD", "--no-fix",
+                              "--root", str(git_repo), "--pyright-file", "first.py"])
+    summary = opened["pyright_discovery"]
+    report = json.loads((git_repo / summary["receipt"]).read_text(encoding="utf-8"))
+    if collision:
+        assert summary["status"] == "unavailable", report
+        assert report["reason"] == "Python snapshot paths collide on this filesystem"
+        scan.assert_not_called()
+    else:
+        assert summary["status"] == "complete", report
+        assert report["files"] == ["first.py"]
+        assert examined_sources == ["value = 1\n"]
+
+
+@pytest.mark.skipif(
+    os.environ.get("CCA_PYRIGHT_BASELINE_COMPARISON") == "1",
+    reason="the baseline predates the Pyright pilot",
+)
 @pytest.mark.usefixtures("pyright_available")
 @pytest.mark.parametrize("renamed", [False, True], ids=["same-path", "rename"])
 def test_diagnostics_follow_their_source_sites(git_repo, capsys, renamed):

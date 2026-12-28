@@ -85,11 +85,12 @@ def _materialize(root: Path, tree: str, target: Path) -> set[str]:
                           capture_output=True, timeout=ps.core.FINGERPRINT_TIMEOUT_S, check=True)
     stream = io.BytesIO(done.stdout)
     seen = set()
+    collision = "Python snapshot paths collide on this filesystem"
     for name, (oid, size) in files.items():
         path = target / name
         key = os.path.normcase(str(path))
         if key in seen:
-            raise PilotUnavailable("Python snapshot paths collide on this filesystem")
+            raise PilotUnavailable(collision)
         seen.add(key)
         if stream.readline() != f"{oid} blob {size}\n".encode("ascii"):
             raise PilotUnavailable("git returned an incomplete Python source snapshot")
@@ -97,7 +98,12 @@ def _materialize(root: Path, tree: str, target: Path) -> set[str]:
         if len(content) != size or stream.read(1) != b"\n":
             raise PilotUnavailable("git returned an incomplete Python source blob")
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(content)
+        try:
+            snapshot = path.open("xb")
+        except FileExistsError as exc:
+            raise PilotUnavailable(collision) from exc
+        with snapshot:
+            snapshot.write(content)
     return skipped
 
 

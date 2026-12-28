@@ -34,6 +34,9 @@ refer to the same changed file in the checkout.
 **L5 keeps each Pyright advisory receipt separately.** If a repeat L5 attempt is interrupted,
 its predecessor still points to the receipt for its own comparison.
 
+**Pyright advisory comparisons refuse snapshot file collisions.** If the filesystem maps two
+Python paths to the same file, discovery and L5 report the comparison as unavailable.
+
 ## [0.21.0] - 2026-12-25
 
 **Upgrade note: reinstall every client, and expect `/audit-fix` to push.** After `pip install -U

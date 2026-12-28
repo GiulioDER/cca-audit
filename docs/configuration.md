@@ -79,6 +79,8 @@ entry points and up to 3,000 Python blobs or 32 MiB of Python source per snapsho
 uses the smaller of the configured timeout and 30 seconds. Project Pyright configuration, generated
 artifacts outside the Git snapshots, and unchanged caller entry points are outside this profile.
 An unresolved import, inline directive, partial response or missing tool is visible in the receipt.
+If two Python paths resolve to the same snapshot file, the receipt reports the comparison as
+unavailable before Pyright runs.
 On Windows, use a native Pyright launcher. CCA reports batch launchers as unavailable in
 `capabilities` and advisory comparisons, and claim verification escalates.
 The pilot matches pre-existing diagnostics by rule, message and source span on corresponding
