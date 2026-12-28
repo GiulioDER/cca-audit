@@ -1,7 +1,9 @@
+import json
 import subprocess
 
 import pytest
 
+from cca_checks.__main__ import main
 from cca_checks.claim import Claim
 from cca_checks.pyright_check import (
     DEFINEDNESS_RULES,
@@ -148,14 +150,34 @@ def test_every_type_rule_confirms_a_type_claim(rule):
 # never be read as "ran clean" -- that silence is what licenses a FALSE_POSITIVE) ---
 
 class FakeCompletedProcess:
-    def __init__(self, stdout):
+    def __init__(self, stdout, returncode=0):
         self.stdout = stdout
+        self.returncode = returncode
 
 
-def _patch_run(monkeypatch, stdout):
+def _patch_run(monkeypatch, stdout, returncode=0):
     monkeypatch.setattr(
-        subprocess, "run", lambda *a, **k: FakeCompletedProcess(stdout)
+        subprocess, "run", lambda *a, **k: FakeCompletedProcess(stdout, returncode)
     )
+
+
+def _clean_payload():
+    return {"version": "1.1.411", "summary": {"filesAnalyzed": 1, "errorCount": 0,
+            "warningCount": 0, "informationCount": 0}, "generalDiagnostics": []}
+
+
+@pytest.mark.parametrize(("payload", "code"), [
+    ([], 0),
+    ({"version": "1.1.411", "summary": {"filesAnalyzed": 1}}, 0),
+    (_clean_payload(), 2),
+], ids=["non-object", "missing-diagnostics", "tool-failure"])
+def test_invalid_pyright_response_leaves_claim_uncertain(monkeypatch, capsys, payload, code):
+    """At v0.21.0 the first case raised AttributeError and the other two refuted F-1."""
+    monkeypatch.setattr("cca_checks.pyright_check.resolve_tool", lambda *a: "pyright")
+    _patch_run(monkeypatch, json.dumps(payload), code)
+    assert main(["check", "--file", "svc.py", "--line", "7", "--claim-type", "definedness",
+                 "--finding-id", "F-1"]) == 0
+    assert json.loads(capsys.readouterr().out)["verdict"] == "UNCERTAIN"
 
 
 def test_run_pyright_returns_none_on_empty_stdout(monkeypatch):
@@ -185,7 +207,7 @@ def test_run_pyright_returns_none_when_summary_missing(monkeypatch):
 def test_run_pyright_returns_empty_list_when_genuinely_clean(monkeypatch):
     import json as _json
     _patch_run(monkeypatch, _json.dumps(
-        {"summary": {"filesAnalyzed": 1}, "generalDiagnostics": []}
+        _clean_payload()
     ))
     result = run_pyright("whatever.py")
     assert result == []
@@ -258,7 +280,7 @@ def test_run_pyright_still_returns_empty_list_with_valid_payload(monkeypatch):
     """Verify that valid payloads still work as expected."""
     import json as _json
     _patch_run(monkeypatch, _json.dumps(
-        {"summary": {"filesAnalyzed": 1}, "generalDiagnostics": []}
+        _clean_payload()
     ))
     result = run_pyright("whatever.py")
     assert result == []

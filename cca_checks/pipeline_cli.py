@@ -81,6 +81,8 @@ def add_parser(sub) -> None:
     pl_start.add_argument("--client", choices=["claude", "codex", "opencode"], default=None)
     pl_start.add_argument("--auditor", action="append", default=[],
                           help="Codex DIFF/HUNT: each L1 dispatch role, once per scope")
+    pl_start.add_argument("--pyright-file", action="append", default=[], metavar="PATH",
+                          help="DIFF only: preview added diagnostics in this Python audit path")
     pl_start.add_argument("--profile", default="full", choices=list(pipeline_state.PROFILES),
                           help="bugs: L1 runs only code, bug (with STAKES and DAT), security "
                                "and env auditors")
@@ -129,6 +131,9 @@ def add_parser(sub) -> None:
         "--test-cmd", action="append", default=[], metavar="CMD",
         help="L5 of a FIX or DEFERRED run: a test command it ran, once per command; run again on "
              "the merge with the other open fixes. One program with its arguments, no shell")
+
+    pl_record.add_argument("--pyright-advisory", action="store_true",
+                           help="L5: record new Python diagnostics for the fix, advisory only")
 
     pl_checkpoint = plsub.add_parser("checkpoint", help="save one L2.5 finding check")
     pl_checkpoint.add_argument("finding_id")
@@ -235,6 +240,8 @@ def run(a) -> int:
                 if not a.tier and a.mode != "FIX":
                     raise pipeline_state.RecordRefused(
                         "--tier is required; only a FIX run takes its audit run's")
+                if a.pyright_file and a.mode != "DIFF":
+                    raise pipeline_state.RecordRefused("--pyright-file is only for DIFF runs")
                 state = pipeline_state.start(
                     a.tier, a.mode, no_fix=a.no_fix, run_id=a.run_id, base=a.base,
                     parent=a.parent, root=a.root, client=a.client, auditors=a.auditor,
@@ -246,7 +253,15 @@ def run(a) -> int:
             warnings = _stale_copy_warnings(a.root)
             for warning in warnings:
                 print(f"warning: {warning}", file=sys.stderr)
-            print(json.dumps({"started": state.to_json(), "warnings": warnings}))
+            started = {"started": state.to_json(), "warnings": warnings}
+            if a.pyright_file:
+                from . import pyright_pilot
+
+                paths = [path.replace("\\", "/").removeprefix("./") for path in a.pyright_file]
+                started["pyright_discovery"] = pyright_pilot.record(
+                    state, a.root, "discovery", state.base_commit, state.base_tree, paths,
+                )
+            print(json.dumps(started))
             return 0
 
         if a.pipeline_cmd == "check-dispatch":
@@ -274,19 +289,22 @@ def run(a) -> int:
                 state = pipeline_state.record(
                     a.layer, status=a.status, detail=a.detail, fixes=a.fixes,
                     counts=counts, output=a.output, root=a.root, tree=tree,
-                    test_cmds=a.test_cmd,
+                    test_cmds=a.test_cmd, pyright_advisory=a.pyright_advisory,
                 )
             except pipeline_state.RecordRefused as exc:
                 print(json.dumps({"refused": a.layer, "reason": str(exc)}), file=sys.stderr)
                 return 2
             decision = pipeline_state.verify_commit_allowed(state, root=a.root, tree=tree)
-            print(json.dumps({
+            recorded = {
                 "recorded": a.layer,
                 "run_id": state.run_id,
                 "output": state.layers[a.layer].get("output"),
                 "commit_allowed": decision.allowed,
                 "outstanding": decision.reasons if not decision.allowed else [],
-            }))
+            }
+            if "pyright_advisory" in state.layers[a.layer]:
+                recorded["pyright_advisory"] = state.layers[a.layer]["pyright_advisory"]
+            print(json.dumps(recorded))
             return 0
 
         if a.pipeline_cmd == "checkpoint":

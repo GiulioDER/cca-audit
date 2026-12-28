@@ -60,6 +60,24 @@ python -m cca_checks capabilities --file src/engine.rs
 adjudication. A claim type under `unavailable` is one whose tool is missing *here*: install it, or
 expect those findings to escalate. Adding a language is documented in [extending.md](extending.md).
 
+### Pyright advisory comparisons
+
+For a Python DIFF audit, `pipeline start --pyright-file <path>` takes one repository-relative
+argument per selected Python file. It records `pyright-discovery.json` in the run directory
+before L1. For a DIFF fix, add `--pyright-advisory` to `pipeline record L5` to record
+`pyright-l5.json` from the saved pre-fix tree and the current fix tree. Both are advisory. The
+normal verification and test gates decide which findings can be fixed and which fixes can land.
+
+The pilot analyzes changed `.py` and `.pyi` entry points with a CCA-owned standard profile and
+the interpreter that launched CCA. It reads a bounded snapshot of Python source and stubs from
+Git for import context, with the snapshot root and `src` on the search path. It covers up to 32
+entry points and up to 3,000 Python blobs or 32 MiB of Python source per snapshot. Each analysis
+uses the smaller of the configured timeout and 30 seconds. Project Pyright configuration, generated
+artifacts outside the Git snapshots, and unchanged caller entry points are outside this profile.
+An unresolved import, inline directive, partial response or missing tool is visible in the receipt.
+Rule, message, source span and file identity match pre-existing diagnostics across line shifts and
+Git-detected renames. A changed diagnostic message or changed span may need human review.
+
 ### Installing the tools
 
 | extra | pulls in | enables |

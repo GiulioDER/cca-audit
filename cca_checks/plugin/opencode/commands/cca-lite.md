@@ -42,6 +42,11 @@ Start the run (add `--no-fix` for `no-fix`, and `--base HEAD~<N>` for `commit <N
 
 `python -m cca_checks pipeline start --tier LITE`
 
+For Python paths, add `--pyright-file <path>` once per audited `.py` or `.pyi` file. Read the
+`pyright_discovery` receipt before looking at the code. Include actionable, in-scope candidates in
+L2 with tool origin `pyright-discovery`. Verify them through the same Step 2 claim checks as any
+other candidate and report any unavailable coverage.
+
 Note `run_id` from its JSON. Then read the prior bugs of these files, and keep what it prints in
 mind while you look:
 
@@ -122,6 +127,9 @@ removes the cause; run it to see it pass. Write `.claude/audits/out/L4.json`:
 
 Run the project's tests for the changed files, then
 `python -m cca_checks pipeline record L5 --detail "<tests run>: green"`.
+
+If the fix changes Python, add `--pyright-advisory` and include the result and coverage in the
+final report. The L5 receipt compares the saved pre-fix tree with the current tree.
 
 Run `python -m cca_checks fixaudit check`. For each hit in its `sibling_hits`, either fix that site
 too (add its file to the fix's `files` and record L4 and L5 again) or dispose of it in

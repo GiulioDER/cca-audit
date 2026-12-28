@@ -21,3 +21,13 @@ Use the paired CLI fixtures in `tests/test_pyright_pilot.py`, with `python -m py
 ## Prior evidence and limits
 
 The December 28 workflow report established that current CCA settles per-finding claims with Pyright and treats some incomplete result envelopes as silent. RE-call history on the Pyright inline-directive fix informed the use of an owned profile and explicit coverage gaps. This small, selected corpus tests the deterministic mechanisms and controls. It cannot estimate overall audit recall, performance, or LLM uplift. The same checker and runtime must be used for both arms. L5 is advisory, and the pilot scope is selected Python DIFF paths and changed Python fix paths.
+
+## Result on 2026-12-28
+
+**Status** measured with Pyright 1.1.411 on Windows. The baseline was `v0.21.0`.
+
+* Pre-L1 discovery surfaced 3 of 3 seeded diagnostic classes. The baseline had no deterministic intake at this stage. The pilot flagged none of the 3 clean controls and correctly excluded the line-shifted debt and the changed file outside the selected scope. The prediction was at least 2 of 3 seeded classes and no findings on the specified controls.
+* L5 recorded the 1 seeded regression and cleared the diagnostic after repair, while retaining the same L5 gate state. The shifted debt did not count as a new regression. The baseline recorded L5 without a type receipt. This met the prediction.
+* All 3 malformed-result controls returned `UNCERTAIN`. The baseline refuted the claim on 2 and raised `AttributeError` on 1. The real positive and guarded control retained their original checker verdicts. This met the prediction.
+
+Reproduce the two workflow scenarios with `python -m pytest -q tests/test_pyright_pilot.py`. For the baseline, copy the same test file into a separate `v0.21.0` checkout and set `CCA_PYRIGHT_BASELINE_COMPARISON=1` before the command. Reproduce the response validation cases with `python -m pytest -q tests/test_pyright_check.py -k invalid_pyright_response`. The paired cases measure deterministic stage behavior. They leave end-to-end finding yield, production false positive rates and run overhead unmeasured.

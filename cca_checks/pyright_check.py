@@ -4,6 +4,8 @@ import re
 import subprocess
 import tempfile
 import tokenize
+from collections import Counter
+from dataclasses import dataclass
 
 from .claim import Claim, Verdict, make_verdict
 from .config import TIMEOUT_S
@@ -152,30 +154,87 @@ def _run_pyright_with_config(path: str, config: dict) -> list[dict] | None:
                                {"root": os.getcwd(), "extraPaths": search}]}, fh)
             proc = subprocess.run(
                 [exe, "--project", td, "--outputjson", abs_path],
-                capture_output=True, text=True, encoding="utf-8", errors="replace",
+                    capture_output=True, text=True, encoding="utf-8",
                 timeout=TIMEOUT_S,
             )
     except subprocess.TimeoutExpired:
         return None
-    except OSError:
+    except (OSError, UnicodeError):
         # covers any OS-level failure launching the subprocess or writing the temp config.
         return None
+    result = parse_result(proc, expected_files=1)
+    if result is None:
+        return None
+    expected = os.path.normcase(os.path.realpath(abs_path))
+    if any(os.path.normcase(os.path.realpath(d["file"])) != expected for d in result.diagnostics):
+        return None
+    return result.diagnostics
+
+
+@dataclass(frozen=True)
+class PyrightResult:
+    version: str
+    diagnostics: list[dict]
+
+
+def _position(value: object) -> tuple[int, int] | None:
+    if not isinstance(value, dict):
+        return None
+    line, character = value.get("line"), value.get("character")
+    if (not isinstance(line, int) or isinstance(line, bool) or line < 0
+            or not isinstance(character, int) or isinstance(character, bool) or character < 0):
+        return None
+    return line, character
+
+
+def parse_result(
+    proc: subprocess.CompletedProcess[str], expected_files: int,
+) -> PyrightResult | None:
+    """Accept only a complete diagnostic envelope for the requested entry points."""
+    if proc.returncode not in (0, 1) or expected_files < 1:
+        return None
     try:
-        data = json.loads(proc.stdout or "{}")
-    except json.JSONDecodeError:
+        data = json.loads(proc.stdout)
+    except (json.JSONDecodeError, RecursionError):
         return None
-    # Guard summary access: must be a dict to safely call .get()
-    summary = data.get("summary")
-    if not isinstance(summary, dict):
+    if not isinstance(data, dict):
         return None
-    files_analyzed = summary.get("filesAnalyzed")
-    # Guard filesAnalyzed comparison: must be int to compare with int
-    if not isinstance(files_analyzed, int) or files_analyzed < 1:
-        # pyright ran but analyzed nothing -- e.g. include/glob mismatch, or an
-        # unreadable file. This is "could not tell", not "ran clean".
+    version, summary, diagnostics = (data.get(key) for key in (
+        "version", "summary", "generalDiagnostics"
+    ))
+    if not isinstance(version, str) or not version.strip() or not isinstance(summary, dict):
         return None
-    diags = data.get("generalDiagnostics", [])
-    return diags if isinstance(diags, list) else None
+    analyzed = summary.get("filesAnalyzed")
+    if type(analyzed) is not int or analyzed != expected_files or not isinstance(diagnostics, list):
+        return None
+    counts: Counter[str] = Counter()
+    for diagnostic in diagnostics:
+        if not isinstance(diagnostic, dict):
+            return None
+        file, message = diagnostic.get("file"), diagnostic.get("message")
+        if not isinstance(file, str) or not os.path.isabs(file) or "\0" in file:
+            return None
+        if not isinstance(message, str) or not message.strip():
+            return None
+        severity = diagnostic.get("severity")
+        if severity not in ("error", "warning", "information"):
+            return None
+        if "rule" in diagnostic and not isinstance(diagnostic["rule"], str):
+            return None
+        bounds = diagnostic.get("range")
+        if not isinstance(bounds, dict):
+            return None
+        start, end = _position(bounds.get("start")), _position(bounds.get("end"))
+        if start is None or end is None or end < start:
+            return None
+        counts[severity] += 1
+    for severity in ("error", "warning", "information"):
+        claimed = summary.get(f"{severity}Count")
+        if type(claimed) is not int or claimed != counts[severity]:
+            return None
+    if bool(counts["error"]) != (proc.returncode == 1):
+        return None
+    return PyrightResult(version, diagnostics)
 
 
 def _line_bounds(d: dict) -> tuple[int, int] | None:

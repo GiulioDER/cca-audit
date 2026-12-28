@@ -10,6 +10,11 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**Python DIFF audits can preview new Pyright diagnostics before Layer 1.** L5 can record an
+advisory comparison with the saved pre-fix tree. Both comparisons preserve the existing finding
+and fix gates. Pyright claim settlement now requires a valid process result and diagnostic envelope
+before analyzer silence can support refutation.
+
 ## [0.21.0] - 2026-12-25
 
 **Upgrade note: reinstall every client, and expect `/audit-fix` to push.** After `pip install -U

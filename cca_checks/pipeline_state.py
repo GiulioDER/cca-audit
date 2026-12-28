@@ -1430,6 +1430,7 @@ def _store_run_file(state: PipelineState, name: str, value: object, root) -> Non
 def record(layer: str, *, status: str = "done", detail: str = "", fixes: int | None = None,
            counts: dict | None = None, source: str = "cli", output=None,
            test_cmds: list[str] | None = None,
+           pyright_advisory: bool = False,
            root: str | pathlib.Path = ".",
            tree: str | None | _Unset = _UNSET) -> PipelineState:
     """Record that `layer` was reached and given a verdict.
@@ -1470,6 +1471,8 @@ def record(layer: str, *, status: str = "done", detail: str = "", fixes: int | N
         )
     if test_cmds and layer != "L5":
         raise RecordRefused(f"--test-cmd is what L5 ran; it is refused with {layer}")
+    if pyright_advisory and layer != "L5":
+        raise RecordRefused(f"--pyright-advisory records L5 evidence; it is refused with {layer}")
     if output is not None and layer not in OUTPUT_LAYERS and layer != "L6":
         raise RecordRefused(
             f"{layer} does not take --output; only {', '.join(OUTPUT_LAYERS)} and L6 store "
@@ -1535,6 +1538,12 @@ def record(layer: str, *, status: str = "done", detail: str = "", fixes: int | N
             _store_prefix_tree(state, tree if isinstance(tree, str) else None, root)
         if layer == "L2.5" and state.tier not in core.LIGHT_TIERS:
             fp_anchors = _fp_anchors(state, root)
+        if pyright_advisory:
+            from . import pyright_pilot
+
+            entry["pyright_advisory"] = pyright_pilot.record(
+                state, root, "l5", state.prefix_tree, tree if isinstance(tree, str) else None,
+            )
         state.seq += 1
         entry.update({"seq": state.seq, "source": source})
         if counts:
@@ -1890,6 +1899,8 @@ def _write_summary(state: PipelineState, root) -> None:
         "memory_arm": memory_arm(state, root),
         "client": state.client, "auditors": state.auditors, "profile": state.profile,
     }
+    if "pyright_advisory" in state.layers.get("L5", {}):
+        summary["pyright_advisory"] = state.layers["L5"]["pyright_advisory"]
     path = deferred.runs_dir(root) / state.run_id / "summary.json"
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
