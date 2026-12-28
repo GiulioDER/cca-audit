@@ -76,12 +76,17 @@ Detect the project language first, then apply the relevant checks below. For eac
 - Direct object references without ownership validation
 - Missing role checks on admin/privileged endpoints
 - IDOR (Insecure Direct Object Reference) patterns
-- Path traversal in file operations (user input in file paths without validation)
+- File requests that skip caller, ownership, tenant or scope permissions
 
 A finding of this kind is `defect_class` `access-control`. Its `evidence` names the routed entry
 point a request reaches it through (method and path, or route name) and the user who must be
 refused there, because its fix is proved by that request made as that user, never by a call to the
 handler (Step 4 and Step 5.6 of `audit-fix.md`).
+
+Use `defect_class` `path-containment` for a filesystem namespace or root policy that applies to
+every caller. Name the real entry point and the required policy in the evidence. When a file
+request depends on caller permissions, classify it as `access-control` and require its routed
+proof. See Step 5.6 for containment evidence in STANDARD and DEEP.
 
 ### 4. Secrets and Credentials
 

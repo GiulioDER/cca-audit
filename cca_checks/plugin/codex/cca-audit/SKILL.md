@@ -290,6 +290,11 @@ an `access-control` fix requests the real route as a user who must be refused, w
 where the owner's same request succeeds, and `tautology verify` declares them with `--route`,
 `--intruder`, `--owner` and `--control`; without a route harness it reads UNPROVEN, never passed.
 
+Use STANDARD or DEEP for an identity-independent `path-containment` fix. Follow the canonical
+Step 5.6 requirements for `--containment-control`, the real entry point, two OS principals and
+the excluded and allowed requests. The architect verifies the test-authored observations against
+the test source. A Qwen RED receipt alone does not establish those observations.
+
 Snapshot only the production files a fix changes, never a test file you add or edit: `tautology
 verify` restores a snapshotted test to its pre-fix content, or deletes it when new, so its proof
 reads INCONCLUSIVE. The same holds for the pass snapshot. Before the first edit of a sibling file
