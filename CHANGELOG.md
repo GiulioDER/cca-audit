@@ -43,6 +43,9 @@ zero on a later line covers only the preceding lines, consistent with advisory r
 **Pyright receipts limit diagnostic source previews.** Each anchor shows up to 200 characters,
 and matching still accounts for the complete source span.
 
+**Pyright advisory snapshots reject reserved Windows path components.** The comparison reports
+unavailable when a Python source path contains a reserved file or directory name.
+
 ## [0.21.0] - 2026-12-25
 
 **Upgrade note: reinstall every client, and expect `/audit-fix` to push.** After `pip install -U

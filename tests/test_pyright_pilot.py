@@ -171,6 +171,77 @@ def test_discovery_uses_checkout_identity_for_normalized_names(
     os.environ.get("CCA_PYRIGHT_BASELINE_COMPARISON") == "1",
     reason="the baseline predates the Pyright pilot",
 )
+@pytest.mark.parametrize("rejected", ["package", "module.py", None], ids=["directory", "file", "allowed"])
+def test_discovery_validates_windows_snapshot_components(git_repo, capsys, monkeypatch, rejected):
+    """At 37a99558 a disallowed directory or file component incorrectly reported complete."""
+    import ntpath
+
+    from cca_checks import pyright_pilot
+
+    (git_repo / "app.py").unlink()
+    _commit(git_repo)
+    (git_repo / "package").mkdir()
+    _put(git_repo, "package/module.py", "value = 1\n")
+    real_run = pyright_pilot.subprocess.run
+    blob_reads = []
+
+    def observe_git(command, *args, **kwargs):
+        if isinstance(command, list) and command[-2:] == ["cat-file", "--batch"]:
+            blob_reads.append(command)
+        return real_run(command, *args, **kwargs)
+
+    def scan_snapshot(exe, root, paths, skipped):
+        files = [name for name in paths if (root / name).is_file()]
+        return {"files": files, "version": "fixture", "diagnostics": [], "gaps": {}}
+
+    scan = Mock(side_effect=scan_snapshot)
+    monkeypatch.setattr(pyright_pilot, "sys",
+                        SimpleNamespace(platform="win32", version=pyright_pilot.sys.version))
+    monkeypatch.setattr(ntpath, "isreserved", lambda component: component == rejected, raising=False)
+    monkeypatch.setattr(pyright_pilot.subprocess, "run", observe_git)
+    monkeypatch.setattr(pyright_pilot, "resolve_tool", lambda *_: "pyright-fixture")
+    monkeypatch.setattr(pyright_pilot, "_scan", scan)
+
+    opened = _result(capsys, ["pipeline", "start", "--tier", "STANDARD", "--no-fix",
+                              "--root", str(git_repo), "--pyright-file", "package/module.py"])
+    summary = opened["pyright_discovery"]
+    report = json.loads((git_repo / summary["receipt"]).read_text(encoding="utf-8"))
+    if rejected is not None:
+        assert summary["status"] == "unavailable", report
+        assert report["reason"] == "a Python path contains a reserved Windows component"
+        assert blob_reads == []
+        scan.assert_not_called()
+    else:
+        assert summary["status"] == "complete", report
+        assert report["files"] == ["package/module.py"]
+        assert len(blob_reads) == 1
+
+
+@pytest.mark.skipif(
+    os.environ.get("CCA_PYRIGHT_BASELINE_COMPARISON") == "1",
+    reason="the baseline predates the Pyright pilot",
+)
+def test_legacy_windows_snapshot_component_policy(monkeypatch):
+    """An allow-all legacy fallback failed the reserved-name classification assertion."""
+    import ntpath
+
+    from cca_checks import pyright_pilot
+
+    monkeypatch.delattr(ntpath, "isreserved", raising=False)
+    reserved = (
+        "cOn.py", "AUX .module.py", "NUL", "PRN", "CONIN$", "conout$.py",
+        "COM9", "lpt1.py", "COM\u00b9.py", "LPT\u00b2", "LPT\u00b3.py",
+        "package.", "package ", "bad?name.py", "bad\x1fname.py",
+    )
+    allowed = ("package", "module.py", ".private", "com0.py", "lpt10.py", "console.py")
+    assert all(pyright_pilot._windows_reserved_component(name) for name in reserved)
+    assert not any(pyright_pilot._windows_reserved_component(name) for name in allowed)
+
+
+@pytest.mark.skipif(
+    os.environ.get("CCA_PYRIGHT_BASELINE_COMPARISON") == "1",
+    reason="the baseline predates the Pyright pilot",
+)
 @pytest.mark.parametrize("collision", [True, False], ids=["collision", "distinct-paths"])
 def test_discovery_reports_snapshot_path_collision(git_repo, capsys, monkeypatch, collision):
     """At 33cd3572 discovery reported complete and failed the unavailable assertion."""

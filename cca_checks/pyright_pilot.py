@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import ntpath
 import os
 import subprocess
 import sys
@@ -29,6 +30,10 @@ _MAX_BLOBS = 3_000
 _MAX_BYTES = 32 * 1024 * 1024
 _ANCHOR_PREVIEW_CHARS = 200
 _PROFILE = "cca-pyright-standard-v1"
+_WINDOWS_DEVICES = {
+    "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
+    *(f"{kind}{digit}" for kind in ("COM", "LPT") for digit in "123456789\u00b9\u00b2\u00b3"),
+}
 
 
 class PilotUnavailable(ValueError):
@@ -59,6 +64,17 @@ def _changed_paths(root: Path, before: str, after: str) -> dict[str, str]:
     return changed
 
 
+def _windows_reserved_component(name: str) -> bool:
+    isreserved = getattr(ntpath, "isreserved", None)
+    if isreserved is not None:
+        return isreserved(name)
+    return (
+        name.endswith((" ", "."))
+        or any(ord(char) < 32 or char in '<>:"/\\|?*' for char in name)
+        or name.partition(".")[0].rstrip(" ").upper() in _WINDOWS_DEVICES
+    )
+
+
 def _materialize(root: Path, tree: str, target: Path) -> set[str]:
     raw = _git_output(root, "ls-tree", "-r", "-l", "-z", "--full-tree", tree)
     files = {}
@@ -70,6 +86,10 @@ def _materialize(root: Path, tree: str, target: Path) -> set[str]:
         path = PurePosixPath(name)
         if path.is_absolute() or ".." in path.parts or "\\" in name or ":" in name:
             raise PilotUnavailable("a Python path cannot be represented in the analysis snapshot")
+        if sys.platform == "win32" and any(
+            _windows_reserved_component(part) for part in path.parts
+        ):
+            raise PilotUnavailable("a Python path contains a reserved Windows component")
         mode, _, oid, size = header.split()
         if mode not in {"100644", "100755"}:
             skipped.add(name)
