@@ -1,4 +1,3 @@
-import shutil
 from pathlib import Path
 
 import pytest
@@ -12,10 +11,17 @@ from cca_checks.pyright_check import (
     verdict_for_claim,
 )
 from cca_checks.repro_runner import run_repro
+from cca_checks.toolpath import tool_unavailable_reason
 
-pyright_missing = shutil.which("pyright") is None
 
-@pytest.mark.skipif(pyright_missing, reason="pyright not installed")
+@pytest.fixture(scope="module")
+def pyright_available():
+    reason = tool_unavailable_reason("pyright")
+    if reason is not None:
+        pytest.skip(reason)
+
+
+@pytest.mark.usefixtures("pyright_available")
 def test_defined_symbol_is_dropped_by_pyright():
     path = "examples/bps-sizing/definedness_trap/service.py"
     claim = Claim("ENV-1", path, 1, "definedness", "RISK_CAP_USD undefined")
@@ -37,7 +43,7 @@ def _settle(fixture_name, line, claim_type, rules):
     return verdict_for_claim(claim, run_pyright(path), rules)
 
 
-@pytest.mark.skipif(shutil.which("pyright") is None, reason="pyright not on PATH")
+@pytest.mark.usefixtures("pyright_available")
 def test_guarded_optional_access_is_refuted_with_an_artifact():
     """The marquee case: 'possible null dereference' on a value guarded three lines up."""
     v = _settle("guarded_optional.py", 11, "nullability", NULLABILITY_RULES)
@@ -46,7 +52,7 @@ def test_guarded_optional_access_is_refuted_with_an_artifact():
     assert v.evidence.strip()
 
 
-@pytest.mark.skipif(shutil.which("pyright") is None, reason="pyright not on PATH")
+@pytest.mark.usefixtures("pyright_available")
 def test_unguarded_optional_access_is_confirmed():
     v = _settle("unguarded_optional.py", 9, "nullability", NULLABILITY_RULES)
     assert v.verdict == "CONFIRMED"
@@ -54,7 +60,7 @@ def test_unguarded_optional_access_is_confirmed():
     assert "reportOptionalMemberAccess" in v.evidence
 
 
-@pytest.mark.skipif(shutil.which("pyright") is None, reason="pyright not on PATH")
+@pytest.mark.usefixtures("pyright_available")
 def test_untyped_optional_access_is_escalated_never_refuted():
     """pyright is silent here because it is blind, not because the access is safe.
 
@@ -67,7 +73,7 @@ def test_untyped_optional_access_is_escalated_never_refuted():
     assert "no type information" in v.evidence
 
 
-@pytest.mark.skipif(shutil.which("pyright") is None, reason="pyright not on PATH")
+@pytest.mark.usefixtures("pyright_available")
 def test_bad_argument_type_is_confirmed():
     v = _settle("bad_arg_type.py", 5, "type", TYPE_RULES)
     assert v.verdict == "CONFIRMED"

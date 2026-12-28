@@ -1,8 +1,11 @@
 import json
 import subprocess
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
+from cca_checks import pyright_check, toolpath
 from cca_checks.__main__ import main
 from cca_checks.claim import Claim
 from cca_checks.pyright_check import (
@@ -164,6 +167,19 @@ def _patch_run(monkeypatch, stdout, returncode=0):
 def _clean_payload():
     return {"version": "1.1.411", "summary": {"filesAnalyzed": 1, "errorCount": 0,
             "warningCount": 0, "informationCount": 0}, "generalDiagnostics": []}
+
+
+def test_windows_batch_launcher_leaves_claim_uncertain(monkeypatch, capsys, tmp_path):
+    """At 0b3fe19 the false positive verdict failed the uncertain assertion."""
+    monkeypatch.setattr(toolpath, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(pyright_check, "resolve_tool", lambda *_: str(tmp_path / "pyright.BaT"))
+    process = Mock(return_value=FakeCompletedProcess(json.dumps(_clean_payload())))
+    monkeypatch.setattr(subprocess, "run", process)
+
+    assert main(["check", "--file", "svc.py", "--line", "7", "--claim-type", "definedness",
+                 "--finding-id", "F-1"]) == 0
+    assert json.loads(capsys.readouterr().out)["verdict"] == "UNCERTAIN"
+    process.assert_not_called()
 
 
 @pytest.mark.parametrize(("payload", "code"), [

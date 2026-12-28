@@ -1,18 +1,21 @@
-"""Exercise the two pilot entry points using real Pyright and temporary Git trees."""
+"""Exercise the pilot entry points using temporary Git trees."""
 
 import json
 import os
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 from conftest import write_output
 from test_fix_runs import closed_audit, git, start_fix
 
 from cca_checks import pipeline_state as ps
+from cca_checks import toolpath
 from cca_checks.__main__ import main
 from cca_checks.toolpath import tool_unavailable_reason
 
 
-@pytest.fixture(scope="module", autouse=True)
+@pytest.fixture(scope="module")
 def pyright_available():
     reason = tool_unavailable_reason("pyright")
     if reason:
@@ -33,6 +36,34 @@ def _commit(repo):
     git(repo, "commit", "-qm", "fixture baseline")
 
 
+@pytest.mark.skipif(
+    os.environ.get("CCA_PYRIGHT_BASELINE_COMPARISON") == "1",
+    reason="the baseline predates the Pyright pilot",
+)
+def test_windows_batch_launcher_reports_unavailable(git_repo, capsys, monkeypatch):
+    """At 0b3fe19 the complete receipt failed the unavailable assertion."""
+    from cca_checks import pyright_pilot
+
+    repo = git_repo
+    _put(repo, "app.py", "x = 2\n")
+    monkeypatch.setattr(toolpath, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(pyright_pilot, "resolve_tool",
+                        lambda *_: str(repo.parent / "pyright.CmD"))
+    scan = Mock(return_value={
+        "files": ["app.py"], "version": "fixture", "diagnostics": [], "gaps": {},
+    })
+    monkeypatch.setattr(pyright_pilot, "_scan", scan)
+
+    opened = _result(capsys, ["pipeline", "start", "--tier", "STANDARD", "--no-fix",
+                              "--root", str(repo), "--pyright-file", "app.py"])
+
+    summary = opened["pyright_discovery"]
+    assert summary["status"] == "unavailable"
+    assert "batch" in summary["reason"]
+    scan.assert_not_called()
+
+
+@pytest.mark.usefixtures("pyright_available")
 def test_python_diff_start_reports_only_new_selected_diagnostics(git_repo, capsys):
     """Disabling discovery in pipeline_cli.run failed the pre-L1 receipt assertion."""
     baseline = os.environ.get("CCA_PYRIGHT_BASELINE_COMPARISON") == "1"
@@ -72,6 +103,7 @@ def test_python_diff_start_reports_only_new_selected_diagnostics(git_repo, capsy
     }
 
 
+@pytest.mark.usefixtures("pyright_available")
 def test_l5_type_regressions_are_advisory_and_use_prefix_tree(git_repo, capsys):
     """Disabling the pilot call in pipeline_state.record failed the L5 receipt assertion."""
     baseline = os.environ.get("CCA_PYRIGHT_BASELINE_COMPARISON") == "1"

@@ -10,7 +10,6 @@ from __future__ import annotations
 import importlib.util
 import json
 import pathlib
-import shutil
 import subprocess
 import sys
 
@@ -19,8 +18,8 @@ from conftest import plan_output, write_output
 
 from cca_checks import pipeline_state as ps
 from cca_checks.__main__ import main as cca_main
+from cca_checks.toolpath import tool_unavailable_reason
 
-pyright_missing = shutil.which("pyright") is None
 _CLAIM = {"claim_type": "definedness", "file": "lite.py", "line": 2, "symbol": "missing_name"}
 
 
@@ -82,13 +81,15 @@ def test_lite_starts_only_in_diff_mode_and_dispatches_no_auditor(git_repo):
     assert ps.start("LITE", client="codex", root=git_repo).tier == "LITE"
 
 
-@pytest.mark.skipif(pyright_missing, reason="pyright not installed")
 def test_lite_l25_is_refused_unless_the_tool_gives_the_same_verdict(git_repo, monkeypatch):
     """Invariant: on LITE a CONFIRMED or FALSE_POSITIVE stands only if the checker the row
     names gives it again at record time, at the finding's own place.
     Red 2026-12-13, tests/test_lite_tier.py::test_lite_l25_is_refused_unless_the_tool_gives_the_same_verdict:
     the `_settle_again(value, row, root)` call in `_check_shape` became `pass`; the first
     `pytest.raises` failed, DID NOT RAISE."""
+    reason = tool_unavailable_reason("pyright")
+    if reason is not None:
+        pytest.skip(reason)
     _through_l2(git_repo, monkeypatch)
     lied = {"id": "F-1", "verdict": "FALSE_POSITIVE", "settled_by": _CLAIM}
     with pytest.raises(ps.RecordRefused, match="pyright says CONFIRMED"):

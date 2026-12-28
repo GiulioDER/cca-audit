@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from .claim import Claim, Verdict, make_verdict
 from .config import TIMEOUT_S
 from .scope import enclosing_span
-from .toolpath import resolve_tool
+from .toolpath import is_windows_batch_launcher, resolve_tool
 
 # --- Rule sets -------------------------------------------------------------
 # A claim type maps to exactly one interpretation of a pyright diagnostic, so
@@ -132,8 +132,7 @@ def _run_pyright_with_config(path: str, config: dict) -> list[dict] | None:
     analysis settings.
     """
     exe = resolve_tool("pyright")
-    if exe is None:
-        # Missing from PATH, or resolved inside the audited tree (hijack attempt).
+    if exe is None or is_windows_batch_launcher(exe):
         return None
     abs_path = os.path.abspath(path)
     try:

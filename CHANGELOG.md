@@ -15,6 +15,10 @@ advisory comparison with the saved pre-fix tree. Both comparisons preserve the e
 and fix gates. Pyright claim settlement now requires a valid process result and diagnostic envelope
 before analyzer silence can support refutation.
 
+**Pyright checks refuse Windows batch launchers.** Capabilities and advisory comparisons report
+the launcher as unavailable. Claim verification escalates to keep audited paths out of shell
+argument parsing.
+
 ## [0.21.0] - 2026-12-25
 
 **Upgrade note: reinstall every client, and expect `/audit-fix` to push.** After `pip install -U

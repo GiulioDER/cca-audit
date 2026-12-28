@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 from . import pipeline_state as ps
 from .config import TIMEOUT_S
 from .pyright_check import RULES_BY_CLAIM, _has_pyright_directive, parse_result
-from .toolpath import resolve_tool
+from .toolpath import is_windows_batch_launcher, resolve_tool
 
 _CLAIM_BY_RULE = {rule: claim for claim, rules in RULES_BY_CLAIM.items() for rule in rules}
 _ENVIRONMENT_RULES = {"reportMissingImports", "reportMissingModuleSource", "reportMissingTypeStubs"}
@@ -168,6 +168,8 @@ def _compare(root: Path, before: str, after: str, selected: list[str] | None) ->
     exe = resolve_tool("pyright", str(root))
     if exe is None:
         raise PilotUnavailable("trusted Pyright unavailable")
+    if is_windows_batch_launcher(exe):
+        raise PilotUnavailable("Windows Pyright batch launchers cannot receive literal paths")
     with tempfile.TemporaryDirectory(prefix="cca-pyright-") as temp:
         old_root, new_root = Path(temp, "before"), Path(temp, "after")
         old_root.mkdir()
