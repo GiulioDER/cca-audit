@@ -13,6 +13,7 @@ from bisect import bisect_right
 from collections import Counter
 from pathlib import Path, PurePosixPath
 from unicodedata import normalize
+from uuid import uuid4
 
 from . import pipeline_state as ps
 from .config import TIMEOUT_S
@@ -285,7 +286,8 @@ def record(state: ps.PipelineState, root: str | Path, phase: str, before: str | 
         receipt.update(_compare(Path(root).resolve(), before, after, selected))
     except (OSError, ValueError, SyntaxError, subprocess.SubprocessError) as exc:
         receipt.update(status="unavailable", reason=str(exc))
-    name = f"pyright-{phase}.json"
+    suffix = f"-{uuid4().hex}" if phase == "l5" else ""
+    name = f"pyright-{phase}{suffix}.json"
     summary = {"status": receipt["status"], "receipt": f".claude/audits/runs/{state.run_id}/{name}"}
     if "new_diagnostics" in receipt:
         summary["new_diagnostics"] = len(receipt["new_diagnostics"])

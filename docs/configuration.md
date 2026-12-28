@@ -67,9 +67,10 @@ argument per selected Python file. A spelling that differs in case or canonical 
 normalization selects the changed Git path when both spellings refer to the same file in the
 checkout. The receipt uses Git's spelling and reports ambiguous matches as unavailable.
 Discovery records `pyright-discovery.json` in the run directory before L1.
-For a DIFF fix, add `--pyright-advisory` to `pipeline record L5` to record
-`pyright-l5.json` from the saved pre-fix tree and the current fix tree. Both are advisory. The
-normal verification and test gates decide which findings can be fixed and which fixes can land.
+For a DIFF fix, add `--pyright-advisory` to `pipeline record L5` to compare the saved pre-fix tree
+and the current fix tree. Each attempt writes a separate `pyright-l5-<id>.json` in the run directory.
+The L5 entry stores its receipt path in `pyright_advisory.receipt`. Both comparisons are advisory.
+The normal verification and test gates decide which findings can be fixed and which fixes can land.
 
 The pilot analyzes changed `.py` and `.pyi` entry points with a CCA-owned standard profile and
 the interpreter that launched CCA. It reads a bounded snapshot of Python source and stubs from

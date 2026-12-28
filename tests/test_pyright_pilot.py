@@ -272,6 +272,55 @@ def test_unicode_separator_in_string_preserves_diagnostic_anchor(git_repo, capsy
     assert report["new_diagnostics"] == []
 
 
+@pytest.mark.skipif(
+    os.environ.get("CCA_PYRIGHT_BASELINE_COMPARISON") == "1",
+    reason="the baseline predates the Pyright pilot",
+)
+def test_interrupted_l5_keeps_previous_pyright_receipt(git_repo, monkeypatch):
+    """At 0c271210 the previous receipt bytes changed despite the failed L5 state write."""
+    from cca_checks import pyright_pilot
+
+    repo = git_repo
+    _put(repo, "app.py", "value = 1\n")
+    _commit(repo)
+    _put(repo, "app.py", "value = 2\n")
+    _commit(repo)
+    closed_audit(repo, no_pr=True, base="HEAD~1")
+    start_fix(repo)
+    _put(repo, "app.py", "value = 3\n")
+    ps.record("L4", fixes=1, output=write_output(repo, [{"fix_id": "FIX-0", "finding": "F-1"}]),
+              root=repo)
+    monkeypatch.setattr(pyright_pilot, "_compare", lambda *_: {"status": "complete"})
+
+    def record_l5():
+        state = ps.record("L5", root=repo, test_cmds=["python -m pytest -q"], pyright_advisory=True)
+        return state.layers["L5"]
+
+    first = record_l5()
+    first_path = repo / first["pyright_advisory"]["receipt"]
+    first_bytes = first_path.read_bytes()
+    assert json.loads(first_bytes)["examined_tree"] == first["tree"]
+
+    def fail_write(state, root):
+        raise OSError("fixture: L5 state write failed")
+
+    _put(repo, "app.py", "value = 4\n")
+    with monkeypatch.context() as interrupted:
+        interrupted.setattr(ps, "_write", fail_write)
+        with pytest.raises(OSError, match="fixture: L5 state write failed"):
+            record_l5()
+
+    assert ps.load(repo).layers["L5"] == first
+    assert first_path.read_bytes() == first_bytes
+    retry = record_l5()
+    retry_path = repo / retry["pyright_advisory"]["receipt"]
+    assert ps.load(repo).layers["L5"] == retry
+    assert retry["tree"] != first["tree"]
+    assert retry_path != first_path
+    assert json.loads(retry_path.read_bytes())["examined_tree"] == retry["tree"]
+    assert first_path.read_bytes() == first_bytes
+
+
 @pytest.mark.usefixtures("pyright_available")
 def test_l5_type_regressions_are_advisory_and_use_prefix_tree(git_repo, capsys):
     """Disabling the pilot call in pipeline_state.record failed the L5 receipt assertion."""
@@ -308,5 +357,6 @@ def test_l5_type_regressions_are_advisory_and_use_prefix_tree(git_repo, capsys):
     assert clean["recorded"] == "L5"
     assert clean["outstanding"] == l5["outstanding"]
     assert clean["pyright_advisory"]["new_diagnostics"] == 0
-    repaired = json.loads(path.read_text(encoding="utf-8"))
+    repaired_path = repo / clean["pyright_advisory"]["receipt"]
+    repaired = json.loads(repaired_path.read_text(encoding="utf-8"))
     assert repaired["examined_tree"] != report["examined_tree"]

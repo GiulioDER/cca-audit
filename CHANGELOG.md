@@ -31,6 +31,9 @@ keeps its source match when an earlier string gains a Unicode line separator.
 case or canonical Unicode normalization is scanned once under its Git spelling when both paths
 refer to the same changed file in the checkout.
 
+**L5 keeps each Pyright advisory receipt separately.** If a repeat L5 attempt is interrupted,
+its predecessor still points to the receipt for its own comparison.
+
 ## [0.21.0] - 2026-12-25
 
 **Upgrade note: reinstall every client, and expect `/audit-fix` to push.** After `pip install -U
