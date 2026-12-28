@@ -79,7 +79,8 @@ On Windows, use a native Pyright launcher. CCA reports batch launchers as unavai
 `capabilities` and advisory comparisons, and claim verification escalates.
 The pilot matches pre-existing diagnostics by rule, message and source span on corresponding
 unchanged lines in a Git diff that uses Python line endings, including shifts and Git-detected
-renames. An identical diagnostic at a different site is reported as new. A changed diagnostic
+renames. Source spans follow physical Python lines even when a string contains a Unicode
+separator. An identical diagnostic at a different site is reported as new. A changed diagnostic
 message or span may need human review.
 
 ### Installing the tools

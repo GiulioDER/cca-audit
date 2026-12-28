@@ -126,7 +126,7 @@ def _scan(exe: str, root: Path, paths: list[str], skipped: set[str]) -> dict:
         if _has_pyright_directive(str(path)):
             gaps[name] = "inline Pyright directive or unreadable token stream"
         with tokenize.open(path) as source:
-            sources[name] = source.read().splitlines()
+            sources[name] = [line.removesuffix("\n") for line in source]
     diagnostics = []
     for raw in result.diagnostics:
         name = names.get(os.path.normcase(os.path.normpath(raw["file"])))

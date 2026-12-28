@@ -187,6 +187,28 @@ def test_diagnostic_line_comparison_reports_scratch_failure(git_repo, capsys, mo
     assert report["reason"] == "fixture: comparison scratch write failed"
 
 
+@pytest.mark.skipif(
+    os.environ.get("CCA_PYRIGHT_BASELINE_COMPARISON") == "1",
+    reason="the baseline predates the Pyright pilot",
+)
+@pytest.mark.usefixtures("pyright_available")
+def test_unicode_separator_in_string_preserves_diagnostic_anchor(git_repo, capsys):
+    """At b1fd1d5 the empty new diagnostics assertion failed with a false new error at line 3."""
+    source = "label = 'a'\ndef existing() -> int:\n    return 'x'\n"
+    _put(git_repo, "app.py", source)
+    _commit(git_repo)
+    _put(git_repo, "app.py", source.replace("'a'", "'a\u2028b'", 1))
+
+    opened = _result(capsys, ["pipeline", "start", "--tier", "STANDARD", "--no-fix",
+                              "--root", str(git_repo), "--pyright-file", "app.py"])
+    summary = opened["pyright_discovery"]
+    report = json.loads((git_repo / summary["receipt"]).read_text(encoding="utf-8"))
+    assert summary["status"] == "complete", report
+    assert [d["line"] for d in report["baseline"]["diagnostics"]] == [3]
+    assert [d["line"] for d in report["examined"]["diagnostics"]] == [3]
+    assert report["new_diagnostics"] == []
+
+
 @pytest.mark.usefixtures("pyright_available")
 def test_l5_type_regressions_are_advisory_and_use_prefix_tree(git_repo, capsys):
     """Disabling the pilot call in pipeline_state.record failed the L5 receipt assertion."""

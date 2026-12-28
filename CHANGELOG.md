@@ -24,6 +24,9 @@ function can no longer hide the same error introduced in another. An unchanged d
 matches when its lines shift or Git detects that its file was renamed, including in files that use
 standalone carriage returns as line endings.
 
+**Pyright diagnostic anchors preserve Unicode separators in strings.** An unchanged diagnostic
+keeps its source match when an earlier string gains a Unicode line separator.
+
 ## [0.21.0] - 2026-12-25
 
 **Upgrade note: reinstall every client, and expect `/audit-fix` to push.** After `pip install -U
