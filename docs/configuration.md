@@ -77,8 +77,10 @@ artifacts outside the Git snapshots, and unchanged caller entry points are outsi
 An unresolved import, inline directive, partial response or missing tool is visible in the receipt.
 On Windows, use a native Pyright launcher. CCA reports batch launchers as unavailable in
 `capabilities` and advisory comparisons, and claim verification escalates.
-Rule, message, source span and file identity match pre-existing diagnostics across line shifts and
-Git-detected renames. A changed diagnostic message or changed span may need human review.
+The pilot matches pre-existing diagnostics by rule, message and source span on corresponding
+unchanged lines in a Git diff that uses Python line endings, including shifts and Git-detected
+renames. An identical diagnostic at a different site is reported as new. A changed diagnostic
+message or span may need human review.
 
 ### Installing the tools
 

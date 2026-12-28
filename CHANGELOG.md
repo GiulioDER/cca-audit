@@ -19,6 +19,11 @@ before analyzer silence can support refutation.
 the launcher as unavailable. Claim verification escalates to keep audited paths out of shell
 argument parsing.
 
+**Pyright receipts report identical new errors at different source sites.** Fixing an error in one
+function can no longer hide the same error introduced in another. An unchanged diagnostic still
+matches when its lines shift or Git detects that its file was renamed, including in files that use
+standalone carriage returns as line endings.
+
 ## [0.21.0] - 2026-12-25
 
 **Upgrade note: reinstall every client, and expect `/audit-fix` to push.** After `pip install -U

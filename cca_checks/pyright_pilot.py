@@ -9,11 +9,13 @@ import subprocess
 import sys
 import tempfile
 import tokenize
+from bisect import bisect_right
 from collections import Counter
 from pathlib import Path, PurePosixPath
 
 from . import pipeline_state as ps
 from .config import TIMEOUT_S
+from .fixaudit import _HUNK
 from .pyright_check import RULES_BY_CLAIM, _has_pyright_directive, parse_result
 from .toolpath import is_windows_batch_launcher, resolve_tool
 
@@ -150,9 +152,39 @@ def _scan(exe: str, root: Path, paths: list[str], skipped: set[str]) -> dict:
             "gaps": gaps}
 
 
-def _key(diagnostic: dict, file: str) -> tuple:
-    return (file, diagnostic["rule"], diagnostic["message"], diagnostic["anchor"],
-            diagnostic["column"])
+def _line_changes(root: Path, old_file: Path, new_file: Path,
+                  scratch: Path) -> list[tuple[int, int, int]]:
+    """For each hunk, return its new end (exclusive), new start and offset to the old tail."""
+    old_diff, new_diff = scratch / "diff-before", scratch / "diff-after"
+    for snapshot, diff_input in ((old_file, old_diff), (new_file, new_diff)):
+        content = snapshot.read_bytes()
+        diff_input.write_bytes(content.replace(b"\r\n", b"\n").replace(b"\r", b"\n"))
+    done = ps._git(root, "-c", "core.autocrlf=false", "diff", "--no-index",
+                   "--no-ext-diff", "--no-textconv", "--no-color", "--text",
+                   "--unified=0", "--inter-hunk-context=0", "--diff-algorithm=histogram",
+                   "--", str(old_diff), str(new_diff))
+    if done is None or done.returncode not in (0, 1) or done.stderr:
+        raise PilotUnavailable("git could not compare Python source lines")
+    changes = []
+    for line in io.BytesIO(done.stdout):
+        if not line.startswith(b"@@ "):
+            continue
+        match = _HUNK.match(line.decode("ascii", errors="ignore"))
+        if match is None:
+            raise PilotUnavailable("git returned an invalid diagnostic comparison hunk")
+        old_first, old_count, new_first, new_count = match.groups()
+        old_len, new_len = int(old_count or 1), int(new_count or 1)
+        # Git counts an empty side from the line before the hunk.
+        old_end = int(old_first) + old_len + (old_len == 0)
+        new_start = int(new_first) + (new_len == 0)
+        new_end = new_start + new_len
+        changes.append((new_end, new_start, old_end - new_end))
+    return changes
+
+
+def _key(diagnostic: dict, file: str, offset: int = 0) -> tuple:
+    return (file, diagnostic["line"] + offset, diagnostic["end_line"] + offset,
+            diagnostic["rule"], diagnostic["message"], diagnostic["anchor"], diagnostic["column"])
 
 
 def _compare(root: Path, before: str, after: str, selected: list[str] | None) -> dict:
@@ -171,20 +203,37 @@ def _compare(root: Path, before: str, after: str, selected: list[str] | None) ->
     if is_windows_batch_launcher(exe):
         raise PilotUnavailable("Windows Pyright batch launchers cannot receive literal paths")
     with tempfile.TemporaryDirectory(prefix="cca-pyright-") as temp:
-        old_root, new_root = Path(temp, "before"), Path(temp, "after")
+        scratch = Path(temp)
+        old_root, new_root = scratch / "before", scratch / "after"
         old_root.mkdir()
         new_root.mkdir()
         old_skipped = _materialize(root, before, old_root)
         new_skipped = _materialize(root, after, new_root)
         old = _scan(exe, old_root, sorted({changed[name] for name in scope}), old_skipped)
         new = _scan(exe, new_root, scope, new_skipped)
-    versions = {old["version"], new["version"]} - {None}
-    if len(versions) > 1:
-        raise PilotUnavailable("Pyright version changed between snapshots")
+        versions = {old["version"], new["version"]} - {None}
+        if len(versions) > 1:
+            raise PilotUnavailable("Pyright version changed between snapshots")
+        old_files = {d["file"] for d in old["diagnostics"]}
+        line_changes = {
+            name: _line_changes(root, old_root / changed[name], new_root / name, scratch)
+            for name in sorted({d["file"] for d in new["diagnostics"]})
+            if changed[name] in old_files
+        }
     existing = Counter(_key(d, d["file"]) for d in old["diagnostics"])
     added = []
     for diagnostic in new["diagnostics"]:
-        key = _key(diagnostic, changed[diagnostic["file"]])
+        name = diagnostic["file"]
+        hunks = line_changes.get(name)
+        if hunks is None:
+            added.append(diagnostic)
+            continue
+        following = bisect_right(hunks, diagnostic["line"], key=lambda hunk: hunk[0])
+        if following < len(hunks) and hunks[following][1] <= diagnostic["end_line"]:
+            added.append(diagnostic)
+            continue
+        offset = hunks[following - 1][2] if following else 0
+        key = _key(diagnostic, changed[name], offset)
         if existing[key]:
             existing[key] -= 1
         else:

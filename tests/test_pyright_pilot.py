@@ -103,6 +103,90 @@ def test_python_diff_start_reports_only_new_selected_diagnostics(git_repo, capsy
     }
 
 
+@pytest.mark.skipif(
+    os.environ.get("CCA_PYRIGHT_BASELINE_COMPARISON") == "1",
+    reason="the baseline predates the Pyright pilot",
+)
+@pytest.mark.usefixtures("pyright_available")
+@pytest.mark.parametrize("renamed", [False, True], ids=["same-path", "rename"])
+def test_diagnostics_follow_their_source_sites(git_repo, capsys, renamed):
+    """At 3587aa1 the same-path receipt had no new diagnostics and failed the line 12 assertion."""
+    repo = git_repo
+    original = (
+        "def repaired() -> int:\n    return 'x'\n\n\n"
+        "def existing() -> int:\n    return 'x'\n\n\n"
+        "def regressed() -> int:\n    return 1\n"
+    )
+    _put(repo, "app.py", original)
+    _commit(repo)
+    name = "renamed.py" if renamed else "app.py"
+    if renamed:
+        git(repo, "mv", "app.py", name)
+    _put(repo, name, "# Shift the existing diagnostic.\n\n" + original.replace(
+        "return 'x'", "return 1", 1,
+    ).replace("regressed() -> int:\n    return 1", "regressed() -> int:\n    return 'x'"))
+
+    opened = _result(capsys, ["pipeline", "start", "--tier", "STANDARD", "--no-fix",
+                              "--root", str(repo), "--pyright-file", name])
+    summary = opened["pyright_discovery"]
+    report = json.loads((repo / summary["receipt"]).read_text(encoding="utf-8"))
+    assert summary["status"] == "complete", report
+    assert [(d["file"], d["line"], d["rule"]) for d in report["new_diagnostics"]] == [
+        (name, 12, "reportReturnType"),
+    ]
+
+
+@pytest.mark.skipif(
+    os.environ.get("CCA_PYRIGHT_BASELINE_COMPARISON") == "1",
+    reason="the baseline predates the Pyright pilot",
+)
+@pytest.mark.usefixtures("pyright_available")
+def test_diagnostics_follow_source_sites_with_bare_cr(git_repo, capsys):
+    """The pass 1 raw blob diff reported line 3 as new and failed the empty list assertion."""
+    source = b"def existing() -> int:\r    return 'x'\r"
+    path = git_repo / "app.py"
+    path.write_bytes(source)
+    _commit(git_repo)
+    path.write_bytes(b"# Shift the existing diagnostic.\r" + source)
+
+    opened = _result(capsys, ["pipeline", "start", "--tier", "STANDARD", "--no-fix",
+                              "--root", str(git_repo), "--pyright-file", "app.py"])
+    summary = opened["pyright_discovery"]
+    report = json.loads((git_repo / summary["receipt"]).read_text(encoding="utf-8"))
+    assert summary["status"] == "complete", report
+    assert [d["line"] for d in report["baseline"]["diagnostics"]] == [2]
+    assert [d["line"] for d in report["examined"]["diagnostics"]] == [3]
+    assert report["new_diagnostics"] == []
+
+
+@pytest.mark.skipif(
+    os.environ.get("CCA_PYRIGHT_BASELINE_COMPARISON") == "1",
+    reason="the baseline predates the Pyright pilot",
+)
+@pytest.mark.usefixtures("pyright_available")
+def test_diagnostic_line_comparison_reports_scratch_failure(git_repo, capsys, monkeypatch):
+    """The pass 1 raw blob diff returned complete and failed the unavailable assertion."""
+    source = "def existing() -> int:\n    return 'x'\n"
+    _put(git_repo, "app.py", source)
+    _commit(git_repo)
+    _put(git_repo, "app.py", "# Shift the existing diagnostic.\n" + source)
+    write = type(git_repo).write_bytes
+
+    def write_bytes(path, content):
+        if path.name == "diff-before":
+            raise OSError("fixture: comparison scratch write failed")
+        return write(path, content)
+
+    monkeypatch.setattr(type(git_repo), "write_bytes", write_bytes)
+
+    opened = _result(capsys, ["pipeline", "start", "--tier", "STANDARD", "--no-fix",
+                              "--root", str(git_repo), "--pyright-file", "app.py"])
+    summary = opened["pyright_discovery"]
+    assert summary["status"] == "unavailable"
+    report = json.loads((git_repo / summary["receipt"]).read_text(encoding="utf-8"))
+    assert report["reason"] == "fixture: comparison scratch write failed"
+
+
 @pytest.mark.usefixtures("pyright_available")
 def test_l5_type_regressions_are_advisory_and_use_prefix_tree(git_repo, capsys):
     """Disabling the pilot call in pipeline_state.record failed the L5 receipt assertion."""
