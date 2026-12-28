@@ -12,6 +12,7 @@ import tokenize
 from bisect import bisect_right
 from collections import Counter
 from pathlib import Path, PurePosixPath
+from unicodedata import normalize
 
 from . import pipeline_state as ps
 from .config import TIMEOUT_S
@@ -187,12 +188,41 @@ def _key(diagnostic: dict, file: str, offset: int = 0) -> tuple:
             diagnostic["rule"], diagnostic["message"], diagnostic["anchor"], diagnostic["column"])
 
 
+def _selection_key(name: str) -> str:
+    return normalize("NFD", normalize("NFD", name).casefold())
+
+
+def _selected_paths(root: Path, changed: dict[str, str], selected: list[str] | None) -> list[str]:
+    if selected is None:
+        return sorted(changed)
+    scope = set(changed).intersection(selected)
+    aliases = set(selected) - scope
+    if not aliases:
+        return sorted(scope)
+    candidates: dict[str, list[str]] = {}
+    for name in changed:
+        candidates.setdefault(_selection_key(name), []).append(name)
+    for alias in sorted(aliases):
+        matches = []
+        for name in candidates.get(_selection_key(alias), []):
+            try:
+                same_file = (root / alias).samefile(root / name)
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+            if same_file:
+                matches.append(name)
+        if len(matches) > 1:
+            raise PilotUnavailable("a selected Python path matches multiple changed paths")
+        scope.update(matches)
+    return sorted(scope)
+
+
 def _compare(root: Path, before: str, after: str, selected: list[str] | None) -> dict:
     top = Path(os.fsdecode(_git_output(root, "rev-parse", "--show-toplevel").rstrip())).resolve()
     if root != top:
         raise PilotUnavailable("run the Pyright pilot at the Git root")
     changed = _changed_paths(root, before, after)
-    scope = sorted(set(changed) if selected is None else set(changed).intersection(selected))
+    scope = _selected_paths(root, changed, selected)
     if not scope:
         return {"status": "skipped", "reason": "no changed Python entry points in scope"}
     if len(scope) > _MAX_ENTRY_POINTS:

@@ -27,6 +27,10 @@ standalone carriage returns as line endings.
 **Pyright diagnostic anchors preserve Unicode separators in strings.** An unchanged diagnostic
 keeps its source match when an earlier string gains a Unicode line separator.
 
+**Pyright discovery recognizes case and Unicode spelling variants.** A selection that differs in
+case or canonical Unicode normalization is scanned once under its Git spelling when both paths
+refer to the same changed file in the checkout.
+
 ## [0.21.0] - 2026-12-25
 
 **Upgrade note: reinstall every client, and expect `/audit-fix` to push.** After `pip install -U

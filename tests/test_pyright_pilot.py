@@ -108,6 +108,69 @@ def test_python_diff_start_reports_only_new_selected_diagnostics(git_repo, capsy
     reason="the baseline predates the Pyright pilot",
 )
 @pytest.mark.usefixtures("pyright_available")
+def test_discovery_uses_checkout_identity_for_selected_file_case(git_repo, capsys):
+    """At a8bea23 the files assertion failed because discovery skipped the Windows case alias."""
+    repo = git_repo
+    for name in ("sample.py", "second.py", "outside.py"):
+        _put(repo, name, "value = 1\n")
+    _commit(repo)
+    for name in ("sample.py", "second.py", "outside.py"):
+        _put(repo, name, "value = 2\n")
+    alias = repo / "SAMPLE.py"
+    expected = ["sample.py", "second.py"] if alias.is_file() else ["second.py"]
+
+    opened = _result(capsys, ["pipeline", "start", "--tier", "STANDARD", "--no-fix",
+                              "--root", str(repo), "--pyright-file", "SAMPLE.py",
+                              "--pyright-file", "Sample.py", "--pyright-file", "second.py"])
+
+    summary = opened["pyright_discovery"]
+    report = json.loads((repo / summary["receipt"]).read_text(encoding="utf-8"))
+    assert summary["status"] == "complete", report
+    assert report["files"] == expected
+
+
+@pytest.mark.skipif(
+    os.environ.get("CCA_PYRIGHT_BASELINE_COMPARISON") == "1",
+    reason="the baseline predates the Pyright pilot",
+)
+@pytest.mark.parametrize("same_file", [True, False], ids=["same-file", "distinct-files"])
+def test_discovery_uses_checkout_identity_for_normalized_names(
+    git_repo, capsys, monkeypatch, same_file,
+):
+    """At fix audit pass 1 the files assertion failed because discovery skipped the Unicode alias."""
+    from cca_checks import pyright_pilot
+
+    git_name, selection = "caf\u00e9.py", "CAFE\u0301.py"
+    for name in (git_name, "second.py"):
+        _put(git_repo, name, "value = 1\n")
+    _commit(git_repo)
+    for name in (git_name, "second.py"):
+        _put(git_repo, name, "value = 2\n")
+
+    def checkout_samefile(path, other):
+        assert (path.name, other.name) == (selection, git_name)
+        return same_file
+
+    monkeypatch.setattr(type(git_repo), "samefile", checkout_samefile)
+    monkeypatch.setattr(pyright_pilot, "resolve_tool", lambda *_: "pyright-fixture")
+    monkeypatch.setattr(pyright_pilot, "_scan", lambda exe, root, paths, skipped: {
+        "files": paths, "version": "fixture", "diagnostics": [], "gaps": {},
+    })
+
+    opened = _result(capsys, ["pipeline", "start", "--tier", "STANDARD", "--no-fix",
+                              "--root", str(git_repo), "--pyright-file", selection,
+                              "--pyright-file", "second.py"])
+    summary = opened["pyright_discovery"]
+    report = json.loads((git_repo / summary["receipt"]).read_text(encoding="utf-8"))
+    assert summary["status"] == "complete", report
+    assert report["files"] == ([git_name, "second.py"] if same_file else ["second.py"])
+
+
+@pytest.mark.skipif(
+    os.environ.get("CCA_PYRIGHT_BASELINE_COMPARISON") == "1",
+    reason="the baseline predates the Pyright pilot",
+)
+@pytest.mark.usefixtures("pyright_available")
 @pytest.mark.parametrize("renamed", [False, True], ids=["same-path", "rename"])
 def test_diagnostics_follow_their_source_sites(git_repo, capsys, renamed):
     """At 3587aa1 the same-path receipt had no new diagnostics and failed the line 12 assertion."""

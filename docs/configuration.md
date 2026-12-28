@@ -63,8 +63,11 @@ expect those findings to escalate. Adding a language is documented in [extending
 ### Pyright advisory comparisons
 
 For a Python DIFF audit, `pipeline start --pyright-file <path>` takes one repository-relative
-argument per selected Python file. It records `pyright-discovery.json` in the run directory
-before L1. For a DIFF fix, add `--pyright-advisory` to `pipeline record L5` to record
+argument per selected Python file. A spelling that differs in case or canonical Unicode
+normalization selects the changed Git path when both spellings refer to the same file in the
+checkout. The receipt uses Git's spelling and reports ambiguous matches as unavailable.
+Discovery records `pyright-discovery.json` in the run directory before L1.
+For a DIFF fix, add `--pyright-advisory` to `pipeline record L5` to record
 `pyright-l5.json` from the saved pre-fix tree and the current fix tree. Both are advisory. The
 normal verification and test gates decide which findings can be fixed and which fixes can land.
 
