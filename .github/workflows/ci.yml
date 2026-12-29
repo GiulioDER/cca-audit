@@ -117,7 +117,11 @@ jobs:
           npm install -g typescript@6.0.3
 
       - name: Test
-        run: pytest -q -n 4 --junitxml=report.xml
+        env:
+          # The tests make thousands of small git repositories, and C: is the slow drive.
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: pytest -q -n 4 --junitxml=report.xml --durations=40
 
       - name: Only the listed tests may skip
         if: ${{ !cancelled() }}

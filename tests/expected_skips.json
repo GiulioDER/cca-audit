@@ -11,5 +11,10 @@
     "tests.test_self_hunt_p2_ledger::test_a_git_bat_in_a_subdirectory_of_the_clone_is_never_run": "the PATHEXT and cwd-first lookup is Windows",
     "tests.test_tsc_run::test_same_file_normalizes_case_and_separators": "case and separators only fold on Windows"
   },
-  "win32": {}
+  "win32": {
+    "tests.test_lessons::test_live_draft": "spends one paid Anthropic Messages API call (about 2k input and 500 output tokens on the default model); set RECALL_RUN_PAID_TESTS=1 and ANTHROPIC_API_KEY to run it",
+    "tests.test_local_auditor_brief::test_real_reader_preserves_spaced_unicode_scope_on_clean_checkout": "operator's optional RE-call reader is not installed",
+    "tests.test_qwen_snapshot_safety::test_prepare_never_reads_outside_file_during_path_replacement[ancestor]": "deterministic POSIX symlink race control",
+    "tests.test_qwen_snapshot_safety::test_prepare_never_reads_outside_file_during_path_replacement[file]": "deterministic POSIX symlink race control"
+  }
 }
