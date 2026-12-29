@@ -10,6 +10,14 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-29
+
+**Upgrade note: reinstall every client.** After `pip install -U cca-audit`, run `cca-audit install`,
+`cca-audit install-codex` and, for opencode, `cca-audit install-opencode`. The commit guard now needs
+the seven files installed beside it, and an older copy of the scorecard or the tautology check under
+`.claude/tools/` cannot record its layer with this version. Python code that imports the run steps
+from `cca_checks.pipeline_state` must import them from their new modules, listed below.
+
 **The tautology check refuses to run with an older package.** The part that says which proofs a run
 owes, and the part that reads a proof's evidence, are now the modules `cca_checks.owed_proofs` and
 `cca_checks.proof_evidence`. When a copy of `cca_tautology_check.py` from this version needs one of
