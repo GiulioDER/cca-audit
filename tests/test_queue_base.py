@@ -45,9 +45,9 @@ class Origin:
 
     def rewrite(self) -> str:
         """Replace the whole history of the default branch with one new commit."""
-        git(self.clone, "switch", "-q", "--orphan", "new")
-        git(self.clone, "branch", "-M", "master")
-        return self.commit("app.py", "rewritten = 1\n")
+        root = git(self.clone, *IDENTITY, "commit-tree", "HEAD^{tree}", "-m", "rewritten")
+        git(self.clone, "reset", "-q", "--hard", root)
+        return self._push()
 
     def _push(self) -> str:
         git(self.clone, "push", "-q", "--force", "origin", "master")
@@ -97,7 +97,12 @@ def github(**states):
 @pytest.mark.parametrize("finding, owed", [("F-3", True), ("F-2", False)])
 def test_a_fix_starts_from_the_default_branch_that_holds_the_merged_one(repo, origin, finding,
                                                                         owed):
-    """The finding in the file the merged fix changed is judged again; the other is not."""
+    """The finding in the file the merged fix changed is judged again; the other is not.
+
+    Red 2026-12-29: against 9b9aa76 the start commit was the audited one in both cases; with
+    `_same_file` returning True, the F-3 case carried L2.5; with it returning False, no fix run
+    got past L4.
+    """
     audited = audit(repo, 3)
     branch = fixed(repo)
     to_pr(repo, "F-1", 1)
@@ -111,12 +116,17 @@ def test_a_fix_starts_from_the_default_branch_that_holds_the_merged_one(repo, or
 
 
 def test_the_first_fix_starts_from_the_current_default_branch_too(repo, origin):
+    """Red 2026-12-29: against 9b9aa76, and with the fetch in `_base_of` removed, the start commit was
+    the audited one.
+    """
     audit(repo)
     moved = origin.commit("third.py", "z = 1\n")
     assert start_fix(repo).start_commit == moved
 
 
 def test_a_failed_fetch_is_said_and_the_last_known_state_is_used(repo, origin, capsys):
+    """Red 2026-12-29: with the `print` of the note in `_base_of` disabled, stderr was empty.
+    """
     audited = audit(repo)
     origin.bare.rename(origin.bare.with_name("gone.git"))
     assert start_fix(repo).start_commit == audited
@@ -125,7 +135,11 @@ def test_a_failed_fetch_is_said_and_the_last_known_state_is_used(repo, origin, c
 
 @pytest.mark.parametrize("first", [True, False])
 def test_a_default_branch_that_lost_the_audited_commit_is_refused(repo, origin, first):
-    """At the first fix of a queue and at a later one, with nothing changed by the refusal."""
+    """At the first fix of a queue and at a later one, with nothing changed by the refusal.
+
+    Red 2026-12-29: with the `is_ancestor` check in `_base_of` disabled, both cases DID NOT RAISE;
+    with the landing stored before `_base_of` runs, the first case left a changed queue file.
+    """
     audited = audit(repo)
     if not first:
         fixed(repo)
@@ -140,6 +154,9 @@ def test_a_default_branch_that_lost_the_audited_commit_is_refused(repo, origin, 
 
 
 def test_without_a_default_branch_fixes_start_from_the_commit_the_queue_stored(repo):
+    """Red 2026-12-29: with `_base_of` returning HEAD when there is no default branch, F-2 started
+    from the fix of F-1.
+    """
     git(repo, "branch", "-M", "work")
     audited = audit(repo)
     fixed(repo)
@@ -147,7 +164,11 @@ def test_without_a_default_branch_fixes_start_from_the_commit_the_queue_stored(r
 
 
 def test_a_queue_that_publishes_nothing_follows_a_merge_made_by_hand(repo, capsys):
-    """No remote: the default branch is the local one, which only the user moves."""
+    """No remote: the default branch is the local one, which only the user moves.
+
+    Red 2026-12-29: against 9b9aa76, F-3 started from the audited commit; with the origin check in
+    `landing.fetch` disabled, a failed fetch was reported.
+    """
     git(repo, "branch", "-M", "master")
     audited = audit(repo, 3, no_pr=True)
     branch = fixed(repo)
@@ -163,6 +184,8 @@ def test_a_queue_that_publishes_nothing_follows_a_merge_made_by_hand(repo, capsy
 
 def test_fixes_that_are_commits_on_the_audited_branch_ignore_the_default_one(repo, origin,
                                                                              monkeypatch):
+    """Red 2026-12-29: with `open_run` calling `_base_of` for either landing, the fetch was called.
+    """
     git(repo, "switch", "-qc", "feature")
     (repo / "app.py").write_text("x = 1\nfeature = 1\n", encoding="utf-8")
     git(repo, "commit", "-qam", "feature")
@@ -177,7 +200,11 @@ def test_fixes_that_are_commits_on_the_audited_branch_ignore_the_default_one(rep
 
 def test_an_open_pull_request_is_not_in_the_base_and_a_rebuild_follows_its_merge(repo, origin):
     """The fix waits for the open pull request, and is built again once that has merged, from the
-    default branch as it is when the second build starts."""
+    default branch as it is when the second build starts.
+
+    Red 2026-12-29: against 9b9aa76, the second build started from the base its check had stored,
+    not from the commit pushed after it.
+    """
     audited = audit(repo, 3)
     first = fixed(repo)
     to_pr(repo, "F-1", 1)
@@ -196,6 +223,8 @@ def test_an_open_pull_request_is_not_in_the_base_and_a_rebuild_follows_its_merge
 
 
 def test_a_second_build_the_default_branch_overtakes_is_blocked(repo, origin):
+    """Red 2026-12-29: with `rebuilt` ignored in `queue_steps._check`, the second build was `pending`.
+    """
     audit(repo)
     for run, status in (("one", "pending"), ("two", "blocked")):
         run_start.start("", "FIX", parent="audit", finding="F-1", run_id=run, root=repo)
@@ -210,6 +239,9 @@ def test_a_second_build_the_default_branch_overtakes_is_blocked(repo, origin):
 
 
 def test_a_try_that_left_nothing_gives_its_branch_to_the_next_one(repo, origin):
+    """Red 2026-12-29: with `enter_branch` reusing a branch only when it is at `base`, the branch was
+    `cca/audit/F-1-2`; with the branch switched to and not moved, the start commit was the old one.
+    """
     audit(repo)
     start_fix(repo)
     run_close.abort("later", root=repo)
@@ -230,7 +262,11 @@ def old_entry(finding: str, status: str, **fields) -> dict:
 
 def test_a_queue_written_by_0_22_0_carries_on_from_the_current_default_branch(repo, origin):
     """The file is spelled out here, as 0.22.0 wrote it: one fix merged, one open, one waiting
-    for it, one to be built again from the base stored for it, and one not started."""
+    for it, one to be built again from the base stored for it, and one not started.
+
+    Red 2026-12-29: with `_base_of` returning the base stored for the entry, or else the queue's,
+    as 0.22.0 did, F-1 started from the stored one.
+    """
     audited = audit(repo, 3)
 
     def built(finding: str, name: str) -> dict:

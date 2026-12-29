@@ -134,7 +134,8 @@ def _base_of(root, queue: dict) -> str:
         raise ps.RecordRefused(
             f"the default branch no longer holds the audited commit {audited[:12]}, so its history "
             f"was rewritten and the findings of run {queue['run_id']} may not be in it; end the "
-            "queue with `python -m cca_checks pipeline queue stop --reason` and audit the code again")
+            "queue with `python -m cca_checks pipeline queue stop --reason \"<why>\"` and audit "
+            "the code again")
     return tip
 
 
