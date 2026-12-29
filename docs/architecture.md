@@ -28,6 +28,25 @@ higher one, and no imports form a cycle.** `scripts/check_layers.py` enforces th
   `cca_checks` is not installed, so an import of it would break there. The package does not import
   them either: it loads them by path.
 
+The commit guard is `cca_pipeline_guard.py` and the `cca_guard_*.py` parts beside it. The entry file
+reads the payload, finds the runs and refuses; the parts read the command. They load each other by
+path, so the check does not see their order, which runs one way:
+
+| Part | Holds | Loads |
+|---|---|---|
+| `cca_guard_words` | the shell word, and the limits the readers share | nothing |
+| `cca_guard_paths` | the directory a word names, pathname expansion included | nothing |
+| `cca_guard_bash` | the bash parser and the scan for separators | words |
+| `cca_guard_powershell` | the PowerShell reader and its check for separators | words |
+| `cca_guard_programs` | what a command line runs: `git commit`, `env`, a nested shell | paths |
+| `cca_guard_shell` | the variables of the walked shell, and what a word expands to | words, bash, paths |
+| `cca_guard_walk` | the walk over the parse, which finds the directory of each commit | all of the above |
+
+A part that is missing or cannot load makes the guard refuse, while a run is open, every command
+it cannot show to be harmless. `tests/test_pipeline_guard.py` tests the parts through the entry file,
+and `tests/test_guard_parts.py` what happens without one. A new part is named `cca_guard_*.py`,
+which ships it, and added to `HOOK_FILES` in `cca_checks/plugin/installer.py`.
+
 The check reads import statements, so it does not see:
 
 - an import built from a string, or a file loaded by path;

@@ -68,7 +68,10 @@ modules = ["__main__", "bugs.__main__", "pipeline_cli", "plugin", "plugin.cli"]
 # These run where the package is not installed, so they import the standard library only.
 [standalone]
 modules = [
-    "plugin.hooks.cca_gate_core", "plugin.hooks.cca_pipeline_guard",
+    "plugin.hooks.cca_gate_core", "plugin.hooks.cca_guard_bash", "plugin.hooks.cca_guard_paths",
+    "plugin.hooks.cca_guard_powershell", "plugin.hooks.cca_guard_programs",
+    "plugin.hooks.cca_guard_shell", "plugin.hooks.cca_guard_walk",
+    "plugin.hooks.cca_guard_words", "plugin.hooks.cca_pipeline_guard",
     "plugin.hooks.cca_stop_guard", "plugin.opencode.cca_opencode_gate",
 ]
 

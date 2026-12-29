@@ -141,6 +141,14 @@ A malformed value falls back to the default rather than crashing the checker (`C
 would take the whole deterministic layer down, and a layer that is down is indistinguishable from
 one that found nothing.
 
+The bug ledger and the hooks read three more:
+
+| variable | default | what it sets |
+|---|---|---|
+| `CCA_BUGS_OWNERS` | the login `gh` is signed in as | the GitHub owners, comma separated, whose repositories may hold a run's pull request. The ledger searches only their repositories, and refuses a run whose repository belongs to anyone else |
+| `CCA_DISTILL_MODEL` | the default in `cca_checks/bugs/distill.py` | the model `bugs distill --draft` asks for lesson proposals; its `--model` argument wins over it |
+| `CCA_RUN_REGISTRY` | `~/.claude/cca/open-runs.json` | the file that lists the open runs, which is how the hooks find a run in a worktree below the session's directory. The hooks and `pipeline` must see the same value, or a run opened there is not guarded |
+
 ## Output Reports
 
 ### Output directory

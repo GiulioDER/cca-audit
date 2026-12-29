@@ -120,12 +120,20 @@ def iter_hooks():
     )
 
 
+#: Every hook file the package ships. The commit guard is `cca_pipeline_guard.py` and its
+#: `cca_guard_*.py` parts: without one of them it cannot read a command.
+HOOK_FILES = (
+    "cca_pipeline_guard.py", "cca_stop_guard.py", "cca_gate_core.py", "cca_guard_bash.py",
+    "cca_guard_paths.py", "cca_guard_powershell.py", "cca_guard_programs.py",
+    "cca_guard_shell.py", "cca_guard_walk.py", "cca_guard_words.py",
+)
+
 #: The installed files a run depends on, by `.claude/` subdirectory, with the packaged
 #: iterator that holds the current copy of each.
 _WATCHED = (
     ("commands", iter_commands, ("audit-fix.md",)),
     ("tools", iter_tools, ("cca_scorecard.py", "cca_tautology_check.py")),
-    ("hooks", iter_hooks, ("cca_gate_core.py", "cca_pipeline_guard.py", "cca_stop_guard.py")),
+    ("hooks", iter_hooks, HOOK_FILES),
 )
 
 
@@ -857,8 +865,8 @@ def install_opencode(target: str | pathlib.Path | None = None) -> InstallResult:
     required = {
         "commands/audit-fix.md", "commands/cca-lite.md", "agents/cca-orchestrator.md",
         "plugins/cca-gate.ts", "cca-audit/pipeline.md",
-        "cca-audit/hooks/cca_opencode_gate.py", "cca-audit/hooks/cca_pipeline_guard.py",
-        "cca-audit/hooks/cca_stop_guard.py", "cca-audit/hooks/cca_gate_core.py",
+        "cca-audit/hooks/cca_opencode_gate.py",
+        *(f"cca-audit/hooks/{name}" for name in HOOK_FILES),
         *(f"agents/{name}" for name in _REQUIRED_CODEX_AGENT_FILES),
     }
     missing = sorted(required.difference(path for path, _ in files))

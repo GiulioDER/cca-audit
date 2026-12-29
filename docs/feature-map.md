@@ -136,30 +136,29 @@ apart ([opencode.md](opencode.md)).
 
 ## Environment knobs
 
-What each knob bounds, and its default, is in the table under
+What each knob sets, and its default, is in the document its row names, for most of them
 ["Environment knobs" in configuration.md](configuration.md#environment-knobs). This table says which
-module reads it. The test is one that names the knob. `none` as the document means that no live
-document describes the knob; the comments in its module do.
+module reads it. The document and the test must name the knob.
 
 | Knob | Module | Document | Test |
 |---|---|---|---|
 | `CCA_BUGS_DIR` | `bugs.store` | `docs/local-auditor-memory.md` | `tests/test_bugs_store.py` |
-| `CCA_BUGS_OWNERS` | `bugs.github` | none | `tests/test_bugs_github.py` |
-| `CCA_CLOCK_STRONG_PARAMS` | `config` | `docs/configuration.md` | none: no test sets it |
-| `CCA_CLOCK_WEAK_PARAMS` | `config` | `docs/configuration.md` | none: no test sets it |
-| `CCA_DISTILL_MODEL` | `bugs.distill` | none | none: no test sets it |
+| `CCA_BUGS_OWNERS` | `bugs.github` | `docs/configuration.md` | `tests/test_bugs_github.py` |
+| `CCA_CLOCK_STRONG_PARAMS` | `config` | `docs/configuration.md` | `tests/test_config.py` |
+| `CCA_CLOCK_WEAK_PARAMS` | `config` | `docs/configuration.md` | `tests/test_config.py` |
+| `CCA_DISTILL_MODEL` | `bugs.distill` | `docs/configuration.md` | `tests/test_lessons.py` |
 | `CCA_MAX_EXAMPLES` | `config` | `docs/configuration.md` | `tests/test_config.py` |
 | `CCA_MEMORY_HOLDOUT` | `bugs.holdout` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_memory_holdout.py` |
 | `CCA_PRIOR_FP` | `bugs.match_fp` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_match_fp.py` |
 | `CCA_RECALL_ROOT` | `bugs.local_brief`, `bugs.recover_git_anchors` | `docs/local-auditor-memory.md` | `tests/test_local_auditor_brief.py` |
 | `CCA_REMOTE_SEMGREP` | `remote` | `docs/configuration.md` | `tests/test_remote_client.py` |
-| `CCA_RUN_REGISTRY` | `plugin.hooks.cca_gate_core` | none | `tests/test_run_registry.py` |
-| `CCA_RUST_TIMEOUT_S` | `config` | `docs/configuration.md` | none: no test sets it |
+| `CCA_RUN_REGISTRY` | `plugin.hooks.cca_gate_core` | `docs/configuration.md` | `tests/test_run_registry.py` |
+| `CCA_RUST_TIMEOUT_S` | `config` | `docs/configuration.md` | `tests/test_config.py` |
 | `CCA_SUBSTRATE_DPS` | `config` | `docs/configuration.md` | `tests/test_config.py` |
 | `CCA_SUBSTRATE_TOL` | `config` | `docs/configuration.md` | `tests/test_config.py` |
 | `CCA_TARGET_PYTHON` | `interpreter` | `docs/configuration.md` | `tests/test_target_interpreter.py` |
 | `CCA_TIMEOUT_S` | `config` | `docs/configuration.md` | `tests/test_config.py` |
-| `CCA_TS_TIMEOUT_S` | `config` | `docs/configuration.md` | none: no test sets it |
+| `CCA_TS_TIMEOUT_S` | `config` | `docs/configuration.md` | `tests/test_config.py` |
 
 ## Repository gates
 
@@ -247,6 +246,13 @@ Every module of `cca_checks`, in alphabetical order. The layer is the one
 | `plugin` | Command lines | the installers' public names | `tests/test_plugin_install.py` |
 | `plugin.cli` | Command lines | the `cca-audit` commands | `tests/test_plugin_cli.py` |
 | `plugin.hooks.cca_gate_core` | Standalone | the rules both hooks and `pipeline_state` share | `tests/test_gate_core.py` |
+| `plugin.hooks.cca_guard_bash` | Standalone | the commit guard's bash parser and its scan for separators | `tests/test_guard_parts.py` |
+| `plugin.hooks.cca_guard_paths` | Standalone | the directories a word of a command names, pathname expansion included | `tests/test_guard_parts.py` |
+| `plugin.hooks.cca_guard_powershell` | Standalone | the commit guard's PowerShell reader | `tests/test_guard_parts.py` |
+| `plugin.hooks.cca_guard_programs` | Standalone | what a command line runs: `git commit`, `env`, a nested shell | `tests/test_guard_parts.py` |
+| `plugin.hooks.cca_guard_shell` | Standalone | the variables of the walked shell, and what a word expands to | `tests/test_guard_parts.py` |
+| `plugin.hooks.cca_guard_walk` | Standalone | finds the directory of each commit in a command | `tests/test_guard_parts.py` |
+| `plugin.hooks.cca_guard_words` | Standalone | the shell word, and the limits the readers share | `tests/test_guard_parts.py` |
 | `plugin.hooks.cca_pipeline_guard` | Standalone | the PreToolUse hook: commits, edits, launches and Skill calls | `tests/test_pipeline_guard.py` |
 | `plugin.hooks.cca_stop_guard` | Standalone | the Stop hook | `tests/test_stop_guard.py` |
 | `plugin.installer` | Foundation | installs CCA for Claude Code, Codex and opencode | `tests/test_plugin_install.py` via `plugin` |
