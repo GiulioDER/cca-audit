@@ -501,5 +501,5 @@ def test_a_package_older_than_the_tool_is_refused_and_records_nothing(
     monkeypatch.delattr(f"cca_checks.{module}", raising=False)
     monkeypatch.setitem(sys.modules, f"cca_checks.{module}", None)
     monkeypatch.setattr(tc, "_record", lambda *_a, **_k: pytest.fail("L5.6 was recorded"))
-    with pytest.raises(SystemExit, match="older version; install the version this tool came"):
+    with pytest.raises(SystemExit, match=f"older version: install .*cca_checks.{module}"):
         ask()

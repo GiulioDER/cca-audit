@@ -57,8 +57,8 @@ UNPROVEN = "UNPROVEN"
 
 #: What an access-control proof declares, one `--<name> KEY=VALUE` flag each.
 ACCESS_FIELDS = ("route", "intruder", "owner", "control")
-_OLD_PACKAGE = ("the installed cca_checks lacks a module this tool needs, so it is an older "
-                "version; install the version this tool came from")
+_OLD_PACKAGE = ("the installed cca_checks could not load a module this tool needs. It may be an "
+                "older version: install the version this tool came from")
 
 
 def _sha(p: Path) -> str:
@@ -128,7 +128,7 @@ def _evidence():
     try:
         from cca_checks import proof_evidence
     except ImportError as exc:
-        raise SystemExit(f"cannot judge this proof: {_OLD_PACKAGE}") from exc
+        raise SystemExit(f"cannot judge this proof: {_OLD_PACKAGE} ({exc})") from exc
     return proof_evidence
 
 
@@ -681,7 +681,8 @@ def _owed_proofs():
     except ImportError as exc:
         if isinstance(exc, ModuleNotFoundError) and exc.name == "cca_checks":
             return None
-        raise SystemExit(f"cannot tell which proofs this run owes: {_OLD_PACKAGE}") from exc
+        raise SystemExit(f"cannot tell which proofs this run owes: {_OLD_PACKAGE} ({exc})"
+                         ) from exc
     return owed_proofs
 
 
