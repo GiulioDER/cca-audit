@@ -148,6 +148,81 @@ def test_l25_refuses_a_row_away_from_its_finding(repo):
         through_l25(repo, lambda run: [fp_row(repo, run, "F-1", line=6, refs=())])
 
 
+# The ledger rows and the L2.5 file, finding by finding
+
+
+def _confirmed_row(run_id, finding):
+    return {"run_id": run_id, "finding_id": finding, "verdict": "CONFIRMED"}
+
+
+def _record_l25(repo, rows_for, verdicts):
+    """Record L2.5 on a STANDARD run whose ledger rows are `rows_for(run_id)` and whose file
+    gives `verdicts` (finding id to verdict); a DEFERRED finding is a P3 in L2."""
+    state = run_start.start("STANDARD", root=repo)
+    l2 = [{"id": i, "auditor": "cca-bug-auditor", "category": "x",
+           "defect_class": "maintainability" if v == "DEFERRED" else "logic-error",
+           "priority": "P3" if v == "DEFERRED" else "P2", "high_stakes": False,
+           "file": "pool.py", "line": 2, "claim": f"{i} pops an empty pool"}
+          for i, v in verdicts.items()]
+    run_record.record("L1", output=write_output(repo), root=repo)
+    run_record.record("L2", counts={"unique": len(l2)}, output=write_output(repo, l2), root=repo)
+    _append(repo, rows_for(state.run_id))
+    given = list(verdicts.values())
+    return run_record.record(
+        "L2.5", counts={"confirmed": given.count("CONFIRMED"), "fp": given.count("FALSE_POSITIVE"),
+                        "uncertain": 0, "duplicate": 0, "unverified": given.count("DEFERRED")},
+        output=write_output(repo, [{"id": i, "verdict": v} for i, v in verdicts.items()]),
+        root=repo)
+
+
+def test_l25_refuses_a_file_whose_verdicts_are_swapped_against_the_ledger(repo):
+    """STAKES-001. Invariant: a finding's verdict in the L2.5 file is its ledger row's. Equal
+    totals let F-1 be dropped as a false positive while its row said CONFIRMED.
+
+    Red proof: run on commit 4c0a410, it failed at `with pytest.raises(ps.RecordRefused)`,
+    "Failed: DID NOT RAISE RecordRefused".
+    """
+    with pytest.raises(ps.RecordRefused) as refused:
+        _record_l25(repo, lambda run: [_confirmed_row(run, "F-1"), fp_row(repo, run, "F-2")],
+                    {"F-1": "FALSE_POSITIVE", "F-2": "CONFIRMED"})
+    assert "F-1 is FALSE_POSITIVE in the file but CONFIRMED in its row" in str(refused.value)
+    assert "F-2 is CONFIRMED in the file but FALSE_POSITIVE in its row" in str(refused.value)
+    assert "L2.5" not in ps.load(repo).layers
+
+
+@pytest.mark.parametrize("second, named", [
+    ("F-1", ("no row for F-2", "more than one row for F-1")),
+    ("F-9", ("no row for F-2", "a row for F-9, which the file gives no verdict")),
+    (None, ("no row for F-2", "a row whose finding_id is None")),
+], ids=["repeated", "unknown", "unnamed"])
+def test_l25_refuses_a_finding_without_a_ledger_row_of_its_own(repo, second, named):
+    """STAKES-001. Invariant: every judged finding has exactly one row, under its own id. Two
+    rows for F-1 and none for F-2 tallied to the same total.
+
+    Red proof: run on commit 4c0a410, all three cases failed at
+    `with pytest.raises(ps.RecordRefused)`, "Failed: DID NOT RAISE RecordRefused". With the
+    message of `_check_ledger_findings` ending at "(Step 2.5b)", all three failed at
+    `assert "correct it and record L2.5 again" in repair`, with `repair` empty.
+    """
+    with pytest.raises(ps.RecordRefused) as refused:
+        _record_l25(repo, lambda run: [_confirmed_row(run, "F-1"), _confirmed_row(run, second)],
+                    {"F-1": "CONFIRMED", "F-2": "CONFIRMED"})
+    assert [n for n in named if n not in str(refused.value)] == []
+    repair = str(refused.value).partition("Another row cannot repair this")[2]
+    assert "correct it and record L2.5 again" in repair
+    assert 'pipeline abort --reason "<why>"` and start again' in repair
+
+
+def test_l25_accepts_rows_that_match_the_file_in_any_order(repo):
+    """Control for the refusals above: one row per judged finding with its verdict, in another
+    order than the file, and none for a DEFERRED finding. Nonbehavioral control: it passes
+    before and after the check, so it has no red proof of its own.
+    """
+    state = _record_l25(repo, lambda run: [fp_row(repo, run, "F-2"), _confirmed_row(run, "F-1")],
+                        {"F-1": "CONFIRMED", "F-2": "FALSE_POSITIVE", "F-3": "DEFERRED"})
+    assert "L2.5" in state.layers
+
+
 # Task 4.1: the L6 validator
 
 

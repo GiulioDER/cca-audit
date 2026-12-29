@@ -922,8 +922,13 @@ This is the raw material for the Step 2.6 scorecard. It records only the L2.5 **
 fixed/parked **outcome** is appended as a separate row after Step 6 (kept append-only, joined by
 `run_id`+`fix_id`). `run_id` is the `run_id` printed by `pipeline start`. `pipeline record L2.5`
 tallies these rows by verdict and refuses when a tally does not match its count (outcome rows from
-Step 6 have no `verdict` key and are not counted). A finding passed on unverified (`DEFERRED` in
-the L2.5 file) has no verdict, so it gets no row.
+Step 6 have no `verdict` key and are not counted). It then compares them with the L2.5 file finding
+by finding: each finding the file gives a verdict has exactly one row, under its `finding_id` and
+with the same verdict, and the refusal names every finding that is missing, repeated, unknown or in
+disagreement. Another row cannot repair that refusal: correct a wrong file and record L2.5 again, or,
+when a row is wrong, end the run with `pipeline abort --reason "<why>"` and start again (a fix run
+with `/audit-fix continue`). A finding passed on unverified (`DEFERRED` in the L2.5 file) has no
+verdict, so it gets no row.
 
 **→ Record.** Verification is `fp-check`'s job, never yours: your own re-read of the code is not this
 layer, and recording it as though it were is a false entry in the run's own evidence.

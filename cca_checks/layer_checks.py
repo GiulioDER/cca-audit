@@ -75,6 +75,44 @@ def _check_ledger(state: PipelineState, given: dict[str, int], judged: int, root
         )
 
 
+def _check_ledger_findings(state: PipelineState, verdicts: dict[str, str], root) -> None:
+    """Refuse an L2.5 file whose `verdicts` are not, finding by finding, the ledger's rows.
+
+    `_check_ledger` compares totals, which two opposite verdicts, or a repeated row beside a
+    missing one, leave equal. A tier that owes no ledger is not held to one.
+    """
+    if state.tier in core.LIGHT_TIERS:
+        return
+    judged = {i: verdict for i, verdict in verdicts.items() if verdict != "DEFERRED"}
+    rows: dict[str, list[str]] = {}
+    unknown: list[str] = []
+    for row in ps.ledger_rows(root)[0]:
+        if "verdict" not in row or str(row.get("run_id")) != state.run_id:
+            continue
+        finding = row.get("finding_id")
+        if isinstance(finding, str) and finding in judged:
+            rows.setdefault(finding, []).append(str(row["verdict"]))
+        elif isinstance(finding, str) and finding:
+            unknown.append(f"a row for {finding}, which the file gives no verdict")
+        else:
+            unknown.append(f"a row whose finding_id is {finding!r}")
+    problems = [f"no row for {i}" for i in judged if i not in rows]
+    problems += [f"more than one row for {i}" for i, given in rows.items() if len(given) > 1]
+    problems += unknown
+    problems += [f"{i} is {judged[i]} in the file but {given[0]} in its row"
+                 for i, given in rows.items() if len(given) == 1 and given[0] != judged[i]]
+    if problems:
+        raise RecordRefused(
+            f"the disposition ledger for run {state.run_id} disagrees with the L2.5 file: "
+            f"{'; '.join(problems)}. Each finding the file gives a verdict other than DEFERRED "
+            "has exactly one row for this run in .claude/audits/AUDITOR_SCORECARD.jsonl, with "
+            "its finding_id and that verdict (Step 2.5b). Another row cannot repair this, because "
+            "the totals already agree: if the file is wrong, correct it and record L2.5 again; if "
+            "a row is wrong, end the run with `pipeline abort --reason \"<why>\"` and start again "
+            "(a fix run with `/audit-fix continue`)"
+        )
+
+
 def _check_fp_reasons(state: PipelineState, root) -> None:
     """Refuse a FALSE_POSITIVE row that lacks its fields, or gives a reason this run cannot have."""
     fp_rows = ps._verdict_rows(root, state.run_id, "FALSE_POSITIVE")
@@ -268,6 +306,7 @@ def _check_shape(layer: str, state: PipelineState, counts: dict, data: bytes, ro
                 )
             checkpoint_gate._check_checkpoint_results(state, value)
             false_positives._check_prior_fp(state, value, root)
+            _check_ledger_findings(state, verdicts, root)
             if state.tier == "LITE":
                 _settle_again(value, row, root)
         elif layer == "L3":

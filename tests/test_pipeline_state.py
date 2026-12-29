@@ -1111,7 +1111,7 @@ def test_a_bom_prefixed_ledger_is_still_counted(git_repo):
     """
     _to_l2(git_repo, "STANDARD", 1)
     ledger = git_repo / ".claude" / "audits" / "AUDITOR_SCORECARD.jsonl"
-    row = {"run_id": "r1", "auditor": "cca-bug-auditor", "category": "x",
+    row = {"run_id": "r1", "finding_id": "F-1", "auditor": "cca-bug-auditor", "category": "x",
            "verdict": "CONFIRMED", "fix_id": "FIX-0"}
     ledger.write_bytes(b"\xef\xbb\xbf" + json.dumps(row).encode("utf-8") + b"\n")
     run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0},
@@ -1493,7 +1493,7 @@ def _child_to_l5(repo, parent, *, run_id="child", n=3):
         l2, ids = pool_output(repo, parent)
     n = len(ids)
     run_record.record("L2", counts={"unique": n}, output=l2, root=repo)
-    append_ledger(repo, run_id, n)
+    append_ledger(repo, run_id, n, ids=ids)
     run_record.record("L2.5", counts={"confirmed": n, "fp": 0, "uncertain": 0, "duplicate": 0},
                       output=verdicts_output(repo, confirmed=n, ids=ids), root=repo)
     run_record.record("L2.6", detail="0 cells", source="tool", root=repo)
@@ -1602,7 +1602,7 @@ def _child_l25_with_an_out_of_scope_fp(repo):
         where = anchor_for(repo, last["file"], int(last["line"])).to_json()
     except (OSError, ValueError, TypeError):
         where = {}
-    append_ledger(repo, "child", len(ids) - 1)
+    append_ledger(repo, "child", len(ids) - 1, ids=ids)
     row = {"run_id": "child", "finding_id": last["id"], "auditor": "cca-bug-auditor",
            "category": "x", "priority": last["priority"], "verdict": "FALSE_POSITIVE",
            "file": last["file"], "line": last["line"], "symbol": where.get("symbol"),
@@ -1760,13 +1760,13 @@ def test_a_deferred_run_cannot_defer(git_repo):
     l2, ids = pool_output(git_repo)
     assert ids == ["F-3", "F-2"]
     run_record.record("L2", counts={"unique": 2}, output=l2, root=git_repo)
-    append_ledger(git_repo, "c", 1)
+    append_ledger(git_repo, "c", 1, ids=ids)
     with pytest.raises(ps.RecordRefused, match="cannot defer"):
         run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
                                           "unverified": 1},
                           output=verdicts_output(git_repo, confirmed=1, unverified=1, ids=ids),
                           root=git_repo)
-    append_ledger(git_repo, "c", 1, verdict="STALE")
+    append_ledger(git_repo, "c", 1, verdict="STALE", ids=ids)
     run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
                                       "stale": 1},
                       output=verdicts_output(git_repo, confirmed=1, stale=1, ids=ids), root=git_repo)
@@ -1790,8 +1790,8 @@ def test_a_deferred_runs_stale_rows_tally_against_stale(git_repo):
     run_record.record("L1", output=write_output(git_repo), root=git_repo)
     l2, ids = pool_output(git_repo)
     run_record.record("L2", counts={"unique": 2}, output=l2, root=git_repo)
-    append_ledger(git_repo, "c", 1)
-    append_ledger(git_repo, "c", 1, verdict="STALE")
+    append_ledger(git_repo, "c", 1, ids=ids)
+    append_ledger(git_repo, "c", 1, verdict="STALE", ids=ids)
     run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
                                       "stale": 1},
                       output=verdicts_output(git_repo, confirmed=1, stale=1, ids=ids), root=git_repo)
@@ -1991,7 +1991,7 @@ def test_a_deferred_run_cannot_defer_a_p3_finding_either(git_repo):
     run_record.record("L1", output=write_output(git_repo), root=git_repo)
     l2, ids = pool_output(git_repo)
     run_record.record("L2", counts={"unique": 2}, output=l2, root=git_repo)
-    append_ledger(git_repo, "c", 1)
+    append_ledger(git_repo, "c", 1, ids=ids)
     with pytest.raises(ps.RecordRefused, match="cannot defer"):
         run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
                                           "unverified": 1},
