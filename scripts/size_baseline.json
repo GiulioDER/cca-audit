@@ -28,7 +28,7 @@
   "cca_checks/plugin/tools/cca_tautology_check.py::main": 158,
   "cca_checks/property_check.py::run_properties": 98,
   "cca_checks/qwen_tests.py::main": 111,
-  "cca_checks/substrate.py::assert_substrate_agrees": 105,
+  "cca_checks/substrate.py::assert_substrate_agrees": 100,
   "cca_checks/tsc_check.py::verdict_for_tsc": 119
  },
  "complexity": {

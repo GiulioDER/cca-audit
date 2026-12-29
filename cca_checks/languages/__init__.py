@@ -13,13 +13,15 @@ already owns is a hard error rather than a last-writer-wins silent override --
 verdict whose provenance depends on import order is not evidence.
 """
 
+from ..scope import extension_of
 from .base import LanguageBackend
 from .python import PythonBackend
 from .rust import RustBackend
 from .typescript import TypeScriptBackend
 
-#: Every backend the deterministic layer knows about. Adding a language means adding
-#: it here and nowhere else -- see `_BY_EXTENSION` for what enforces that.
+#: Every backend the deterministic layer knows about. What the checkers below need to know
+#: about a language is in `scope` and `semgrep_check`; docs/extending.md lists it, and
+#: tests/test_language_registry.py compares the two.
 #:
 #: A backend is registered even when its optional dependency is absent. That is
 #: deliberate: an uninstalled tree-sitter grammar must escalate with "the grammar is
@@ -58,17 +60,6 @@ def _index(backends: tuple[LanguageBackend, ...]) -> dict[str, LanguageBackend]:
 
 
 _BY_EXTENSION = _index(BACKENDS)
-
-
-def extension_of(path: str) -> str:
-    """Lower-cased extension including the dot, or "" when there is none.
-
-    Deliberately not `os.path.splitext` at each call site: the lower-casing has to
-    match `_index`'s validation exactly, and a call site that forgot it would fail to
-    resolve `Handler.PY` and escalate a Python claim for no reason.
-    """
-    _, _, ext = path.rpartition(".")
-    return f".{ext.lower()}" if ext and ext != path else ""
 
 
 def resolve(path: str) -> LanguageBackend | None:

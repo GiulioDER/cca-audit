@@ -10,7 +10,7 @@ from test_bugs_resolve import pending_record
 
 from cca_checks.bugs import relink, stats, unlinked
 from cca_checks.bugs.model import EVIDENCED, BugRow
-from cca_checks.bugs.records import read_ledger
+from cca_checks.bugs.store import read_ledger
 
 NOW = datetime(2026, 10, 29, 12, 0, tzinfo=timezone.utc)
 RUN_MSG = "fix: 2 audit fixes from CCA (STANDARD tier)\n\nP2:\n- BUG-001: a.\n- DOC-001: b.\n"

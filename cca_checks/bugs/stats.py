@@ -2,7 +2,7 @@
 
 `python -m cca_checks bugs stats [--repo OWNER/NAME] [--top N] [--json]`
 
-Read-only. It counts the rows `records.read_ledger` returns, so a recovered anchor counts the
+Read-only. It counts the rows `store.read_ledger` returns, so a recovered anchor counts the
 same as an authored one and a superseded bug row counts once, as its successor. Only bug rows
 are fixes; false positives and lessons are reported beside them, never added to them.
 
@@ -24,8 +24,8 @@ from collections import Counter
 from pathlib import Path
 
 from .model import BugRow
-from .records import FalsePositiveRow, LessonRow, read_ledger
-from .store import bugs_dir
+from .records import FalsePositiveRow, LessonRow
+from .store import bugs_dir, read_ledger
 
 SEVERITIES = ("P1", "P2", "P3")
 UNKNOWN = "unknown"

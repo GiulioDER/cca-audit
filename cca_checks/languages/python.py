@@ -16,8 +16,8 @@ from .. import remote
 from ..claim import Claim, Verdict
 from ..clock_check import verdict_for_clock_leak
 from ..pyright_check import RULES_BY_CLAIM, run_pyright, verdict_for_claim
-from ..scope import python_enclosing_span
-from ..semgrep_check import verdict_for_taint
+from ..scope import EXTENSIONS, python_enclosing_span
+from ..semgrep_check import catalog_file, verdict_for_taint
 from ..toolpath import tool_unavailable_reason
 
 #: Claim types this backend settles with a real tool. `crash_impact` and `numeric`
@@ -29,7 +29,7 @@ CLAIM_TYPES = frozenset(RULES_BY_CLAIM) | {"taint", "clock_leak"}
 
 class PythonBackend:
     name = "python"
-    extensions = frozenset({".py"})
+    extensions = EXTENSIONS["python"]
     claim_types = CLAIM_TYPES
 
     def enclosing_span(self, path: str, line_1based: int) -> tuple[int, int]:
@@ -37,7 +37,7 @@ class PythonBackend:
 
     def semgrep_catalog(self, kind: str) -> str:
         """Bundled rule file for `kind` in ("sinks", "taint")."""
-        return f"python_{kind}.yaml"
+        return catalog_file(self.name, kind)
 
     def unavailable_claim_types(self) -> dict[str, str]:
         """Claim types whose tool is missing on THIS machine, with the reason.

@@ -14,13 +14,10 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from ..layer_outputs import DEFECT_CLASSES
 from .model import BugRow
-
-if TYPE_CHECKING:
-    from .records import Row
+from .records import Row
 
 NAME = "defect_classes.jsonl"
 Key = tuple[str, str, str]

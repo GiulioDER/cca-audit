@@ -241,7 +241,7 @@ def backfill_caused_by(root: Path, repo_root: Path, *, write: bool) -> BackfillR
     for row in rows:
         if row.bug_id in seen or not _same_repo(row.repo, repo):
             continue
-        seen.add(row.bug_id)  # the first line of an id wins, as in records.read_ledger
+        seen.add(row.bug_id)  # the first line of an id wins, as in store.read_ledger
         if row.caused_by:
             continue
         try:

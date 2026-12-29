@@ -1,0 +1,84 @@
+# The rank of every module of `cca_checks`. A module may import its own rank or a lower one.
+# `scripts/check_layers.py` enforces this file; `docs/architecture.md` explains it.
+# Names are relative to the package: "bugs.store" is cca_checks/bugs/store.py.
+
+[[layer]]
+rank = 0
+name = "Foundation"
+holds = "settings, the claim schema, tool lookup, the installer and pure parsers"
+modules = [
+    "cca_checks", "bugs", "bugs.archive_io", "bugs.envelope", "bugs.parse", "claim", "config",
+    "domains", "fix_queue", "interpreter", "layer_outputs", "plugin.installer", "remote.runner",
+    "toolpath", "treesitter", "violation",
+]
+
+[[layer]]
+rank = 1
+name = "Checkers"
+holds = "the modules that settle a claim with a real tool, and what they share"
+modules = [
+    "cargo_repro", "clippy_check", "clock_check", "hypo", "properties", "property_check",
+    "pyright_check", "remote", "repro_runner", "scope", "semgrep_check", "substrate", "tsc_check",
+]
+
+[[layer]]
+rank = 2
+name = "Languages"
+holds = "one backend per language, and the registry that picks the backend for a file"
+modules = [
+    "languages", "languages.base", "languages.python", "languages.rust", "languages.typescript",
+]
+
+[[layer]]
+rank = 3
+name = "Bug ledger"
+holds = "the ledger of the bugs CCA fixed: its rows, its files, and what is derived from them"
+modules = [
+    "bugs.anchor_log", "bugs.anchors", "bugs.backfill", "bugs.caused_by", "bugs.class_log",
+    "bugs.distill", "bugs.forward", "bugs.fp_records", "bugs.github", "bugs.gitread",
+    "bugs.ledgers", "bugs.lessons", "bugs.local_brief", "bugs.match_fp", "bugs.model",
+    "bugs.pending", "bugs.prior", "bugs.query_anchors", "bugs.records", "bugs.recover_anchors",
+    "bugs.recover_git_anchors", "bugs.relink", "bugs.resolve", "bugs.roundtrip",
+    "bugs.run_facts", "bugs.stats", "bugs.store", "bugs.unlinked",
+]
+
+[[layer]]
+rank = 4
+name = "Run state"
+holds = "what an audit run has recorded, and what outlives it"
+modules = ["deferred", "landing", "pipeline_state"]
+
+[[layer]]
+rank = 5
+name = "Run steps"
+holds = "the work of one pipeline step, which reads and writes the run state"
+modules = [
+    "bugs.holdout", "dispatch_receipts", "fix_runs", "fixaudit", "fixaudit_record",
+    "merge_check", "plugin.tools.cca_scorecard", "plugin.tools.cca_tautology_check",
+    "plugin.tools.test_cca_scorecard", "plugin.tools.test_cca_tautology_check",
+    "pyright_pilot", "queue_steps", "qwen_tests",
+]
+
+[[layer]]
+rank = 6
+name = "Command lines"
+holds = "argument parsing and output for the commands a user or an agent runs"
+modules = ["__main__", "bugs.__main__", "pipeline_cli", "plugin", "plugin.cli"]
+
+# These run where the package is not installed, so they import the standard library only.
+[standalone]
+modules = [
+    "plugin.hooks.cca_gate_core", "plugin.hooks.cca_pipeline_guard",
+    "plugin.hooks.cca_stop_guard", "plugin.opencode.cca_opencode_gate",
+]
+
+# Upward imports that are still there. This list may only shrink: the test refuses a new line,
+# and a line whose import is gone fails until it is deleted.
+[exceptions]
+imports = [
+    "pipeline_state -> __main__",
+    "pipeline_state -> bugs.holdout",
+    "pipeline_state -> dispatch_receipts",
+    "pipeline_state -> fix_runs",
+    "pipeline_state -> pyright_pilot",
+]

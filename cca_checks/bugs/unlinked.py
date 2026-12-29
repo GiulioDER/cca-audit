@@ -29,8 +29,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .forward import Merge, rows_and_skips
-from .model import CLAIMED, render_memo
+from .model import CLAIMED
 from .pending import PENDING, TMP_PREFIX
+from .records import render_memo
 from .resolve import _Backfilled, _captured, _check_meta, _meta, _move, _Ordinals
 from .store import LEDGER, bug_rows
 from .store import write as write_rows
@@ -86,7 +87,7 @@ def record_unlinked(root: Path, *, write: bool, older_than_hours: float = 24,
         try:
             pairs, skipped = rows_and_skips(folder, merge, known_rows)
             for row, _ in pairs:
-                render_memo(row, stamp)
+                render_memo(row, modified=stamp)
         except Exception as exc:  # noqa: BLE001 - one bad record must not stop the others
             report.skipped.append(f"{folder.name}: {type(exc).__name__}: {exc}")
             continue

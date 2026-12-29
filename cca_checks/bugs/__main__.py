@@ -279,7 +279,8 @@ def _match_fp(a: argparse.Namespace) -> int:
 def _retract_fp(a: argparse.Namespace) -> int:
     import getpass
 
-    from .records import FalsePositiveRow, RetractionRow, read_ledger
+    from .records import FalsePositiveRow, RetractionRow
+    from .store import read_ledger
     from .store import write as write_rows
 
     root = bugs_dir()
@@ -352,7 +353,7 @@ def _lesson(a: argparse.Namespace) -> int:
 def _rerender(a: argparse.Namespace) -> int:
     from dataclasses import asdict
 
-    from .records import rerender_all
+    from .store import rerender_all
 
     report = rerender_all(bugs_dir(), a.modified or _now())
     data = {**asdict(report), "dir": str(bugs_dir())}

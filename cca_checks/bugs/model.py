@@ -141,10 +141,3 @@ def memo_filename(bug_id: str) -> str:
 
 def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
-
-
-def render_memo(row: BugRow, modified: str) -> str:
-    """The memo for `row`; the template lives in `records.render_memo`, which renders every kind."""
-    from .records import render_memo as render
-
-    return render(row, modified=modified)

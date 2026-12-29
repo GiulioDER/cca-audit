@@ -7,8 +7,8 @@ from test_bugs_resolve import SHA, gh_merged, pending_record
 
 from cca_checks.bugs import unlinked
 from cca_checks.bugs.model import CLAIMED
-from cca_checks.bugs.records import read_ledger
 from cca_checks.bugs.resolve import resolve
+from cca_checks.bugs.store import read_ledger
 
 NOW = datetime(2026, 10, 28, 20, 0, tzinfo=timezone.utc)
 
