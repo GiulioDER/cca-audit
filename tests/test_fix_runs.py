@@ -12,6 +12,7 @@ from conftest import (
     batch_run,
     finding_id,
     findings_output,
+    refute,
     verdicts_output,
     write_output,
 )
@@ -29,6 +30,8 @@ def through_l26(repo, priorities, *, tier="STANDARD", run_id="audit", uncertain=
     confirmed = total - uncertain
     wanted = {finding_id(i): p for i, p in enumerate(priorities, 1)}
     run_start.start(tier, run_id=run_id, root=repo, **start)
+    if start.get("mode") == "HUNT":
+        run_record.record("L0.4", detail="PASS", root=repo)
     run_record.record("L1", output=write_output(repo), root=repo)
     run_record.record("L2", counts={"unique": total},
                       output=findings_output(repo, total, priorities=wanted), root=repo)
@@ -181,9 +184,9 @@ def test_the_fixer_may_not_edit_a_run_that_only_queues(git_repo):
 # --- the deferred run -------------------------------------------------------------------------
 
 
-def deferred_through_l26(repo, priorities):
+def deferred_through_l26(repo, priorities, **start):
     """A no-fix audit confirmed `priorities`; its deferred run confirms them again."""
-    through_l26(repo, priorities, run_id="parent", no_fix=True)
+    through_l26(repo, priorities, run_id="parent", no_fix=True, **start)
     run_close.close(root=repo)
     ids = [finding_id(i) for i in range(1, len(priorities) + 1)]
     wanted = dict(zip(ids, priorities, strict=True))
@@ -325,6 +328,80 @@ def test_a_finding_whose_code_moved_on_gets_stale_and_no_plan(git_repo):
                                               "stale": 1},
                               output=verdicts_output(git_repo, stale=1), root=git_repo)
     assert "L3" not in state.layers
+
+
+def judged_again_after(repo, mode):
+    """A `mode` audit, its deferred run and the fix run of F-2, each opened by its own command, on
+    a branch with changes of its own. The fix of F-1 changed app.py, so F-2 owes a new verdict."""
+    publish(repo)
+    git(repo, "switch", "-qc", "feature")
+    edit(repo, "# the feature\n")
+    git(repo, "commit", "-qam", "feature")
+    deferred_through_l26(repo, ["P2", "P2"], mode=mode)
+    plan(repo, queue=["F-1", "F-2"])
+    run_record.record("L6", detail="APPROVED", root=repo)
+    run_close.close(root=repo)
+    start_fix(repo, parent="second")
+    commit_fix(repo, "F-1")
+    state = start_fix(repo, "F-2", parent="second")
+    assert state.mode == "FIX" and "L2.5" not in state.layers
+
+
+def refute_f2(repo, reason="out_of_scope"):
+    """Record L2.5 of the open fix run of F-2, a FALSE_POSITIVE for `reason`."""
+    refute(repo, "fix-F-2", "F-2", reason=reason)
+    return run_record.record(
+        "L2.5", counts={"confirmed": 0, "fp": 1, "uncertain": 0, "duplicate": 0},
+        output=verdicts_output(repo, fp=1, ids=["F-2"]), root=repo)
+
+
+def test_a_fix_run_two_runs_after_a_hunt_refuses_out_of_scope(git_repo):
+    """Invariant: what decides whether out_of_scope is a valid reason is the run the chain began
+    with, not the direct parent, so a hunt's finding is held to it in HUNT, DEFERRED, FIX too, and
+    the refusal names the hunt.
+
+    Red 2026-12-29: with `layer_checks.py` of 9b9aa76, failed with `DID NOT RAISE RecordRefused`.
+    """
+    judged_again_after(git_repo, "HUNT")
+    with pytest.raises(ps.RecordRefused, match=r"is or follows a hunt \(parent\)"):
+        refute_f2(git_repo)
+
+
+def test_a_fix_run_two_runs_after_a_diff_audit_may_give_out_of_scope(git_repo):
+    """Control for the case above: a chain that began with a DIFF audit has a diff to be out of.
+
+    Nonbehavioral control: it passes before and after the change, so it has no red proof.
+    """
+    judged_again_after(git_repo, "DIFF")
+    assert refute_f2(git_repo).layers["L2.5"]["counts"]["fp"] == 1
+
+
+@pytest.mark.parametrize("run_id, change, match", [
+    ("parent", None, "run parent, which run second follows, has no readable summary"),
+    ("parent", {"mode": None}, "run parent gives no known mode"),
+    ("second", {"parent": None}, "run second does not name the run it follows"),
+    ("second", {"parent": "fix-F-2"}, "run second leads back to run fix-F-2"),
+])
+def test_a_broken_chain_refuses_out_of_scope_and_nothing_else(git_repo, run_id, change, match):
+    """Invariant: when a link of the chain cannot be followed, the run it began with is unknown and
+    may be a hunt, so out_of_scope is refused with the repair; a run that gives another reason is
+    not turned away.
+
+    Red 2026-12-29: with `layer_checks.py` of 9b9aa76, all four cases failed with `DID NOT RAISE RecordRefused`.
+    """
+    judged_again_after(git_repo, "HUNT")
+    path = git_repo / ".claude" / "audits" / "runs" / run_id / "summary.json"
+    if change is None:
+        path.unlink()
+    else:
+        summary = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps({**summary, **change}), encoding="utf-8")
+    ledger = git_repo / ps.LEDGER
+    before = ledger.read_bytes()
+    with pytest.raises(ps.RecordRefused, match=f"{match}.*restore that summary.*UNCERTAIN"):
+        refute_f2(git_repo)
+    ledger.write_bytes(before)
+    assert refute_f2(git_repo, reason="not_real").layers["L2.5"]["counts"]["fp"] == 1
 
 
 def test_the_carried_layers_are_not_recorded_by_hand(git_repo):

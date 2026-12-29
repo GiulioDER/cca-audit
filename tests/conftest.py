@@ -255,6 +255,27 @@ def append_ledger(repo, run_id, n, *, outcome_rows=0, outcome_result="fixed",
             fh.write(json.dumps(row) + "\n")
 
 
+def refute(repo, run_id, finding, *, reason="out_of_scope") -> None:
+    """Append the ledger row that makes `finding` of the stored L2 of `run_id` a FALSE_POSITIVE
+    for `reason`, with the anchor of the code as it is now."""
+    from cca_checks.bugs.anchors import anchor_for
+
+    audits = pathlib.Path(repo) / ".claude" / "audits"
+    rows = json.loads((audits / "runs" / run_id / "L2.json").read_bytes())
+    found = next(r for r in rows if r["id"] == finding)
+    try:
+        where = anchor_for(repo, found["file"], int(found["line"])).to_json()
+    except (OSError, ValueError, TypeError):
+        where = {}
+    row = {"run_id": run_id, "finding_id": finding, "auditor": "cca-bug-auditor",
+           "category": "x", "priority": found["priority"], "verdict": "FALSE_POSITIVE",
+           "file": found["file"], "line": found["line"], "symbol": where.get("symbol"),
+           "code_sha": where.get("code_sha"), "claim": found["claim"], "evidence_refs": [],
+           "fp_reason": reason}
+    with (audits / "AUDITOR_SCORECARD.jsonl").open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(row) + "\n")
+
+
 def closed_parent(repo, *, run_id="parent", p2_deferred=0, p3=3, human=0, parked=0,
                   attempts=PARKED_ATTEMPTS) -> str:
     """A closed STANDARD run: fixes F-1, defers `p2_deferred` CONFIRMED P2s at L3 and `p3` P3s

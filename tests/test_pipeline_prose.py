@@ -292,6 +292,20 @@ def test_a_deferred_pass_after_a_hunt_asks_upstream_instead_of_scoping_by_diff()
     assert "Never refute a\n     finding as \"out of scope\" after a hunt" in fp
 
 
+def test_the_fix_queue_gives_fp_check_the_mode_the_chain_began_with():
+    """Invariant: a finding judged again in a fix run is judged under the mode of the run the chain
+    began with, not that of the audit run that queued it, which reads DEFERRED after a hunt's pass.
+
+    Red 2026-12-29: with `audit-fix.md` of 9b9aa76, failed at
+    `assert "as `parent_mode` the mode of the run the chain began with" in step`.
+    """
+    queue = PIPELINE[PIPELINE.find("## The fix queue"):]
+    step = " ".join(queue[queue.find("1. **Open its run.**"):queue.find("2. **Fix it")].split())
+    assert "as `parent_mode` the mode of the run the chain began with" in step
+    assert ("when its `mode` is DEFERRED, take `parent_mode` from the summary of the run its "
+            "`parent` names") in step
+
+
 def test_step_0_sends_the_deferred_argument_to_the_second_pass():
     """`deferred` replaces Steps 0 to 1, so Step 0 must branch to it first; otherwise the agent
     detects an empty diff and stops with "No changed files to audit".

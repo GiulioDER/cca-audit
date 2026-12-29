@@ -24,6 +24,7 @@ from conftest import (
     findings_output,
     plan_output,
     pool_output,
+    refute,
     tree_of,
     verdicts_output,
     write_output,
@@ -1588,28 +1589,20 @@ def test_a_deferred_run_follows_a_closed_hunt_and_takes_its_pool(git_repo):
         run_start.start("STANDARD", mode="DEFERRED", parent="parent", run_id="again", root=git_repo)
 
 
-def _child_l25_with_an_out_of_scope_fp(repo):
+def _child_l25_with_an_out_of_scope_fp(repo, parent="parent"):
     """Open a DEFERRED child of `parent`, record its L2, and record an L2.5 that confirms every
-    pool finding but the last, which is a FALSE_POSITIVE with fp_reason out_of_scope."""
-    from cca_checks.bugs.anchors import anchor_for
-
-    run_start.start("STANDARD", mode="DEFERRED", parent="parent", run_id="child", root=repo)
+    finding but the last, which is a FALSE_POSITIVE with fp_reason out_of_scope. The findings are
+    the parent's pool, or three P3 findings after a `commit:<sha>` parent."""
+    run_start.start("STANDARD", mode="DEFERRED", parent=parent, run_id="child", root=repo)
     run_record.record("L1", output=write_output(repo), root=repo)
-    l2, ids = pool_output(repo, "parent")
+    if parent.startswith("commit:"):
+        ids = [finding_id(i) for i in range(1, 4)]
+        l2 = findings_output(repo, 3, priorities=dict.fromkeys(ids, "P3"))
+    else:
+        l2, ids = pool_output(repo, parent)
     run_record.record("L2", counts={"unique": len(ids)}, output=l2, root=repo)
-    last = json.loads(pathlib.Path(l2).read_bytes())[-1]
-    try:
-        where = anchor_for(repo, last["file"], int(last["line"])).to_json()
-    except (OSError, ValueError, TypeError):
-        where = {}
     append_ledger(repo, "child", len(ids) - 1, ids=ids)
-    row = {"run_id": "child", "finding_id": last["id"], "auditor": "cca-bug-auditor",
-           "category": "x", "priority": last["priority"], "verdict": "FALSE_POSITIVE",
-           "file": last["file"], "line": last["line"], "symbol": where.get("symbol"),
-           "code_sha": where.get("code_sha"), "claim": last["claim"], "evidence_refs": [],
-           "fp_reason": "out_of_scope"}
-    with (repo / ".claude/audits/AUDITOR_SCORECARD.jsonl").open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(row) + "\n")
+    refute(repo, "child", ids[-1])
     return run_record.record("L2.5", counts={"confirmed": len(ids) - 1, "fp": 1, "uncertain": 0,
                                              "duplicate": 0, "stale": 0},
                              output=verdicts_output(repo, confirmed=len(ids) - 1, fp=1, ids=ids),
@@ -1639,6 +1632,35 @@ def test_a_deferred_run_after_a_hunt_refuses_an_out_of_scope_false_positive(git_
     path.write_text(json.dumps({**summary, "mode": "HUNT", "tier": "DEEP"}), encoding="utf-8")
     with pytest.raises(ps.RecordRefused, match="follows a hunt"):
         _child_l25_with_an_out_of_scope_fp(git_repo)
+
+
+def test_a_hunt_refuses_its_own_out_of_scope_false_positive(git_repo):
+    """Invariant: a hunt is the run its own findings began with, so out_of_scope, a reason that
+    needs a diff, is refused in the hunt itself, and the refusal names it.
+
+    Red 2026-12-29: with `layer_checks.py` of 9b9aa76, failed with `DID NOT RAISE RecordRefused`.
+    """
+    run_start.start("STANDARD", mode="HUNT", run_id="hunt", root=git_repo)
+    run_record.record("L0.4", detail="PASS", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
+    run_record.record("L2", counts={"unique": 1}, output=findings_output(git_repo, 1),
+                      root=git_repo)
+    refute(git_repo, "hunt", "F-1")
+    with pytest.raises(ps.RecordRefused, match=r"is or follows a hunt \(hunt\)"):
+        run_record.record("L2.5", counts={"confirmed": 0, "fp": 1, "uncertain": 0,
+                                          "duplicate": 0},
+                          output=verdicts_output(git_repo, fp=1), root=git_repo)
+
+
+def test_a_commit_parent_leaves_out_of_scope_acceptable(git_repo):
+    """Invariant: a `commit:<sha>` parent left no summary by design, so it is not a broken link
+    of the chain, and a run after it records an out_of_scope false positive.
+
+    Red 2026-12-29: with the `parent.startswith("commit:")` branch removed from `_origin`, the
+    record was refused (RecordRefused, "has no readable summary").
+    """
+    state = _child_l25_with_an_out_of_scope_fp(git_repo, f"commit:{_head(git_repo)}")
+    assert state.layers["L2.5"]["counts"]["fp"] == 1
 
 
 def test_the_commit_fallback_needs_a_commit_that_is_an_ancestor_of_head(git_repo):
