@@ -942,7 +942,7 @@ def _save_proofs(results: list[ProofResult]) -> None:
             pipeline_state._store_run_file(state, "L5.6.json", rows, ".")
         else:
             path.write_text(json.dumps(rows, indent=1) + "\n", encoding="utf-8")
-    except Exception as exc:  # noqa: BLE001 (see the docstring)
+    except Exception as exc:
         if contained:
             raise ValueError(f"could not persist the path-containment proof: {exc}") from exc
         print(f"warning: could not save the L5.6 proof file ({exc})", file=sys.stderr)
