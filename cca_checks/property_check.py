@@ -80,51 +80,29 @@ def _distinct_falsifying(out: str) -> list[str]:
     return list(seen.values())
 
 
-def run_properties(finding_id: str, test_path: str) -> Verdict:
-    try:
-        python = target_python()
-    except ValueError as exc:
-        return _uncertain(finding_id, f"property check could not run ({exc}); escalated")
-    try:
-        proc = subprocess.run(
-            # with_cca: a property test calls cca_checks.properties, which the project's
-            # interpreter does not have installed.
-            pytest_argv(python, ["-xq", "-p", "no:cacheprovider", "--", test_path],
-                        with_cca=True),
-            capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=TIMEOUT_S,
-        )
-    except subprocess.TimeoutExpired:
-        return _uncertain(finding_id,
-                          f"property check timed out after {TIMEOUT_S}s; escalated")
-    except OSError:
-        return _uncertain(finding_id,
-                          "property check could not run (pytest unavailable); escalated")
-
-    out = (proc.stdout or "") + (proc.stderr or "")
-    tail = out[-800:]
-
+def _no_failed_test(rc: int, out: str, tail: str) -> str | None:
+    """Why the run holds no failed test to read, or None when a test failed."""
     # Checked before the returncode: a missing optional dependency surfaces as
     # rc=1 or rc=2 depending on where the import sits, and neither is a result.
     if _NO_HYPOTHESIS in out:
-        return _uncertain(finding_id,
-                          "property check unavailable (hypothesis not installed); escalated")
+        return "property check unavailable (hypothesis not installed); escalated"
     # Same reasoning for pytest itself: `python -m pytest` with pytest absent exits
     # rc=1, which is the returncode this checker reads as "a property failed". The
-    # OSError branch above cannot catch it because the interpreter always launches.
+    # OSError branch in `run_properties` cannot catch it because the interpreter
+    # always launches.
     if _NO_PYTEST in out:
-        return _uncertain(finding_id,
-                          "property check unavailable (pytest not installed); escalated")
+        return "property check unavailable (pytest not installed); escalated"
 
-    rc = proc.returncode
     if rc == 0:
-        return _uncertain(finding_id,
-                          f"no counterexample in {MAX_EXAMPLES} examples; escalated")
+        return f"no counterexample in {MAX_EXAMPLES} examples; escalated"
     if rc != 1:
-        return _uncertain(finding_id,
-                          f"property check could not run/collect (pytest rc={rc}); "
-                          f"escalated:\n{tail}")
+        return (f"property check could not run/collect (pytest rc={rc}); "
+                f"escalated:\n{tail}")
+    return None
 
+
+def _verdict_for_failed_test(finding_id: str, out: str, tail: str) -> Verdict:
+    """CONFIRMED only when one falsifying input is bound to one declared property."""
     example = _FALSIFYING.search(out)
     if not example:
         # rc==1 means a test failed, but without Hypothesis's banner it was a
@@ -178,3 +156,33 @@ def run_properties(finding_id: str, test_path: str) -> Verdict:
     evidence = "property violated:\n" + example.group(0).strip()
     evidence += "\n" + prop.group(0).strip()
     return make_verdict(finding_id, "CONFIRMED", evidence, SOURCE)
+
+
+def run_properties(finding_id: str, test_path: str) -> Verdict:
+    try:
+        python = target_python()
+    except ValueError as exc:
+        return _uncertain(finding_id, f"property check could not run ({exc}); escalated")
+    try:
+        proc = subprocess.run(
+            # with_cca: a property test calls cca_checks.properties, which the project's
+            # interpreter does not have installed.
+            pytest_argv(python, ["-xq", "-p", "no:cacheprovider", "--", test_path],
+                        with_cca=True),
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=TIMEOUT_S,
+        )
+    except subprocess.TimeoutExpired:
+        return _uncertain(finding_id,
+                          f"property check timed out after {TIMEOUT_S}s; escalated")
+    except OSError:
+        return _uncertain(finding_id,
+                          "property check could not run (pytest unavailable); escalated")
+
+    out = (proc.stdout or "") + (proc.stderr or "")
+    tail = out[-800:]
+
+    inconclusive = _no_failed_test(proc.returncode, out, tail)
+    if inconclusive is not None:
+        return _uncertain(finding_id, inconclusive)
+    return _verdict_for_failed_test(finding_id, out, tail)

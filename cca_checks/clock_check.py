@@ -245,21 +245,78 @@ def _fmt(pairs, file: str) -> str:
     return ", ".join(f"{name} @ {os.path.basename(file)}:{ln}" for ln, name in pairs)
 
 
+def _uncertain(claim: Claim, why: str) -> Verdict:
+    return make_verdict(claim.finding_id, "UNCERTAIN", why, "ast")
+
+
+def _other_clock_evidence(shadowed, mono, handles, file: str) -> list[str]:
+    """What the scope holds in place of a wall-clock call, and why it settles nothing."""
+    detail = []
+    if shadowed:
+        detail.append(f"name(s) spelled like a clock read but rebound in this scope: "
+                      f"{_fmt(shadowed, file)} -- what they hold is not decidable here")
+    if mono:
+        detail.append(f"monotonic source(s): {_fmt(mono, file)} -- un-injectable, "
+                      f"but normally correct for measuring durations")
+    if handles:
+        detail.append(f"clock function referenced without being called: "
+                      f"{_fmt(handles, file)} -- invocation time is not decidable here")
+    return detail
+
+
+def _verdict_on_injected_time(claim: Claim, scope: FuncDef, ev_clock: str, attrs) -> Verdict:
+    """Settle a scope that reads the wall clock by what it does with injected time."""
+    params = _param_names(scope)
+    strong = [p for p in params if p in CLOCK_STRONG_PARAMS]
+    weak = [p for p in params if p in CLOCK_WEAK_PARAMS]
+
+    if not (strong or weak or attrs):
+        return _uncertain(
+            claim,
+            f"ast: {ev_clock}, but the enclosing function takes no recognised "
+            f"injected-time parameter. The clock may still arrive via self, a global, "
+            f"or a caller -- absence of a parameter is not absence of injected time; "
+            f"adjudicate")
+
+    used = _referenced_names(scope)
+    dead = [p for p in strong if p not in used]
+
+    if dead:
+        return make_verdict(
+            claim.finding_id, "CONFIRMED",
+            f"ast: parameter {', '.join(repr(p) for p in dead)} is declared and NEVER "
+            f"referenced in the enclosing function (line {scope.lineno}), while the "
+            f"body performs a {ev_clock}. The caller is offered injectable time and "
+            f"does not get it.", "ast")
+
+    live = [p for p in strong if p in used]
+    parts = []
+    if live:
+        parts.append(f"injected-time parameter {', '.join(repr(p) for p in live)} IS "
+                     f"used in the scope")
+    if weak:
+        parts.append(f"weak-signal parameter(s) {', '.join(repr(p) for p in weak)}")
+    if attrs:
+        parts.append(f"clock attribute(s) {_fmt(attrs, claim.file)}")
+    return _uncertain(
+        claim,
+        f"ast: {ev_clock} co-occurs with injected time ({'; '.join(parts)}). "
+        f"Co-occurrence is not a defect -- stamping an audit log with the real time "
+        f"while the logic runs on the injected clock is correct; adjudicate")
+
+
 def verdict_for_clock_leak(claim: Claim) -> Verdict:
     """Settle a clock-leak claim from the syntax tree. See module docstring."""
-    fid, file = claim.finding_id, claim.file
-
-    def uncertain(why: str) -> Verdict:
-        return make_verdict(fid, "UNCERTAIN", why, "ast")
+    file = claim.file
 
     if not file.endswith(".py"):
-        return uncertain(f"{os.path.basename(file)} is not Python; clock-leak analysis "
-                         f"does not cover it; escalated")
+        return _uncertain(claim, f"{os.path.basename(file)} is not Python; clock-leak "
+                                 f"analysis does not cover it; escalated")
     try:
         with open(file, encoding="utf-8-sig") as fh:
             tree = ast.parse(fh.read())
     except (OSError, SyntaxError, ValueError) as exc:
-        return uncertain(f"could not parse {file} ({exc.__class__.__name__}); escalated")
+        return _uncertain(claim, f"could not parse {file} ({exc.__class__.__name__}); escalated")
 
     aliases = _Aliases(tree)
     scope = _enclosing_function(tree, claim.line)
@@ -274,67 +331,26 @@ def verdict_for_clock_leak(claim: Claim) -> Verdict:
     # --- refutation, held to "an absence the file could not have hidden" -------
     if not (wall or mono or handles or shadowed):
         if aliases.star_import:
-            return uncertain(
+            return _uncertain(
+                claim,
                 f"no clock read found in the scope @ {where}, but the file has a "
                 f"`from ... import *` from a time module: an unqualified now()/time() "
                 f"could resolve to it, so absence is not provable here; escalated")
         return make_verdict(
-            fid, "FALSE_POSITIVE",
+            claim.finding_id, "FALSE_POSITIVE",
             f"ast: no wall-clock or monotonic read in the enclosing scope @ {where}; "
             f"the finding's premise does not hold", "ast")
 
     if not wall:
-        detail = []
-        if shadowed:
-            detail.append(f"name(s) spelled like a clock read but rebound in this scope: "
-                          f"{_fmt(shadowed, file)} -- what they hold is not decidable here")
-        if mono:
-            detail.append(f"monotonic source(s): {_fmt(mono, file)} -- un-injectable, "
-                          f"but normally correct for measuring durations")
-        if handles:
-            detail.append(f"clock function referenced without being called: "
-                          f"{_fmt(handles, file)} -- invocation time is not decidable here")
-        return uncertain(f"ast: no wall-clock CALL in the scope @ {where}; " +
-                         "; ".join(detail) + "; adjudicate")
+        detail = _other_clock_evidence(shadowed, mono, handles, file)
+        return _uncertain(claim, f"ast: no wall-clock CALL in the scope @ {where}; " +
+                          "; ".join(detail) + "; adjudicate")
 
     # --- a wall-clock read is present; is injected time also in play? ---------
     ev_clock = f"wall-clock read: {_fmt(wall, file)}"
     if scope is None:
-        return uncertain(f"ast: {ev_clock}, at module level -- there is no parameter list "
-                         f"to carry injected time, so this cannot be settled here; adjudicate")
+        return _uncertain(claim, f"ast: {ev_clock}, at module level -- there is no parameter "
+                                 f"list to carry injected time, so this cannot be settled "
+                                 f"here; adjudicate")
 
-    params = _param_names(scope)
-    strong = [p for p in params if p in CLOCK_STRONG_PARAMS]
-    weak = [p for p in params if p in CLOCK_WEAK_PARAMS]
-
-    if not (strong or weak or attrs):
-        return uncertain(
-            f"ast: {ev_clock}, but the enclosing function takes no recognised "
-            f"injected-time parameter. The clock may still arrive via self, a global, "
-            f"or a caller -- absence of a parameter is not absence of injected time; "
-            f"adjudicate")
-
-    used = _referenced_names(scope)
-    dead = [p for p in strong if p not in used]
-
-    if dead:
-        return make_verdict(
-            fid, "CONFIRMED",
-            f"ast: parameter {', '.join(repr(p) for p in dead)} is declared and NEVER "
-            f"referenced in the enclosing function (line {scope.lineno}), while the "
-            f"body performs a {ev_clock}. The caller is offered injectable time and "
-            f"does not get it.", "ast")
-
-    live = [p for p in strong if p in used]
-    parts = []
-    if live:
-        parts.append(f"injected-time parameter {', '.join(repr(p) for p in live)} IS "
-                     f"used in the scope")
-    if weak:
-        parts.append(f"weak-signal parameter(s) {', '.join(repr(p) for p in weak)}")
-    if attrs:
-        parts.append(f"clock attribute(s) {_fmt(attrs, file)}")
-    return uncertain(
-        f"ast: {ev_clock} co-occurs with injected time ({'; '.join(parts)}). "
-        f"Co-occurrence is not a defect -- stamping an audit log with the real time "
-        f"while the logic runs on the injected clock is correct; adjudicate")
+    return _verdict_on_injected_time(claim, scope, ev_clock, attrs)
