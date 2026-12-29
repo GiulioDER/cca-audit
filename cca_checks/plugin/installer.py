@@ -617,16 +617,8 @@ def hook_snippet(target: str | pathlib.Path = ".") -> str:
     )
 
 
-def install(target: str | pathlib.Path = ".") -> InstallResult:
-    """Install the agents, commands and pipeline checkers into `<target>/.claude/`.
-
-    Returns an `InstallResult` rather than printing, so the behaviour is
-    testable without capturing stdout and the CLI owns all presentation.
-    """
-    root = pathlib.Path(target)
-    if root.exists() and not root.is_dir():
-        raise NotADirectoryError(f"install target is not a directory: {root}")
-
+def _packaged_files() -> tuple[list[tuple[str, str]], ...]:
+    """The packaged (agents, commands, tools, hooks), refusing a wheel that lacks any of them."""
     agents = list(iter_agents())
     commands = list(iter_commands())
     tools = list(iter_tools())
@@ -663,33 +655,11 @@ def install(target: str | pathlib.Path = ".") -> InstallResult:
             "incomplete -- reinstall with `pip install --force-reinstall cca-audit`"
         )
 
-    guides_dir = root / ".claude" / "guides"
-    guides_dir.mkdir(parents=True, exist_ok=True)
-    agents_dir = root / ".claude" / "agents"
-    commands_dir = root / ".claude" / "commands"
-    tools_dir = root / ".claude" / "tools"
-    hooks_dir = root / ".claude" / "hooks"
-    agents_dir.mkdir(parents=True, exist_ok=True)
-    commands_dir.mkdir(parents=True, exist_ok=True)
-    tools_dir.mkdir(parents=True, exist_ok=True)
-    hooks_dir.mkdir(parents=True, exist_ok=True)
+    return agents, commands, tools, hooks
 
-    result = InstallResult()
-    # Check *before* writing: afterwards our own cca-*.md files are present and
-    # a pre-existing collision is harder to attribute.
-    _warn_on_shadowing_agents(agents_dir, result)
 
-    for name, text in iter_guides():
-        _write(guides_dir / name, text, result)
-    for name, text in agents:
-        _write(agents_dir / name, text, result)
-    for name, text in commands:
-        _write(commands_dir / name, text, result)
-    for name, text in tools:
-        _write(tools_dir / name, text, result)
-    for name, text in hooks:
-        _write(hooks_dir / name, text, result)
-
+def _warn_on_unarmed_guards(root: pathlib.Path, result: InstallResult) -> None:
+    """Warn about each guard the settings files leave unregistered, short of time or partial."""
     # Copying the guard into place does not arm it: Claude Code only runs a hook
     # that settings.json names. Saying so here is the difference between an
     # installed guard and an installed guard that guards -- and the two are
@@ -731,6 +701,48 @@ def install(target: str | pathlib.Path = ".") -> InstallResult:
             "--print-hook`"
         )
 
+
+def install(target: str | pathlib.Path = ".") -> InstallResult:
+    """Install the agents, commands and pipeline checkers into `<target>/.claude/`.
+
+    Returns an `InstallResult` rather than printing, so the behaviour is
+    testable without capturing stdout and the CLI owns all presentation.
+    """
+    root = pathlib.Path(target)
+    if root.exists() and not root.is_dir():
+        raise NotADirectoryError(f"install target is not a directory: {root}")
+
+    agents, commands, tools, hooks = _packaged_files()
+
+    guides_dir = root / ".claude" / "guides"
+    guides_dir.mkdir(parents=True, exist_ok=True)
+    agents_dir = root / ".claude" / "agents"
+    commands_dir = root / ".claude" / "commands"
+    tools_dir = root / ".claude" / "tools"
+    hooks_dir = root / ".claude" / "hooks"
+    agents_dir.mkdir(parents=True, exist_ok=True)
+    commands_dir.mkdir(parents=True, exist_ok=True)
+    tools_dir.mkdir(parents=True, exist_ok=True)
+    hooks_dir.mkdir(parents=True, exist_ok=True)
+
+    result = InstallResult()
+    # Check *before* writing: afterwards our own cca-*.md files are present and
+    # a pre-existing collision is harder to attribute.
+    _warn_on_shadowing_agents(agents_dir, result)
+
+    for name, text in iter_guides():
+        _write(guides_dir / name, text, result)
+    for name, text in agents:
+        _write(agents_dir / name, text, result)
+    for name, text in commands:
+        _write(commands_dir / name, text, result)
+    for name, text in tools:
+        _write(tools_dir / name, text, result)
+    for name, text in hooks:
+        _write(hooks_dir / name, text, result)
+
+    _warn_on_unarmed_guards(root, result)
+
     return result
 
 
@@ -740,19 +752,8 @@ def install(target: str | pathlib.Path = ".") -> InstallResult:
 CODEX_LOCAL_FILE = "references/local.md"
 
 
-def install_codex(target: str | pathlib.Path | None = None) -> InstallResult:
-    """Install the CCA skill below a Codex skills root.
-
-    `target` names the skills directory, not the final skill directory. When it
-    is omitted, use `$CODEX_HOME/skills` or `~/.codex/skills`, matching Codex's
-    discovery contract.
-    """
-    skills_root = pathlib.Path(target) if target is not None else default_codex_skills_root()
-    if skills_root.exists() and not skills_root.is_dir():
-        raise NotADirectoryError(f"Codex skills target is not a directory: {skills_root}")
-    skills_root.mkdir(parents=True, exist_ok=True)
-    skills_root = skills_root.resolve(strict=True)
-
+def _codex_skill_files() -> list[tuple[str, str]]:
+    """The complete Codex skill as (path, text), refusing a package that ships it wrong."""
     files = list(iter_codex_skill())
     paths = [name for name, _ in files]
     required = {
@@ -778,9 +779,25 @@ def install_codex(target: str | pathlib.Path | None = None) -> InstallResult:
             f"Codex skill resources ship {CODEX_LOCAL_FILE}, the operator's own file that the "
             "install must never overwrite"
         )
+    return files
 
+
+def install_codex(target: str | pathlib.Path | None = None) -> InstallResult:
+    """Install the CCA skill below a Codex skills root.
+
+    `target` names the skills directory, not the final skill directory. When it
+    is omitted, use `$CODEX_HOME/skills` or `~/.codex/skills`, matching Codex's
+    discovery contract.
+    """
+    skills_root = pathlib.Path(target) if target is not None else default_codex_skills_root()
+    if skills_root.exists() and not skills_root.is_dir():
+        raise NotADirectoryError(f"Codex skills target is not a directory: {skills_root}")
+    skills_root.mkdir(parents=True, exist_ok=True)
+    skills_root = skills_root.resolve(strict=True)
+
+    files = _codex_skill_files()
     skill_dir = skills_root / _CODEX_SKILL_NAME
-    _validate_codex_skill_tree(skill_dir, paths)
+    _validate_codex_skill_tree(skill_dir, [name for name, _ in files])
 
     stage_dir = pathlib.Path(
         tempfile.mkdtemp(prefix=f".{_CODEX_SKILL_NAME}-stage-", dir=skills_root)
