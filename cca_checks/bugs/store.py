@@ -3,7 +3,7 @@
 Append-only: a row whose id is already in the ledger is not written again, and an
 existing memo is never overwritten, so a second run changes nothing and a note added
 by hand survives. A correction is a new row naming the one it supersedes. The one
-sanctioned overwrite of memos is `records.rerender_all`, which never writes the ledger.
+sanctioned overwrite of memos is `rerender_all`, which never writes the ledger.
 
 A bug line keeps its historical shape (`BugRow.to_json`, keyed by `bug_id`); every other
 kind is stored as its record (keyed by `id`), see `records.ledger_line`.
@@ -20,12 +20,19 @@ import json
 import os
 import sys
 from collections.abc import Iterator, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import anchor_log
+from . import anchor_log, class_log
 from .model import BugRow, memo_filename
-from .records import Row, ledger_line, no_nul, one_line, render_memo
+from .records import (
+    Row,
+    ledger_line,
+    no_nul,
+    one_line,
+    render_memo,
+    row_from_ledger,
+)
 
 LEDGER = "bugs.jsonl"
 MEMOS = "memos"
@@ -213,3 +220,68 @@ def _write_locked(rows: Sequence[Row], root: Path, memos: Path,
                                 newline="\n")
                 written += 1
     return added, written
+
+
+@dataclass
+class RerenderReport:
+    rendered: int = 0
+    # "line N: reason" for each ledger line that could not be read; its memo is untouched.
+    skipped: list[str] = field(default_factory=list)
+    # Memo files with no ledger row. Reported, never deleted.
+    stray: list[str] = field(default_factory=list)
+
+
+def read_ledger(root: Path) -> tuple[dict[str, Row], list[str]]:
+    """Every row of the ledger under `root` by id, and "line N: reason" for each unreadable line.
+
+    The first line of an id wins, as in `existing_ids`. Lines are split on LF only, so a
+    line separator inside a value written before `one_line` existed cannot split a row. A bug
+    row carries its effective caused_by (`effective_caused_by`), so `to_record`, its memo
+    and the round-trip check all see a back-filled edge. Recovered anchors from `anchors.jsonl`
+    are projected through `anchor_log.apply`; authored anchors always take precedence. A row
+    with no class takes one from `defect_classes.jsonl` (`class_log.apply`).
+    """
+    ledger = root / LEDGER
+    annotations = caused_by_annotations(root)
+    recovered = anchor_log.read(root)
+    classes = class_log.read(root)
+    lines = ledger.read_text(encoding="utf-8").split("\n") if ledger.exists() else []
+    rows: dict[str, Row] = {}
+    skipped: list[str] = []
+    for number, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        try:
+            row = row_from_ledger(json.loads(line))
+            row_id = row.id
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as exc:
+            skipped.append(f"line {number}: {type(exc).__name__}: {exc}")
+            continue
+        effective = with_effective_caused_by(row, annotations)
+        rows.setdefault(row_id, class_log.apply(anchor_log.apply(effective, recovered), classes))
+    return anchor_log.inherit_rows(rows), skipped
+
+
+def rerender_all(root: Path, modified: str) -> RerenderReport:
+    """Rewrite every memo under `root` from its ledger row. The ledger is only read.
+
+    This is the one sanctioned overwrite of memos (`write` never overwrites one): the
+    ledger is the system of record, and a memo is a rendering of it.
+    """
+    rows, skipped = read_ledger(root)
+    report = RerenderReport(skipped=skipped)
+    memos = root / MEMOS
+    memos.mkdir(parents=True, exist_ok=True)
+    known: set[str] = set()
+    for row in rows.values():
+        # A line written before no_nul existed may hold U+0000; its memo, and so its name,
+        # must not. roundtrip-check then reports that row changed rather than missing.
+        clean = no_nul(row)
+        target = memos / memo_filename(clean.id)
+        known.add(target.name)
+        tmp = target.with_name(f".tmp-{target.name}-{os.getpid()}")
+        tmp.write_text(render_memo(clean, modified=modified), encoding="utf-8", newline="\n")
+        os.replace(tmp, target)
+        report.rendered += 1
+    report.stray = sorted(p.name for p in memos.glob("*.md") if p.name not in known)
+    return report

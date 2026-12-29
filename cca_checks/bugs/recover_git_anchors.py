@@ -27,13 +27,13 @@ from dataclasses import asdict
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
 
-from . import anchor_log, records
+from . import anchor_log
 from .anchors import code_sha, normalize, resolve_symbols, well_formed_file
 from .gitread import normalize_remote
 from .model import SHA40, BugRow
 from .parse import parse_message
 from .recover_anchors import Report, Unavailable, _blob, _git
-from .store import bugs_dir
+from .store import bugs_dir, read_ledger
 
 _FILE = re.compile(
     r"(?<![\w/\\])(?:[\w.-]+[/\\])*[\w.-]+\.(?:pyi?|sh|ps1|md|ya?ml|json|toml|[jt]sx?|sql|rs|txt)"
@@ -420,7 +420,7 @@ def reader_ranks_file_level(root: Path) -> tuple[bool, str]:
 def plan(root: Path, repos: list[Path], single_file: bool = False,
          leading_stem: bool = False) -> Report:
     """Dry-run effective unanchored bug rows; preserve individual refusal reasons."""
-    rows, errors = records.read_ledger(root)
+    rows, errors = read_ledger(root)
     if errors:
         raise Unavailable("ledger contains unreadable rows")
     clones = {}

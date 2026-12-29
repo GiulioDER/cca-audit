@@ -23,7 +23,8 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .records import read_ledger, to_record
+from .records import to_record
+from .store import read_ledger
 
 
 class IncompleteDump(ValueError):

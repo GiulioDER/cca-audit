@@ -13,7 +13,7 @@ from dataclasses import replace
 import pytest
 from bugs_testkit import commit, make_repo, run_git
 
-from cca_checks.bugs import pending, prior, records, roundtrip, run_facts, store
+from cca_checks.bugs import pending, prior, roundtrip, run_facts, store
 from cca_checks.bugs.__main__ import main
 from cca_checks.bugs.anchors import symbol_sha
 from cca_checks.bugs.caused_by import (
@@ -335,13 +335,13 @@ def test_effective_caused_by_is_the_last_annotation(tmp_path):
     torn = json.dumps({"bug_id": b.bug_id, "caused_by": ["acme:torn"]})[:-6]
     with (root / "caused_by.jsonl").open("a", encoding="utf-8", newline="\n") as fh:
         fh.write(torn)  # an append cut short, with no newline
-    rows, skipped = records.read_ledger(root)
+    rows, skipped = store.read_ledger(root)
     assert skipped == []
     assert rows[b.bug_id].caused_by == ["acme:late"]
     assert rows[a.bug_id].caused_by == []
     # the next append starts on a fresh line, so the torn one does not swallow it
     append_annotations(root, [{"bug_id": a.bug_id, "caused_by": ["acme:next"]}])
-    assert records.read_ledger(root)[0][a.bug_id].caused_by == ["acme:next"]
+    assert store.read_ledger(root)[0][a.bug_id].caused_by == ["acme:next"]
 
 
 def test_a_rows_own_caused_by_wins_over_an_annotation(tmp_path):
@@ -360,7 +360,7 @@ def test_a_rows_own_caused_by_wins_over_an_annotation(tmp_path):
     b.caused_by = ["acme:own"]
     root = _ledger_of(tmp_path, [a, b])
     _annotate(root, (b.bug_id, ["acme:annotated"]))
-    rows, _ = records.read_ledger(root)
+    rows, _ = store.read_ledger(root)
     assert rows[b.bug_id].caused_by == ["acme:own"]
     assert backfill_caused_by(root, repo, write=False).changed == {}
 
@@ -375,7 +375,7 @@ def test_to_record_and_roundtrip_check_use_the_effective_value(tmp_path):
     a, b = _row("acme/widgets", "a" * 40), _row("acme/widgets", "b" * 40, "BUG-2")
     root = _ledger_of(tmp_path, [a, b])
     _annotate(root, (b.bug_id, [a.bug_id]))
-    rows, _ = records.read_ledger(root)
+    rows, _ = store.read_ledger(root)
     assert to_record(rows[b.bug_id])["caused_by"] == [a.bug_id]
     with_edge = replace(b, caused_by=[a.bug_id])
     served = {"records": [{"recall_record": to_record(r)} for r in (a, with_edge)]}
@@ -387,8 +387,8 @@ def test_to_record_and_roundtrip_check_use_the_effective_value(tmp_path):
 READERS = {
     "store.bug_rows": lambda root: {r.bug_id: r.caused_by
                                     for r in store.bug_rows(root / "bugs.jsonl")},
-    "records.read_ledger": lambda root: {i: r.caused_by
-                                         for i, r in records.read_ledger(root)[0].items()},
+    "store.read_ledger": lambda root: {i: r.caused_by
+                                       for i, r in store.read_ledger(root)[0].items()},
     "prior.load_rows": lambda root: {r["bug_id"]: r["caused_by"]
                                      for r in prior.load_rows(root / "bugs.jsonl")},
 }

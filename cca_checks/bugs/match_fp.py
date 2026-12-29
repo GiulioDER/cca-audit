@@ -77,8 +77,8 @@ def ledger_facts(root: Path, today: str | None = None,
     past midnight locally, the local date would put a retraction dated tomorrow in UTC in effect.
     """
     from .envelope import utc_today
-    from .records import FalsePositiveRow, RetractionRow, read_ledger, to_record
-    from .store import LEDGER
+    from .records import FalsePositiveRow, RetractionRow, to_record
+    from .store import LEDGER, read_ledger
 
     if not (Path(root) / LEDGER).exists():
         return set(), None, None

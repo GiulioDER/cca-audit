@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from cca_checks.bugs import class_log, records
+from cca_checks.bugs import class_log, store
 from cca_checks.bugs.forward import _defect_class
 from cca_checks.bugs.model import EVIDENCED, BugRow
 from cca_checks.bugs.records import from_record, to_record
@@ -99,7 +99,7 @@ def test_read_ledger_projects_the_backfill(tmp_path: Path):
     row = _bug()
     (tmp_path / "bugs.jsonl").write_text(json.dumps(row.to_json()) + "\n", encoding="utf-8")
     _log(tmp_path, _note())
-    rows, skipped = records.read_ledger(tmp_path)
+    rows, skipped = store.read_ledger(tmp_path)
     assert not skipped and rows[row.bug_id].defect_class == "race"
 
 

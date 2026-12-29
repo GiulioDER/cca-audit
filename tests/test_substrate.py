@@ -25,31 +25,11 @@ import targets  # noqa: E402
 def _restore_properties_module():
     """Undo the global-state damage `test_properties_imports_without_mpmath` does.
 
-    That test calls `importlib.reload(cca_checks.properties)`. A `class` statement
-    mints a brand-new class object every time it executes, so the reload leaves
-    `cca_checks.properties.PropertyViolation` pointing at a NEW class -- call it
-    C1 -- distinct from the original, C0. `cca_checks.substrate` is never
-    reloaded; `assert_substrate_agrees` does `from .properties import
-    PropertyViolation` INSIDE the function body, so after the reload every call
-    raises a C1 instance. Meanwhile this file (and test_properties.py,
-    test_selfaudit_hardening.py) did `from cca_checks.properties import
-    PropertyViolation` at MODULE scope -- all executed at collection time, before
-    any test runs, so all of them are stuck holding C0 forever. Once that split
-    exists, `isinstance`/`pytest.raises(PropertyViolation)` against the C0 name
-    silently stops matching C1 exceptions, for the rest of the pytest session,
-    nowhere near the test that caused it -- and it is invisible today only because
-    this file happens to sort/run last, so nothing downstream observes the drift.
-
-    A second reload in teardown would NOT fix this: re-executing the module body
-    again mints yet another class, C2, still mismatched against the C0 already
-    captured by every module-scope import. The only way back is to put the
-    *original* objects back, verbatim -- so snapshot this module's namespace
-    before the test and restore it byte-for-byte after. This mirrors the autouse
-    `_restore` fixture in tests/test_config.py, generalised from "a reload
-    reproduces an equal value" (true there -- config holds plain ints/floats,
-    compared by value) to "a reload must be undone with the identical object"
-    (required here -- classes are compared by identity, and reload cannot recreate
-    an existing identity, only mint a new one).
+    That test calls `importlib.reload(cca_checks.properties)`, which mints a new object for
+    every function the module defines, while other test files hold the originals they imported
+    at collection time. A second reload would mint yet another set, so the original objects
+    are put back. `PropertyViolation` is defined in `cca_checks.violation`, which is never
+    reloaded, so its identity survives either way.
     """
     snapshot = vars(_properties_module).copy()
     yield
@@ -373,6 +353,16 @@ def test_nan_reference_with_nan_observed_still_violates(monkeypatch):
 def test_helper_is_reexported_from_properties():
     from cca_checks import properties
     assert properties.assert_substrate_agrees is assert_substrate_agrees
+
+
+def test_a_violation_keeps_its_public_name():
+    """The evidence of a numeric verdict quotes the name pytest prints for the exception.
+
+    Red 2026-12-29: `__module__` removed from `violation.PropertyViolation`; failed with
+    'cca_checks.violation.PropertyViolation'.
+    """
+    assert f"{PropertyViolation.__module__}.{PropertyViolation.__qualname__}" == (
+        "cca_checks.properties.PropertyViolation")
 
 
 def test_substrate_tol_is_reexported_from_properties():
