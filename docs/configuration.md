@@ -184,12 +184,14 @@ Where a fix lands is decided when the first one starts:
 | uncommitted changes | nowhere until they are committed: you are asked once |
 
 The default branch is fetched before each fix with a branch of its own starts, so the fix holds every
-fix merged before it, and none whose pull request is still open. When the fetch fails, `pipeline start`
-prints a note and uses the last known state. When the default branch no longer holds the audited commit
-(its history was rewritten), the start is refused and nothing changes. In a queue that publishes nothing
-the same rule holds: the default branch then moves only when you merge a fix yourself. In a clone without
-a default branch, each fix starts from the commit that was checked out when the first one started, the
-`base` of the queue.
+fix merged into that branch before it, and none whose pull request is still open. When the fetch fails,
+`pipeline start` prints a note and uses the last known state. When the default branch no longer holds
+the audited commit (its history was rewritten), the start is refused and nothing changes. A queue that
+publishes nothing follows the same rule. The default branch is the one of `origin` when the clone knows
+it, so a fix merged only into a local branch is not in it until the fix reaches `origin`'s default
+branch. Otherwise it is the local `main`, or `master` when there is no `main`, and a fix is in it as soon
+as it is merged there. In a clone without a default branch, each fix starts from the commit that was
+checked out when the first one started, the `base` of the queue.
 
 Pushing needs an `origin` on GitHub, `gh` signed in, and write permission on the repository. With any
 of them missing, or with the `no-pr` argument, every fix stays a local commit and the report says so.
