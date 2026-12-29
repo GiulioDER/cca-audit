@@ -155,6 +155,34 @@ def test_uncommitted_names_every_change_but_the_runs_own_files(git_repo_tracking
     assert sorted(landing.uncommitted(repo)) == ["app.py", "notes.txt"]
 
 
+def test_a_branch_another_worktree_has_checked_out_is_left_alone(git_repo, tmp_path):
+    """The other worktree keeps its branch where it was.
+
+    Red 2026-12-29 on git 2.43.0 against 541dbca: the start got `cca/audit/F-1`.
+    """
+    old = published(git_repo)
+    _git(git_repo, "branch", "cca/audit/F-1")
+    base = commit(git_repo)
+    _git(git_repo, "worktree", "add", "-q", str(tmp_path / "other"), "cca/audit/F-1")
+    assert landing.enter_branch(git_repo, "audit", "F-1", base) == "cca/audit/F-1-2"
+    assert landing.current_branch(git_repo) == "cca/audit/F-1-2"
+    assert landing.head(git_repo) == base
+    assert _git(git_repo, "rev-parse", "cca/audit/F-1") == old
+
+
+def test_a_branch_exactly_at_the_base_is_not_used_again(git_repo):
+    """It holds no work of its own, and it is left as it is all the same.
+
+    Red 2026-12-29: with a branch at `base` used again, the start got `cca/audit/F-1`.
+    """
+    base = published(git_repo)
+    _git(git_repo, "branch", "cca/audit/F-1")
+    assert landing.enter_branch(git_repo, "audit", "F-1", base) == "cca/audit/F-1-2"
+    assert landing.current_branch(git_repo) == "cca/audit/F-1-2"
+    assert landing.head(git_repo) == base
+    assert _git(git_repo, "rev-parse", "cca/audit/F-1") == base
+
+
 def test_a_branch_that_holds_an_earlier_try_is_left_alone(git_repo):
     """Red 2026-12-25: with `enter_branch` reusing any existing branch, the second try got
     `cca/audit/F-1` again.
@@ -162,8 +190,8 @@ def test_a_branch_that_holds_an_earlier_try_is_left_alone(git_repo):
     base = published(git_repo)
     assert landing.enter_branch(git_repo, "audit", "F-1", base) == "cca/audit/F-1"
     landing.leave(git_repo, "master", base)
-    assert landing.enter_branch(git_repo, "audit", "F-1", base) == "cca/audit/F-1"
-    tried = commit(git_repo)
     assert landing.enter_branch(git_repo, "audit", "F-1", base) == "cca/audit/F-1-2"
+    tried = commit(git_repo)
+    assert landing.enter_branch(git_repo, "audit", "F-1", base) == "cca/audit/F-1-3"
     assert landing.head(git_repo) == base
-    assert _git(git_repo, "rev-parse", "cca/audit/F-1") == tried
+    assert _git(git_repo, "rev-parse", "cca/audit/F-1-2") == tried

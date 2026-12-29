@@ -32,8 +32,10 @@ class LandingError(ValueError):
 
 @dataclass(frozen=True)
 class Landing:
-    #: "pr": each fix on its own branch from `base`. "commit": each fix a commit on `start_branch`.
+    #: "pr": each fix on a branch of its own. "commit": each fix a commit on `start_branch`.
     kind: str
+    #: The commit that was checked out. A queue's fixes start from the default branch as it is when
+    #: each of them starts, and from `base` only in a clone that has no default branch.
     base: str
     #: The branch that was checked out; None on a detached HEAD.
     start_branch: str | None
@@ -110,8 +112,10 @@ def default_tip(root) -> str | None:
 
 
 def fetch(root) -> str:
-    """Bring the default branch up to date. A failure is returned as a note: the check then
-    runs against the last known one."""
+    """Bring the default branch up to date. A failure is returned as a note: the caller then
+    works with the last known one. Without an origin there is nothing to fetch."""
+    if not _succeeds(root, "remote", "get-url", "origin"):
+        return ""
     try:
         _git(root, "fetch", "--quiet", "origin")
     except LandingError as exc:
@@ -168,15 +172,13 @@ def branch_name(root, run_id: str, finding: str) -> str:
 def enter_branch(root, run_id: str, finding: str, base: str) -> str:
     """Check out the branch of a fix, created at `base`; returns its name.
 
-    A branch an earlier try left at `base` holds nothing and is used again. One that moved holds
-    that try's commit, which the next fixer reads, so this try gets the next free name.
+    An existing branch is left as it is, whatever it holds, and this try gets the next free name:
+    it may hold an earlier try's commit, which the next fixer reads, or be in use by another
+    worktree.
     """
     stem = name = branch_name(root, run_id, finding)
     attempt = 1
     while _succeeds(root, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}"):
-        if _git(root, "rev-parse", f"refs/heads/{name}") == base:
-            _git(root, "switch", "--quiet", name)
-            return name
         attempt += 1
         name = f"{stem}-{attempt}"
     _git(root, "switch", "--quiet", "--create", name, base)

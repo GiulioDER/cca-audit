@@ -1823,7 +1823,11 @@ first fix. Without a yes, commit nothing: run
 
 1. **Open its run.** `python -m cca_checks pipeline start --mode FIX --from <audit run> --finding <id>`.
    It checks out the branch the fix belongs on and carries Layers 1 to 3 over from the audit run, so
-   you run no auditor. When it reports L2.5 as owed, a cited file changed since the audit: have one
+   you run no auditor. A fix that lands as its own pull request starts from the default branch as it is
+   now, fetched first, so it holds every fix merged before it. A `note:` that origin could not be
+   fetched goes in the report. When it refuses because the default branch no longer holds the audited
+   commit, stop and tell the user: the queue cannot go on from there.
+   When it reports L2.5 as owed, a cited file changed since the audit: have one
    `fp-check` judge the finding again as D.4 says (MODE=DEFERRED, with the audit run's `base_tree` and
    `base_commit`, and as `parent_mode` the mode of the run the chain began with). Read all three in
    `.claude/audits/runs/<audit run>/summary.json`; when its `mode` is DEFERRED, take `parent_mode` from
@@ -2105,7 +2109,8 @@ fields, with `"fp_reason": "out_of_scope"` when the reason is "out of scope". Re
 owes L5.4 like any other run. At Step 3 its CONFIRMED P3 findings go to `to_fix` and are fixed here
 together, in one commit. Its P1 and P2 findings go to `queue`, and are fixed one by one after this
 run closes (§ The fix queue). UNCERTAIN goes to a human. Recording L3 may check out a branch
-for the P3 commit, `cca/<run_id>/P3`; with `to_fix` empty, go from Step 3 to Step 6. A finding with `prior_attempts` was parked by the first run: its L4 prompt, and every
+for the P3 commit, `cca/<run_id>/P3`, or the next free name, such as `cca/<run_id>/P3-2`, when a branch
+of an earlier try is there; with `to_fix` empty, go from Step 3 to Step 6. A finding with `prior_attempts` was parked by the first run: its L4 prompt, and every
 re-fix prompt after it, MUST include those rows beside this run's FIX_JOURNAL rows, so the fix
 does not repeat an edit a gate already rejected. Its attempt count starts at 0 in this run.
 

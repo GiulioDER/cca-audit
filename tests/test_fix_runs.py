@@ -696,7 +696,7 @@ def test_a_fix_run_closes_on_its_one_commit(git_repo):
     assert not ps.state_path(git_repo).exists()
 
 
-def test_each_pr_fix_branches_from_the_audited_commit(git_repo):
+def test_a_pr_fix_does_not_start_from_the_fix_before_it(git_repo):
     """Red 2026-12-25: with `_enter` branching from HEAD, the second fix started from the first
     one's commit.
     """

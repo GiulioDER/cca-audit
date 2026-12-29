@@ -233,3 +233,11 @@ it stays observational; a paired comparison on the same confirmed findings would
 - The order in which the pieces land, provided each lands with tests shown red first.
 - Whether this document stays in the tree or is retired at merge, by the rule in
   [retired-records.md](../../retired-records.md).
+
+## Note added 2026-12-29: where each branch starts
+
+The owner replaced one rule of section 3 on 2026-12-29. A fix with a pull request of its own no
+longer starts from the original base: it starts from the default branch as it is when that fix starts,
+fetched first. Starting every fix from the first base wrote later fixes on code that merged fixes had
+already changed, and such a fix was built and audited twice. The rest of the section stands. What is
+current is in [configuration.md](../../configuration.md), under "The fix queue".

@@ -127,7 +127,7 @@ def _check(root, finding: str, run_id: str, untested: str, run: Runner) -> dict:
     elif entry["rebuilt"] or entry["priority"] == "P3":
         fix_queue.move(root, owner, finding, "blocked", reason=said)
     else:
-        fix_queue.move(root, owner, finding, "pending", rebuilt=True, base=base, reason=said)
+        fix_queue.move(root, owner, finding, "pending", rebuilt=True, reason=said)
     status = fix_queue.entry_of(fix_queue.required(root, owner), finding)["status"]
     return {"finding": finding, "verdict": found.verdict, "status": status,
             "against": found.against, "files": found.files, "note": said, "commands": commands}

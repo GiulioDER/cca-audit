@@ -179,9 +179,19 @@ Where a fix lands is decided when the first one starts:
 
 | What was audited | Where each fix goes |
 |---|---|
-| code already on the default branch | a branch `cca/<run_id>/<finding id>` from the audited commit, and a pull request of its own |
+| code already on the default branch | a branch `cca/<run_id>/<finding id>`, or the next free name, such as `cca/<run_id>/<finding id>-2`, when a branch of an earlier try is there; it starts from the default branch as it is when that fix starts, and gets a pull request of its own |
 | a branch's own changes | one commit per bug on that branch, in its pull request |
 | uncommitted changes | nowhere until they are committed: you are asked once |
+
+The default branch is fetched before each fix with a branch of its own starts, so the fix holds every
+fix merged into that branch before it, and none whose pull request is still open. When the fetch fails,
+`pipeline start` prints a note and uses the last known state. When the default branch no longer holds
+the audited commit (its history was rewritten), the start is refused and nothing changes. A queue that
+publishes nothing follows the same rule. The default branch is the one of `origin` when the clone knows
+it, so a fix merged only into a local branch is not in it until the fix reaches `origin`'s default
+branch. Otherwise it is the local `main`, or `master` when there is no `main`, and a fix is in it as soon
+as it is merged there. In a clone without a default branch, each fix starts from the commit that was
+checked out when the first one started, the `base` of the queue.
 
 Pushing needs an `origin` on GitHub, `gh` signed in, and write permission on the repository. With any
 of them missing, or with the `no-pr` argument, every fix stays a local commit and the report says so.
