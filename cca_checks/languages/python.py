@@ -1,7 +1,7 @@
 """The Python backend: the settlers that were the whole deterministic layer.
 
 Nothing here is new logic. `settle` is the dispatch that lived in
-`cca_checks/settle.py::_check`, and `enclosing_span` is `cca_checks/scope.py`,
+`cca_checks/__main__.py::_check`, and `enclosing_span` is `cca_checks/scope.py`,
 both moved behind the protocol unchanged. Keeping the move mechanical is deliberate:
 the existing suite is the proof that introducing the layer changed no behaviour, and
 that proof is only worth something if the code under it did not change at the same

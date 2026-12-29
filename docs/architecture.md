@@ -59,8 +59,8 @@ Do not use any of them to get around the rule: import the module you need by its
 
 ## The modules of a run
 
-`pipeline_state` holds the state of a run and what the run keeps on disk. The modules above it change
-a run through it, one per thing a run does:
+`pipeline_state` holds the state of a run and what the run keeps on disk. The other modules
+here import it and change a run through it, one per thing a run does:
 
 | Module | Holds | Rank |
 |---|---|---|

@@ -1,7 +1,7 @@
 """Opening a run: every reason `pipeline start` is refused, then the first state it writes.
 
 A refusal comes before anything is written, except in a FIX run, whose opening
-(`fix_runs.open_run`) puts the checkout back when it fails.
+(`fix_runs.open_run`) can refuse after it has changed the checkout and the queue.
 """
 
 from __future__ import annotations

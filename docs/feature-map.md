@@ -46,7 +46,7 @@ The deterministic layer and the pipeline's recorder. `__main__` parses every com
 | Command | What it does | Module | Document | Test |
 |---|---|---|---|---|
 | `check` | settles one claim with the checker for its claim type and prints the verdict as JSON | `__main__`, `settle` | `cca_checks/plugin/agents/cca-fp-check.md` | `tests/test_cli.py` |
-| `definedness` | the same as `check --claim-type definedness`; kept because a copied `cca-fp-check.md` can be older than the installed package | `__main__` | this page | `tests/test_cli.py` |
+| `definedness` | the same as `check --claim-type definedness`; kept because a copied `cca-fp-check.md` can be older than the installed package | `__main__`, `settle` | this page | `tests/test_cli.py` |
 | `repro` | runs a generated reproduction test for a finding, Python or Rust | `__main__`, `settle`, `repro_runner`, `cargo_repro` | `cca_checks/plugin/agents/cca-fp-check.md` | `tests/test_cli.py`, `tests/test_repro_runner.py`, `tests/test_cargo_repro.py` |
 | `numeric` | settles a numeric claim by running the properties the auditor declared | `__main__`, `property_check` | `docs/v3-design.md` | `tests/test_cli.py`, `tests/test_property_check.py` |
 | `capabilities` | says which claim types can be settled about a file on this machine | `__main__`, `languages` | `docs/configuration.md` | `tests/test_capabilities.py` |
