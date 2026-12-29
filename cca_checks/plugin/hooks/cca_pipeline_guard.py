@@ -338,8 +338,9 @@ def main(argv: list[str] | None = None) -> int:
 #: Characters that spell a word as itself once quotes and backslashes are dropped: no
 #: expansion, substitution or group.
 _PLAIN = re.compile(r"[\w\s.,:;=+@~/&|<>'\"\\-]*", re.ASCII)
-#: `pwsh` and `powershell` take a script in base64, which hides what it names.
-_NAMED = re.compile(r"git|commit|pwsh|powershell")
+#: `pwsh` and `powershell` take a script in base64, and `iex` runs text from a pipe: both hide
+#: what they name.
+_NAMED = re.compile(r"git|commit|pwsh|powershell|iex|invoke-expression")
 
 
 def _may_commit(command: str) -> bool:
@@ -352,12 +353,25 @@ def _may_commit(command: str) -> bool:
     return _PLAIN.fullmatch(command) is None or _NAMED.search(bare) is not None
 
 
+def _named_directories(command: str, base: pathlib.Path) -> list[pathlib.Path]:
+    """The directories that words of `command` name, whatever each word is for."""
+    found = []
+    for word in set(re.split(r"[\s'\"=;&|<>]+", command)):
+        if os.name == "nt":
+            word = re.sub(r"^/([A-Za-z])/", r"\1:/", word)  # Git Bash writes C:/ as /c/
+        path = os.path.join(base, os.path.expanduser(word))
+        if os.path.isdir(path):
+            found.append(pathlib.Path(path).resolve())
+    return found
+
+
 def _decide_unread(command: str, base: pathlib.Path) -> int:
     """`_decide` when the command cannot be parsed: 2 when it may commit and a run is open."""
     if not _may_commit(command):
         return 0
     try:
-        roots = [find_root(base.resolve()), *_registered_roots()]
+        named = _named_directories(command, base)
+        roots = [*map(find_root, [base.resolve(), *named]), *_registered_roots()]
     except (OSError, ValueError, RuntimeError):
         roots = [base]
     for root in roots:
