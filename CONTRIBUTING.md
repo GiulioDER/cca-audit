@@ -31,22 +31,28 @@ See [docs/extending.md](docs/extending.md) for the full guide. In short:
 
 ## Testing
 
-The `cca_checks` package has a real test suite. Run it before opening a PR:
+The `cca_checks` package has a real test suite. Before opening a PR, run it and the fast gates (lint,
+types, documents, dead code, dependencies, workflows):
 
 ```bash
 pip install -e ".[dev]"
+python scripts/check.py
 pytest -q
-ruff check cca_checks tests
 ```
 
-The acceptance suite additionally exercises `pyright` and `semgrep` end-to-end and **skips silently
-when they are absent**, so a green run without them is weaker than it looks. For the full picture:
+Tests that drive `semgrep`, `tsc` or `cargo` **skip when the tool is absent**, so a green local run
+without them is weaker than it looks. For the full picture:
 
 ```bash
-pip install -e ".[verify]"   # hypothesis, pytest, pyright, semgrep
+pipx install semgrep
+npm install -g typescript@6.0.3
 ```
 
-CI runs the suite on Python 3.10 to 3.13, plus a job that builds the wheel, installs it into a clean
+and install Rust with its `clippy` component. CI has all of them, and fails when a test skips that
+`tests/expected_skips.json` does not list for that system.
+
+CI runs the suite on Linux with Python 3.10 to 3.13, where the 3.13 job also holds a branch coverage
+floor, and on Windows. Another job builds the wheel, installs it into a clean
 venv and checks the bundled rule files are reachable through `importlib.resources`. That job matters
 because tests run against the source tree: a module or data file missing from the wheel is invisible
 to `pytest` and only surfaces as an `ImportError` for someone who installed the package.

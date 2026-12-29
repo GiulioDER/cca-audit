@@ -121,6 +121,39 @@ def test_ci_runs_the_configured_type_checker():
     assert "run: python -m pyright" in _ci_text()
 
 
+def test_ci_runs_the_command_contributors_run():
+    """The `checks` job is the only place CI looks for dead code, unused dependencies and
+    workflow faults.
+
+    Red proof, 2026-12-29: that step changed to `ruff check cca_checks`; the assertion failed."""
+    assert "run: python scripts/check.py" in _ci_text()
+
+
+def test_the_windows_jobs_cover_every_shard():
+    """A shard count that differs from the matrix would leave tests no job runs.
+
+    Red proof, 2026-12-29: the matrix cut to `[1, 2]`; the last assertion failed."""
+    ci = _ci_text()
+    matrix = re.search(r"shard: \[([\d, ]+)\]", ci)
+    count = re.search(r"--shard=\$\{\{ matrix\.shard \}\}/(\d+)", ci)
+    assert matrix and count
+    assert [int(n) for n in matrix[1].split(",")] == list(range(1, int(count[1]) + 1))
+
+
+def test_every_broad_except_marker_gives_its_reason():
+    """ruff accepts a bare BLE001 marker; the project does not.
+
+    Red proof, 2026-12-29: the reason removed from the first marker in `_judge`
+    (cca_pipeline_guard.py); the assertion failed and named the line."""
+    bare = [
+        f"{path.relative_to(REPO).as_posix()}:{number}"
+        for path in sorted((REPO / "cca_checks").rglob("*.py"))
+        for number, line in enumerate(path.read_text(encoding="utf-8").split("\n"), 1)
+        if re.search(r"# noqa: BLE001\s*$", line)
+    ]
+    assert not bare, f"a BLE001 marker without a reason: {bare}"
+
+
 WORKFLOWS = REPO / ".github" / "workflows"
 
 # `uses: owner/repo[/path]@<ref>` with whatever follows on the line. Local actions
