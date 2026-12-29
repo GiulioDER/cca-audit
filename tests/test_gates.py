@@ -17,10 +17,15 @@ Red proof, 2026-12-29, each a mutation of the script restored after:
   `test_the_reports_of_one_run_are_read_together` failed, `assert 1 == 0`.
 - `conftest.in_shard` comparing with `index` instead of `index - 1`:
   `test_the_shards_run_every_test_exactly_once` failed, some tests ran in no shard.
+- `conftest.pytest_collection_modifyitems` copying the shard to an environment variable and
+  reading it back: `test_a_shard_does_not_reach_a_pytest_that_a_test_starts` failed, the inner
+  run said "1 deselected". Ignoring the option in the xdist workers: it failed, "2 passed".
 """
 
 import importlib.util
 import json
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -119,6 +124,35 @@ def test_the_shards_run_every_test_exactly_once():
     nodeids = [f"tests/test_x.py::test_{n}" for n in range(300)]
     runs = [sum(in_shard(nodeid, f"{i}/3") for i in (1, 2, 3)) for nodeid in nodeids]
     assert runs == [1] * len(nodeids)
+
+
+_OUTER = """import subprocess, sys
+
+def test_outer():
+    run = subprocess.run([sys.executable, "-m", "pytest", "-q", "tests/{inner}.py"],
+                         capture_output=True, text=True)
+    assert "1 passed" in run.stdout, run.stdout
+"""
+
+
+def test_a_shard_does_not_reach_a_pytest_that_a_test_starts(tmp_path):
+    """`property_check` and `repro_runner` run pytest on files under tests/, which load this
+    conftest again. The xdist workers must still get the shard: `test_inner` belongs to
+    another one, so the outer run passes one test and not two."""
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    shutil.copy(_ROOT / "tests" / "conftest.py", tests)
+    shard = next(s for s in ("1/3", "2/3", "3/3")
+                 if in_shard("tests/test_outer.py::test_outer", s))
+    inner = next(name for name in (f"test_inner{n}" for n in range(100))
+                 if not in_shard(f"tests/{name}.py::test_inner", shard))
+    (tests / "test_outer.py").write_text(_OUTER.format(inner=inner), encoding="utf-8")
+    (tests / f"{inner}.py").write_text("def test_inner():\n    pass\n", encoding="utf-8")
+    run = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-n", "2", f"--shard={shard}", "tests"],
+        cwd=tmp_path, capture_output=True, text=True)
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert "1 passed" in run.stdout, run.stdout
 
 
 def test_dead_code_is_reported_unless_a_test_uses_it(tmp_path):
