@@ -76,7 +76,15 @@ jobs:
         run: python -m pyright
 
       - name: Test
+        if: matrix.python-version != '3.13'
         run: pytest -q -n 4 --junitxml=report.xml
+
+      - name: Test with branch coverage
+        # One leg measures coverage, since the numbers hardly differ between versions.
+        # `patch = ["subprocess"]` in pyproject.toml is what counts the command lines and
+        # the hooks, which the tests run as subprocesses.
+        if: matrix.python-version == '3.13'
+        run: pytest -q -n 4 --junitxml=report.xml --cov --cov-report=term --cov-fail-under=100
 
       - name: Only the listed tests may skip
         if: ${{ !cancelled() }}

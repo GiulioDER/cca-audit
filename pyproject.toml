@@ -180,3 +180,11 @@ extend_exclude = ["cca_checks/plugin/tools/test_.*"]
 # Used without an import statement: pyright, pytest and semgrep are spawned, the grammars
 # are loaded by name in cca_checks/treesitter.py.
 DEP002 = ["pyright", "pytest", "semgrep", "tree-sitter-rust", "tree-sitter-typescript"]
+
+[tool.coverage.run]
+branch = true
+source = ["cca_checks"]
+omit = ["*/plugin/tools/test_*.py"]
+# The command lines and the hooks run as subprocesses of the tests.
+patch = ["subprocess"]
+parallel = true
