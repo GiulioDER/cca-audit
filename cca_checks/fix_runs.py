@@ -119,11 +119,30 @@ def enter_p3_branch(run_id: str, where: dict, root) -> None:
         raise ps.RecordRefused(str(exc)) from exc
 
 
-def _enter(root, queue: dict, entry: dict) -> str:
-    """Check out where this fix is made; returns the branch it is made on."""
-    if queue["landing"] == "pr":
-        return landing.enter_branch(root, queue["run_id"], entry["id"],
-                                    entry["base"] or queue["base"])
+def _base_of(root, queue: dict) -> str:
+    """The commit a fix with a pull request of its own starts from: the default branch as it is
+    now, which holds every fix merged so far. A clone without a default branch has only the commit
+    that was checked out when the landing was decided."""
+    note = landing.fetch(root)
+    if note:
+        print(f"note: {note}", file=sys.stderr)
+    tip = landing.default_tip(root)
+    if tip is None:
+        return queue["base"]
+    audited = queue["audited"] or queue["base"]
+    if not landing.is_ancestor(root, audited, tip):
+        raise ps.RecordRefused(
+            f"the default branch no longer holds the audited commit {audited[:12]}, so its history "
+            f"was rewritten and the findings of run {queue['run_id']} may not be in it; end the "
+            "queue with `python -m cca_checks pipeline queue stop --reason` and audit the code again")
+    return tip
+
+
+def _enter(root, queue: dict, entry: dict, base: str | None) -> str:
+    """Check out where this fix is made; returns the branch it is made on. `base` is where a
+    branch of its own starts, None for a commit on the audited branch."""
+    if base is not None:
+        return landing.enter_branch(root, queue["run_id"], entry["id"], base)
     if landing.current_branch(root) != queue["start_branch"]:
         raise ps.RecordRefused(
             f"the fixes of run {queue['run_id']} are commits on {queue['start_branch']}, which is "
@@ -187,15 +206,20 @@ def open_run(run_id: str, parent: str, finding: str, *, tier: str, started: str,
         verdict = _stored_row(root, parent, "L2.5", finding)
         landing.branch_name(root, parent, finding)
         _refuse_uncommitted(root)
+        decided = {}
         if queue["landing"] is None:
             _refuse_other_code(root, queue)
             where = landing.decide(root, no_pr=no_pr or queue["no_pr"])
-            queue = fix_queue.update(root, parent, landing=where.kind, base=where.base,
-                                     start_branch=where.start_branch, local_only=where.local_only)
+            decided = {"landing": where.kind, "base": where.base,
+                       "start_branch": where.start_branch, "local_only": where.local_only}
+            queue = {**queue, **decided}
+        base = _base_of(root, queue) if queue["landing"] == "pr" else None
+        if decided:
+            queue = fix_queue.update(root, parent, **decided)
         if no_pr:
             queue = fix_queue.keep_local(root, parent)
         before = landing.current_branch(root), landing.head(root)
-        branch = _enter(root, queue, entry)
+        branch = _enter(root, queue, entry, base)
     except (fix_queue.QueueError, landing.LandingError) as exc:
         raise ps.RecordRefused(str(exc)) from exc
     try:

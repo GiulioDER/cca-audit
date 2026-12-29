@@ -10,6 +10,15 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**Each queued fix starts from the default branch as it is when that fix starts.** Every fix of a
+queue used to start from the commit that was checked out when the first one started, so a fix to a
+file that a merged fix had already changed was written on old code, conflicted at `pipeline queue
+check`, and was built and audited twice. `pipeline start --mode FIX` now fetches `origin` first and
+branches from the default branch. When the fetch fails it says so and uses the last known state; when
+the default branch no longer holds the audited commit it refuses. A finding whose file changed since
+the audit is judged again, as before. Fixes that are commits on the audited branch are unchanged, and
+a queue that 0.22.0 started carries on under the new rule without an edit.
+
 **`record L2.5` compares the disposition ledger with the L2.5 file finding by finding.** On STANDARD
 and DEEP it compared only the totals per verdict, so a finding could be dropped as a false positive
 while its ledger row said CONFIRMED, or while it had no row at all, when another finding made up the

@@ -125,9 +125,8 @@ def test_a_fix_the_default_branch_overtook_is_built_again_once(repo, monkeypatch
     """Red 2026-12-25: with `rebuilt` ignored in `check`, the second time was `pending` too."""
     queue(repo, "committed")
     outcome(monkeypatch, "red")
-    head = _git(repo, "rev-parse", "HEAD")
     assert queue_steps.check(repo, "F-1", run=GitHub())["status"] == "pending"
-    assert (entry(repo)["rebuilt"], entry(repo)["base"]) == (True, head)
+    assert entry(repo)["rebuilt"] is True
     fix_queue.move(repo, "audit", "F-1", "fixing")
     fix_queue.move(repo, "audit", "F-1", "committed")
     assert queue_steps.check(repo, "F-1", run=GitHub())["status"] == "blocked"

@@ -231,7 +231,7 @@ Every module of `cca_checks`, in alphabetical order. The layer is the one
 | `domains` | Foundation | the Step 0.5 domain flags | `tests/test_domains.py` |
 | `false_positives` | Run state | what a run may say about a false positive, at L2.5 and at L6 | `tests/test_fp_pipeline.py` via `run_record` |
 | `fix_queue` | Foundation | the fix queue file and its rules | `tests/test_fix_queue.py` |
-| `fix_runs` | Run steps | the run of one queued finding, `--mode FIX` | `tests/test_fix_runs.py` |
+| `fix_runs` | Run steps | the run of one queued finding, `--mode FIX` | `tests/test_fix_runs.py`, `tests/test_queue_base.py` |
 | `fixaudit` | Run steps | the checks of L5.4 over the code the fixes changed | `tests/test_fixaudit_checks.py` |
 | `fixaudit_record` | Run steps | the `fixaudit` commands, the repair journal and the verdict ledger | `tests/test_fixaudit_record.py` |
 | `hypo` | Checkers | the fixed Hypothesis settings of generated property files | none: only generated property files import it; `tests/acceptance/test_numeric_suite.py` runs some |
