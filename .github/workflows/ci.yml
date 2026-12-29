@@ -5,6 +5,9 @@ on:
     branches: [master]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -17,6 +20,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -57,8 +62,7 @@ jobs:
         run: npm install -g typescript@6.0.3
 
       - name: Install the deterministic layer
-        # pyright and semgrep are what the acceptance suite exercises. semgrep has
-        # no Windows wheel, which is one reason this job is ubuntu-only.
+        # pyright and semgrep are what the acceptance suite exercises.
         run: pip install pyright semgrep
 
       - name: Lint
@@ -72,7 +76,110 @@ jobs:
         run: python -m pyright
 
       - name: Test
-        run: pytest -q
+        if: matrix.python-version != '3.13'
+        run: pytest -q -n 4 --junitxml=report.xml
+
+      - name: Test with branch coverage
+        # `patch = ["subprocess"]` in pyproject.toml is what counts the command lines and
+        # the hooks, which the tests run as subprocesses.
+        if: matrix.python-version == '3.13'
+        run: pytest -q -n 4 --junitxml=report.xml --cov --cov-report=term --cov-fail-under=87
+
+      - name: Only the listed tests may skip
+        if: ${{ !cancelled() }}
+        run: python scripts/check_skips.py report.xml
+
+  windows-tests:
+    # The commit guard and the Stop hook run on their users' Windows machines. Starting a
+    # process is slow there, so three jobs each run a third of the suite.
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install the Rust toolchain
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+          components: clippy
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Install the package and the tools its tests drive
+        run: |
+          pip install -e ".[dev]" semgrep
+          npm install -g typescript@6.0.3
+
+      - name: Test
+        run: pytest -q -n 4 --shard=${{ matrix.shard }}/3 --junitxml=report-${{ matrix.shard }}.xml
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: windows-report-${{ matrix.shard }}
+          path: report-${{ matrix.shard }}.xml
+
+  windows:
+    # The one Windows job to require. It runs even when a third failed, and then fails: a
+    # skipped job would count as passed.
+    needs: windows-tests
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every third passed
+        env:
+          RESULT: ${{ needs.windows-tests.result }}
+        run: test "$RESULT" = success
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: windows-report-*
+          merge-multiple: true
+
+      - name: Only the listed tests may skip
+        run: python3 scripts/check_skips.py --platform win32 report-1.xml report-2.xml report-3.xml
+
+  checks:
+    # Every fast gate, through the command a contributor runs before a push.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # the size baseline is compared with the base branch, HEAD^1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install package and dev dependencies
+        run: pip install -e ".[dev]"
+
+      - name: Run the fast gates
+        run: python scripts/check.py
+
+      - name: The size baseline did not rise
+        # A pull request is checked out as its merge into the base branch, so HEAD^1 is the
+        # base. Only the owner approves a rise, with this label.
+        if: >-
+          github.event_name == 'pull_request' &&
+          !contains(github.event.pull_request.labels.*.name, 'size-rise-approved')
+        run: python scripts/check_size.py --against HEAD^1
 
   package:
     # A wheel that imports at the repo root but not once installed is a failure
@@ -81,6 +188,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:

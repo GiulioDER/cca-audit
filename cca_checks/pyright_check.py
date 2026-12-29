@@ -384,7 +384,7 @@ def pyright_is_blind_at(path: str, line_1based: int) -> bool:
                 if lo <= line <= hi:
                     return True
         return False
-    except Exception:
+    except Exception:  # noqa: BLE001 (any failure reads as blind, see the docstring)
         return True
 
 
@@ -457,7 +457,7 @@ def verdict_for_claim(
     # off-by-N reasoning -- it was applied to the blindness probe but not here.)
     try:
         lo, hi = enclosing_span(claim.file, claim.line)
-    except Exception:
+    except Exception:  # noqa: BLE001 (any failure to find the span escalates)
         # Without the span the off-by-N check cannot run, and its silence must not refute.
         ev = (f"could not determine the enclosing scope of {claim.file}:{claim.line}, so "
               f"pyright's silence there cannot be checked across it; escalated")

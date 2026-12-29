@@ -15,10 +15,31 @@ import shutil
 import subprocess
 import tempfile
 import uuid
+import zlib
 
 import pytest
 
 _HOOKS = pathlib.Path(__file__).resolve().parents[1] / "cca_checks" / "plugin" / "hooks"
+
+
+def in_shard(nodeid: str, shard: str) -> bool:
+    """Whether `shard`, "1/3" for the first of three, runs the test `nodeid`."""
+    index, count = map(int, shard.split("/"))
+    return zlib.crc32(nodeid.encode()) % count == index - 1
+
+
+def pytest_addoption(parser):
+    # An option and not an environment variable: the checkers under test run pytest on the
+    # fixtures, and those child runs would inherit the variable and drop their only test.
+    parser.addoption("--shard", help="run one part of the suite, as in 1/3")
+
+
+def pytest_collection_modifyitems(config, items):
+    """Keep one shard of the suite when `--shard` names one, as the Windows jobs do."""
+    shard = config.getoption("--shard")
+    if shard:
+        config.hook.pytest_deselected(items=[i for i in items if not in_shard(i.nodeid, shard)])
+        items[:] = [i for i in items if in_shard(i.nodeid, shard)]
 
 
 @pytest.fixture(autouse=True)
