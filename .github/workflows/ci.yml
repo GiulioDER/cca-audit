@@ -130,6 +130,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2 # the size baseline is compared with the base branch, HEAD^1
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -140,6 +141,14 @@ jobs:
 
       - name: Run the fast gates
         run: python scripts/check.py
+
+      - name: The size baseline did not rise
+        # A pull request is checked out as its merge into the base branch, so HEAD^1 is the
+        # base. Only the owner approves a rise, with this label.
+        if: >-
+          github.event_name == 'pull_request' &&
+          !contains(github.event.pull_request.labels.*.name, 'size-rise-approved')
+        run: python scripts/check_size.py --against HEAD^1
 
   package:
     # A wheel that imports at the repo root but not once installed is a failure

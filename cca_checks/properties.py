@@ -13,7 +13,7 @@ buggy code.
 import math
 from collections.abc import Callable, Sequence
 
-# noqa: F401 -- both re-exported: MAX_EXAMPLES so hypo.py imports it from here,
+# Both re-exported: MAX_EXAMPLES so hypo.py imports it from here,
 # SUBSTRATE_TOL so the substrate vocabulary (import below) is one import too.
 from .config import MAX_EXAMPLES, SUBSTRATE_TOL  # noqa: F401
 

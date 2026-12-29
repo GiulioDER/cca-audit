@@ -65,7 +65,13 @@ A change is ready for a pull request when it does all of these.
 6. **No dash as punctuation** in anything you add: prose, comments, docstrings, the changelog. Use
    a comma, a colon, a semicolon, parentheses or a full stop. Some older comments in `cca_checks/`
    use ` -- `; do not copy them.
-7. **Only what the task needs:** no reformatting of code the task does not touch, and no scratch
+7. **Code stays small.** In `cca_checks/` and `scripts/` a module holds at most 1,000 lines, a
+   function 80 lines of its own (its nested functions count separately), and ruff's C901
+   complexity stays at 15 or less. Tests are exempt. What was over a limit on 2026-12-29 is
+   recorded in `scripts/size_baseline.json` and may only shrink: after shrinking it, run
+   `python scripts/check_size.py --lower`. Raising or adding an entry is the owner's decision, by a
+   label on the pull request.
+8. **Only what the task needs:** no reformatting of code the task does not touch, and no scratch
    files, notes or backups in the tree.
 
 ## The gates
@@ -80,18 +86,21 @@ pytest -q
 ```
 
 `scripts/check.py` names each gate and its result: lint (ruff), types (pyright), documents
-(`scripts/check_docs.py`), dead code (`scripts/check_dead_code.py`), dependencies (deptry) and
-workflows (zizmor). A gate whose tool is not installed did not run, and that fails the command.
+(`scripts/check_docs.py`), dead code (`scripts/check_dead_code.py`), dependencies (deptry),
+workflows (zizmor) and size (`scripts/check_size.py`). A gate whose tool is not installed did not run, and that fails the command.
 
-CI adds what needs a full test run:
+CI adds what needs the base branch or a full test run:
 
+- A size baseline that rose since the base branch fails the `checks` job, unless the owner put the
+  label `size-rise-approved` on the pull request before its last push.
 - The suite on Linux (Python 3.10 to 3.13) and on Windows.
 - Branch coverage in the Python 3.13 job, subprocesses included, with a floor in
   `.github/workflows/ci.yml`. Raise the floor when coverage rises; do not lower it.
 - The exact set of tests that may skip on each system, in `tests/expected_skips.json`. A test that
   skips without being listed fails CI, and so does a listed test that runs.
 
-`pytest -q` includes `tests/test_check_docs.py` and `tests/test_feature_map.py`, so a stale link,
-a missing banner, a new dash or an item missing from the feature map fails CI. A test for a
+`pytest -q` includes `tests/test_check_docs.py`, `tests/test_feature_map.py` and
+`tests/test_code_size.py`, so a stale link, a missing banner, a new dash, an item missing from the
+feature map or code over its size limit fails CI. A test for a
 checker that needs semgrep, tsc or cargo skips when the tool is absent, so a green local run
 without them is weaker than it looks; `CONTRIBUTING.md` says how to install them.
