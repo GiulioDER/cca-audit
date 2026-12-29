@@ -17,9 +17,6 @@
   "cca_checks/pipeline_state.py::_check_counts": 94,
   "cca_checks/pipeline_state.py::record": 139,
   "cca_checks/pipeline_state.py::start": 126,
-  "cca_checks/plugin/cli.py::main": 81,
-  "cca_checks/plugin/installer.py::install": 115,
-  "cca_checks/plugin/installer.py::install_codex": 83,
   "cca_checks/plugin/tools/cca_tautology_check.py::main": 158,
   "cca_checks/qwen_tests.py::main": 111
  },
@@ -38,7 +35,6 @@
   "cca_checks/pipeline_state.py::_check_counts": 16,
   "cca_checks/pipeline_state.py::record": 33,
   "cca_checks/pipeline_state.py::start": 20,
-  "cca_checks/plugin/installer.py::install": 17,
   "cca_checks/plugin/tools/cca_scorecard.py::build": 17,
   "cca_checks/plugin/tools/cca_tautology_check.py::main": 29,
   "cca_checks/qwen_tests.py::_git_names": 20,
