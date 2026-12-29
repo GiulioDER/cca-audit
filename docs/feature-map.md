@@ -246,6 +246,13 @@ Every module of `cca_checks`, in alphabetical order. The layer is the one
 | `plugin` | Command lines | the installers' public names | `tests/test_plugin_install.py` |
 | `plugin.cli` | Command lines | the `cca-audit` commands | `tests/test_plugin_cli.py` |
 | `plugin.hooks.cca_gate_core` | Standalone | the rules both hooks and `pipeline_state` share | `tests/test_gate_core.py` |
+| `plugin.hooks.cca_guard_bash` | Standalone | the commit guard's bash parser and its scan for separators | `tests/test_guard_parts.py` |
+| `plugin.hooks.cca_guard_paths` | Standalone | the directories a word of a command names, pathname expansion included | `tests/test_guard_parts.py` |
+| `plugin.hooks.cca_guard_powershell` | Standalone | the commit guard's PowerShell reader | `tests/test_guard_parts.py` |
+| `plugin.hooks.cca_guard_programs` | Standalone | what a command line runs: `git commit`, `env`, a nested shell | `tests/test_guard_parts.py` |
+| `plugin.hooks.cca_guard_shell` | Standalone | the variables of the walked shell, and what a word expands to | `tests/test_guard_parts.py` |
+| `plugin.hooks.cca_guard_walk` | Standalone | finds the directory of each commit in a command | `tests/test_guard_parts.py` |
+| `plugin.hooks.cca_guard_words` | Standalone | the shell word, and the limits the readers share | `tests/test_guard_parts.py` |
 | `plugin.hooks.cca_pipeline_guard` | Standalone | the PreToolUse hook: commits, edits, launches and Skill calls | `tests/test_pipeline_guard.py` |
 | `plugin.hooks.cca_stop_guard` | Standalone | the Stop hook | `tests/test_stop_guard.py` |
 | `plugin.installer` | Foundation | installs CCA for Claude Code, Codex and opencode | `tests/test_plugin_install.py` via `plugin` |
