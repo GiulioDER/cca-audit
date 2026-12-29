@@ -74,7 +74,13 @@ A change is ready for a pull request when it does all of these.
 6. **No dash as punctuation** in anything you add: prose, comments, docstrings, the changelog. Use
    a comma, a colon, a semicolon, parentheses or a full stop. Some older comments in `cca_checks/`
    use ` -- `; do not copy them.
-7. **Only what the task needs:** no reformatting of code the task does not touch, and no scratch
+7. **Code stays small.** In `cca_checks/` and `scripts/` a module holds at most 1,000 lines, a
+   function 80 lines of its own (its nested functions count separately), and ruff's C901
+   complexity stays at 15 or less. Tests are exempt. What was over a limit on 2026-12-29 is
+   recorded in `scripts/size_baseline.json` and may only shrink: after shrinking it, run
+   `python scripts/check_size.py --lower`. Raising or adding an entry is the owner's decision, by a
+   label on the pull request.
+8. **Only what the task needs:** no reformatting of code the task does not touch, and no scratch
    files, notes or backups in the tree.
 
 ## The gates
@@ -88,9 +94,12 @@ python -m pyright
 pytest -q
 python scripts/check_docs.py
 python scripts/check_layers.py
+python scripts/check_size.py
 ```
 
-`pytest -q` includes `tests/test_check_docs.py` and `tests/test_feature_map.py`, so a stale link,
-a missing banner, a new dash or an item missing from the feature map fails CI. A test for a
+`pytest -q` includes `tests/test_check_docs.py`, `tests/test_feature_map.py`,
+`tests/test_code_size.py` and `tests/test_architecture_layers.py`, so a stale link, a missing banner,
+a new dash, an item missing from the feature map, code over its size limit or an import that points
+up fails CI. A test for a
 checker that needs pyright, semgrep or tsc skips when the tool is absent, so a green local run
 without them is weaker than it looks; `CONTRIBUTING.md` says how to install them.
