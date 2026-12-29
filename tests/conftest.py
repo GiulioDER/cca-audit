@@ -28,9 +28,15 @@ def in_shard(nodeid: str, shard: str) -> bool:
     return zlib.crc32(nodeid.encode()) % count == index - 1
 
 
+def pytest_addoption(parser):
+    # An option and not an environment variable: the checkers under test run pytest on the
+    # fixtures, and those child runs would inherit the variable and drop their only test.
+    parser.addoption("--shard", help="run one part of the suite, as in 1/3")
+
+
 def pytest_collection_modifyitems(config, items):
-    """Keep one shard of the suite when CCA_TEST_SHARD names one, as the Windows jobs do."""
-    shard = os.environ.get("CCA_TEST_SHARD")
+    """Keep one shard of the suite when `--shard` names one, as the Windows jobs do."""
+    shard = config.getoption("--shard")
     if shard:
         config.hook.pytest_deselected(items=[i for i in items if not in_shard(i.nodeid, shard)])
         items[:] = [i for i in items if in_shard(i.nodeid, shard)]

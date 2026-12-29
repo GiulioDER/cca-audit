@@ -122,9 +122,7 @@ jobs:
           npm install -g typescript@6.0.3
 
       - name: Test
-        env:
-          CCA_TEST_SHARD: ${{ matrix.shard }}/3
-        run: pytest -q -n 4 --junitxml=report-${{ matrix.shard }}.xml
+        run: pytest -q -n 4 --shard=${{ matrix.shard }}/3 --junitxml=report-${{ matrix.shard }}.xml
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
