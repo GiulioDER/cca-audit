@@ -163,14 +163,17 @@ document describes the knob; the comments in its module do.
 
 ## Repository gates
 
-The checks of this repository itself. Ruff, pyright and pytest run beside them; `AGENTS.md` lists
-every command.
+The scripts that check this repository itself. "The gates" in `AGENTS.md` lists the other tools
+`scripts/check.py` runs, and what CI adds.
 
 | Gate | What it refuses | Document | Test |
 |---|---|---|---|
+| `scripts/check.py` | a fast gate that failed or whose tool is not installed; it runs them all | `AGENTS.md` | `tests/test_gates.py` |
+| `scripts/check_dead_code.py` | code that nothing in the repository uses | `AGENTS.md` | `tests/test_gates.py` |
 | `scripts/check_docs.py` | a broken link, a path not in the tree, a record without its banner, a new dash | `AGENTS.md` | `tests/test_check_docs.py` |
 | `scripts/check_layers.py` | an import that points up, a cycle, a module without a rank | `docs/architecture.md` | `tests/test_architecture_layers.py` |
 | `scripts/check_size.py` | a module, function or complexity over its limit | `AGENTS.md` | `tests/test_code_size.py` |
+| `scripts/check_skips.py` | a skipped test that is not listed for the system, or a listed one that ran | `CONTRIBUTING.md` | `tests/test_gates.py` |
 
 The map itself is checked by `tests/test_feature_map.py`.
 
