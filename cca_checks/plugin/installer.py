@@ -618,7 +618,7 @@ def hook_snippet(target: str | pathlib.Path = ".") -> str:
 
 
 def _packaged_files() -> tuple[list[tuple[str, str]], ...]:
-    """The packaged (agents, commands, tools, hooks), refusing a wheel that lacks any of them."""
+    """The packaged (agents, commands, tools, hooks), refusing a wheel with none of one kind."""
     agents = list(iter_agents())
     commands = list(iter_commands())
     tools = list(iter_tools())
