@@ -117,15 +117,24 @@ def _check_fp_reasons(state: PipelineState, root) -> None:
     """Refuse a FALSE_POSITIVE row that lacks its fields, or gives a reason this run cannot have."""
     fp_rows = ps._verdict_rows(root, state.run_id, "FALSE_POSITIVE")
     false_positives._check_fp_rows(fp_rows)
-    if state.mode in ("DEFERRED", "FIX") and _parent_mode(state, root) == "HUNT":
-        scoped = [r["finding_id"] for r in fp_rows if r["fp_reason"] == "out_of_scope"]
-        if scoped:
-            raise RecordRefused(
-                f"FALSE_POSITIVE row(s) {', '.join(map(str, scoped))} give fp_reason "
-                f"out_of_scope, but this run follows a hunt ({state.parent}), which "
-                "audited whole files and has no diff to be out of; check whether each "
-                "is known upstream instead (D.4, criterion b′)"
-            )
+    scoped = [r["finding_id"] for r in fp_rows if r["fp_reason"] == "out_of_scope"]
+    if not scoped:
+        return
+    given = f"FALSE_POSITIVE row(s) {', '.join(scoped)} give fp_reason out_of_scope"
+    try:
+        origin, mode = _origin(state, root)
+    except LookupError as exc:
+        raise RecordRefused(
+            f"{given}, but it cannot be shown that this run does not follow a hunt, which has no "
+            f"diff to be out of: {exc}; restore that summary, or give each of them UNCERTAIN, "
+            "which leaves it to a human"
+        ) from exc
+    if mode == "HUNT":
+        raise RecordRefused(
+            f"{given}, but this run is or follows a hunt ({origin}), which audited whole files and "
+            "has no diff to be out of; check whether each is known upstream instead (Step 2.5, "
+            "criterion b′)"
+        )
 
 
 def _check_l25_counts(state: PipelineState, counts: dict, root) -> None:
@@ -205,10 +214,33 @@ def _deferral_label(finding: dict) -> str:
     return f'{finding["id"]} ({finding["priority"]})'
 
 
-def _parent_mode(state: PipelineState, root) -> str | None:
-    """The mode of the run a DEFERRED run follows, from its summary; None when it left none."""
-    summaries, _ = deferred.load_summaries(root)
-    return next((s.get("mode") for s in summaries if s["run_id"] == state.parent), None)
+def _origin(state: PipelineState, root) -> tuple[str, str | None]:
+    """The run that first audited what this run judges, and its mode.
+
+    A DEFERRED or FIX run judges findings of the run it follows, so the chain is walked through
+    the summaries to a run that is neither, which may be this run itself. The mode is None when
+    the chain begins with a `commit:<sha>`, which left no summary by design. Raises LookupError
+    for a link that should have a summary and has no usable one: the origin is then unknown.
+    """
+    summaries = {s["run_id"]: s for s in deferred.load_summaries(root)[0]}
+    run_id, mode, parent = state.run_id, state.mode, state.parent
+    seen = {run_id}
+    while mode in ("DEFERRED", "FIX"):
+        if not isinstance(parent, str):
+            raise LookupError(f"the summary of run {run_id} does not name the run it follows")
+        if parent.startswith("commit:"):
+            return parent, None
+        if parent in seen:
+            raise LookupError(f"the summary of run {run_id} leads back to run {parent}")
+        if parent not in summaries:
+            raise LookupError(f"run {parent}, which run {run_id} follows, has no readable summary "
+                              "under .claude/audits/runs/")
+        seen.add(parent)
+        run_id, summary = parent, summaries[parent]
+        mode, parent = summary.get("mode"), summary.get("parent")
+    if mode not in ps.MODES:
+        raise LookupError(f"the summary of run {run_id} gives no known mode")
+    return run_id, mode
 
 
 def _held_to_pool(state: PipelineState, findings: list, root) -> None:

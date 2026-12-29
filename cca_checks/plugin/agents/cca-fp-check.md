@@ -44,7 +44,8 @@ audit (e.g. `git diff HEAD`). In MODE=DIFF and MODE=HUNT you are never sent a P3
 those `DEFERRED`. In MODE=DEFERRED you receive the deferred
 findings themselves, P2 and P3 alike, and verify every one. You are also given `base_tree` and
 `base_commit` of the earlier run that deferred them: the tree its auditors read (before its own
-fixes), and the commit its diff was taken against, and `parent_mode`, that run's mode.
+fixes), and the commit its diff was taken against, and `parent_mode`, the mode of the run that
+first audited the finding (that same run, or the one it followed when it was itself a deferred run).
 
 In MODE=FIXAUDIT (Step 5.4 of the pipeline, the fix audit) you verify what the fix audit auditors
 reported about the code this run's own fixes wrote: every finding of the pass, P3 included, each
@@ -83,8 +84,8 @@ For each finding, check against the ACTUAL code with Read/Grep:
      `base_tree` is given, or git no longer has that tree, read
      `git show <base_commit>:<file>` and weigh the finding's own evidence: the audited tree
      may have held uncommitted changes that commit lacks. FALSE_POSITIVE means it was never
-     there. When `parent_mode` is HUNT, do NOT apply the diff test: that run audited whole
-     files and its `base_commit` is only where it started, so every finding would fall
+     there. When `parent_mode` is HUNT, do NOT apply the diff test: the hunt audited whole
+     files and `base_commit` is only where it started, so every finding would fall
      outside `git diff <base_commit>`. Ask the MODE=HUNT question instead, is it already
      known upstream, with the same searches and the same bar for DUPLICATE. Never refute a
      finding as "out of scope" after a hunt. STALE applies as above.
