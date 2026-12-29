@@ -2109,7 +2109,8 @@ fields, with `"fp_reason": "out_of_scope"` when the reason is "out of scope". Re
 owes L5.4 like any other run. At Step 3 its CONFIRMED P3 findings go to `to_fix` and are fixed here
 together, in one commit. Its P1 and P2 findings go to `queue`, and are fixed one by one after this
 run closes (§ The fix queue). UNCERTAIN goes to a human. Recording L3 may check out a branch
-for the P3 commit, `cca/<run_id>/P3`; with `to_fix` empty, go from Step 3 to Step 6. A finding with `prior_attempts` was parked by the first run: its L4 prompt, and every
+for the P3 commit, `cca/<run_id>/P3`, or the next free name, such as `cca/<run_id>/P3-2`, when a branch
+of an earlier try is there; with `to_fix` empty, go from Step 3 to Step 6. A finding with `prior_attempts` was parked by the first run: its L4 prompt, and every
 re-fix prompt after it, MUST include those rows beside this run's FIX_JOURNAL rows, so the fix
 does not repeat an edit a gate already rejected. Its attempt count starts at 0 in this run.
 

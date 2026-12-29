@@ -17,7 +17,9 @@ check`, and was built and audited twice. `pipeline start --mode FIX` now fetches
 branches from the default branch. When the fetch fails it says so and uses the last known state; when
 the default branch no longer holds the audited commit it refuses. A finding whose file changed since
 the audit is judged again, as before. Fixes that are commits on the audited branch are unchanged, and
-a queue that 0.22.0 started carries on under the new rule without an edit.
+a queue that 0.22.0 started carries on under the new rule without an edit. Any existing branch of
+an earlier try is now left as it is, and the next try gets the next free name, such as
+`cca/<run_id>/<finding id>-2`; 0.22.0 used a branch again when it was still at the base.
 
 **`record L2.5` compares the disposition ledger with the L2.5 file finding by finding.** On STANDARD
 and DEEP it compared only the totals per verdict, so a finding could be dropped as a false positive

@@ -179,7 +179,7 @@ Where a fix lands is decided when the first one starts:
 
 | What was audited | Where each fix goes |
 |---|---|
-| code already on the default branch | a branch `cca/<run_id>/<finding id>` from the default branch as it is when that fix starts, and a pull request of its own |
+| code already on the default branch | a branch `cca/<run_id>/<finding id>`, or the next free name, such as `cca/<run_id>/<finding id>-2`, when a branch of an earlier try is there; it starts from the default branch as it is when that fix starts, and gets a pull request of its own |
 | a branch's own changes | one commit per bug on that branch, in its pull request |
 | uncommitted changes | nowhere until they are committed: you are asked once |
 

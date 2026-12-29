@@ -172,16 +172,13 @@ def branch_name(root, run_id: str, finding: str) -> str:
 def enter_branch(root, run_id: str, finding: str, base: str) -> str:
     """Check out the branch of a fix, created at `base`; returns its name.
 
-    A branch of an earlier try that holds nothing `base` lacks is moved to `base` and used again.
-    Any other holds that try's commit, which the next fixer reads, so this try gets the next free
-    name.
+    An existing branch is left as it is, whatever it holds, and this try gets the next free name:
+    it may hold an earlier try's commit, which the next fixer reads, or be in use by another
+    worktree.
     """
     stem = name = branch_name(root, run_id, finding)
     attempt = 1
     while _succeeds(root, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}"):
-        if is_ancestor(root, f"refs/heads/{name}", base):
-            _git(root, "switch", "--quiet", "--force-create", name, base)
-            return name
         attempt += 1
         name = f"{stem}-{attempt}"
     _git(root, "switch", "--quiet", "--create", name, base)

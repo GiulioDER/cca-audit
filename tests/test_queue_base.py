@@ -238,19 +238,20 @@ def test_a_second_build_the_default_branch_overtakes_is_blocked(repo, origin):
         assert found["status"] == status
 
 
-def test_a_try_that_left_nothing_gives_its_branch_to_the_next_one(repo, origin):
-    """Red 2026-12-29: with `enter_branch` reusing a branch only when it is at `base`, the branch was
-    `cca/audit/F-1-2`; with the branch switched to and not moved, the start commit was the old one.
+def test_a_try_that_left_nothing_keeps_its_branch_and_the_next_one_gets_another(repo, origin):
+    """The next try starts from the default branch as it is then, on the next free name.
+
+    Red 2026-12-29 against 541dbca: the branch was `cca/audit/F-1`.
     """
-    audit(repo)
+    audited = audit(repo)
     start_fix(repo)
     run_close.abort("later", root=repo)
     git(repo, "switch", "-q", "master")
     moved = origin.commit("third.py", "z = 1\n")
     fix_queue.move(repo, "audit", "F-1", "pending")
     state = run_start.start("", "FIX", parent="audit", finding="F-1", run_id="again", root=repo)
-    assert (state.start_commit, entry(repo)["branch"]) == (moved, "cca/audit/F-1")
-    assert git(repo, "rev-parse", "cca/audit/F-1") == moved
+    assert (state.start_commit, entry(repo)["branch"]) == (moved, "cca/audit/F-1-2")
+    assert git(repo, "rev-parse", "cca/audit/F-1") == audited
 
 
 def old_entry(finding: str, status: str, **fields) -> dict:
