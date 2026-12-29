@@ -16,7 +16,7 @@ from conftest import (
     write_output,
 )
 
-from cca_checks import fix_queue, fix_runs
+from cca_checks import deferred_offer, fix_queue, fix_runs, run_close, run_record, run_start
 from cca_checks import pipeline_state as ps
 from cca_checks.fixaudit_record import caps
 from cca_checks.plugin.tools import cca_tautology_check as tc
@@ -28,23 +28,23 @@ def through_l26(repo, priorities, *, tier="STANDARD", run_id="audit", uncertain=
     total = len(priorities)
     confirmed = total - uncertain
     wanted = {finding_id(i): p for i, p in enumerate(priorities, 1)}
-    ps.start(tier, run_id=run_id, root=repo, **start)
-    ps.record("L1", output=write_output(repo), root=repo)
-    ps.record("L2", counts={"unique": total},
-              output=findings_output(repo, total, priorities=wanted), root=repo)
+    run_start.start(tier, run_id=run_id, root=repo, **start)
+    run_record.record("L1", output=write_output(repo), root=repo)
+    run_record.record("L2", counts={"unique": total},
+                      output=findings_output(repo, total, priorities=wanted), root=repo)
     if tier not in ("FAST", "LITE"):
         append_ledger(repo, run_id, confirmed)
         append_ledger(repo, run_id, uncertain, verdict="UNCERTAIN")
-    ps.record("L2.5", counts={"confirmed": confirmed, "fp": 0, "uncertain": uncertain,
-                              "duplicate": 0},
-              output=verdicts_output(repo, confirmed=confirmed, uncertain=uncertain), root=repo)
+    run_record.record("L2.5", counts={"confirmed": confirmed, "fp": 0, "uncertain": uncertain,
+                                      "duplicate": 0},
+                      output=verdicts_output(repo, confirmed=confirmed, uncertain=uncertain), root=repo)
     if tier not in ("FAST", "LITE"):
-        ps.record("L2.6", detail="0 cells", source="tool", root=repo)
+        run_record.record("L2.6", detail="0 cells", source="tool", root=repo)
 
 
 def plan(repo, *, to_fix=(), queue=(), deferred=()):
     """Record L3 with exactly these ids; the plan names `queue` like any other list."""
-    return ps.record(
+    return run_record.record(
         "L3", counts={"to_fix": len(to_fix), "queue": len(queue), "deferred": len(deferred)},
         output=write_output(repo, {"to_fix": list(to_fix), "queue": list(queue),
                                    "deferred": list(deferred)}), root=repo)
@@ -55,8 +55,8 @@ def closed_audit(repo, priorities=("P2",), *, queue=None, deferred=(), run_id="a
     through_l26(repo, priorities, run_id=run_id, **start)
     ids = [finding_id(i) for i in range(1, len(priorities) + 1)]
     plan(repo, queue=ids if queue is None else queue, deferred=deferred)
-    ps.record("L6", detail="APPROVED", root=repo)
-    ps.close(root=repo)
+    run_record.record("L6", detail="APPROVED", root=repo)
+    run_close.close(root=repo)
     return fix_queue.load(repo, run_id)
 
 
@@ -124,8 +124,8 @@ def test_an_audit_run_with_a_queue_owes_l6_and_no_fix_layer(git_repo):
     state = plan(git_repo, queue=["F-1", "F-2"])
     required = ps.required_layers(state, git_repo)
     assert "L6" in required and "L4" not in required and "L5" not in required
-    ps.record("L6", detail="APPROVED", root=git_repo)
-    ps.close(root=git_repo)
+    run_record.record("L6", detail="APPROVED", root=git_repo)
+    run_close.close(root=git_repo)
     queue = fix_queue.load(git_repo, "audit")
     assert queue is not None
     assert [(e["id"], e["priority"], e["status"]) for e in queue["entries"]] == [
@@ -154,10 +154,10 @@ def test_a_new_audit_is_refused_while_a_queue_has_pending_findings(git_repo):
     """Red proof: with `_refuse_over_open_queue` never refusing, `DID NOT RAISE RecordRefused`."""
     closed_audit(git_repo)
     with pytest.raises(ps.RecordRefused, match="audit-fix continue.*queue stop"):
-        ps.start("STANDARD", root=git_repo)
+        run_start.start("STANDARD", root=git_repo)
     for status in ("fixing", "committed", "waiting"):
         fix_queue.move(git_repo, "audit", "F-1", status)
-    assert ps.start("STANDARD", root=git_repo).mode == "DIFF"
+    assert run_start.start("STANDARD", root=git_repo).mode == "DIFF"
 
 
 def test_a_damaged_queue_refuses_a_new_audit_by_name(git_repo):
@@ -167,7 +167,7 @@ def test_a_damaged_queue_refuses_a_new_audit_by_name(git_repo):
     closed_audit(git_repo)
     fix_queue.path(git_repo, "audit").write_text("{", encoding="utf-8")
     with pytest.raises(ps.RecordRefused, match=r"audit/queue\.json"):
-        ps.start("STANDARD", root=git_repo)
+        run_start.start("STANDARD", root=git_repo)
 
 
 def test_the_fixer_may_not_edit_a_run_that_only_queues(git_repo):
@@ -184,30 +184,30 @@ def test_the_fixer_may_not_edit_a_run_that_only_queues(git_repo):
 def deferred_through_l26(repo, priorities):
     """A no-fix audit confirmed `priorities`; its deferred run confirms them again."""
     through_l26(repo, priorities, run_id="parent", no_fix=True)
-    ps.close(root=repo)
+    run_close.close(root=repo)
     ids = [finding_id(i) for i in range(1, len(priorities) + 1)]
     wanted = dict(zip(ids, priorities, strict=True))
-    ps.start("STANDARD", "DEFERRED", parent="parent", run_id="second", root=repo)
-    ps.record("L1", output=write_output(repo), root=repo)
-    ps.record("L2", counts={"unique": len(ids)},
-              output=findings_output(repo, len(ids), priorities=wanted), root=repo)
+    run_start.start("STANDARD", "DEFERRED", parent="parent", run_id="second", root=repo)
+    run_record.record("L1", output=write_output(repo), root=repo)
+    run_record.record("L2", counts={"unique": len(ids)},
+                      output=findings_output(repo, len(ids), priorities=wanted), root=repo)
     append_ledger(repo, "second", len(ids))
-    ps.record("L2.5", counts={"confirmed": len(ids), "fp": 0, "uncertain": 0, "duplicate": 0},
-              output=verdicts_output(repo, confirmed=len(ids)), root=repo)
-    ps.record("L2.6", detail="0 cells", source="tool", root=repo)
+    run_record.record("L2.5", counts={"confirmed": len(ids), "fp": 0, "uncertain": 0, "duplicate": 0},
+                      output=verdicts_output(repo, confirmed=len(ids)), root=repo)
+    run_record.record("L2.6", detail="0 cells", source="tool", root=repo)
 
 
 def fix_and_commit(repo, finding, *, message="fix"):
     """Edit app.py, record L4 to L6 for `finding`, and commit."""
     app = pathlib.Path(repo) / "app.py"
     app.write_text(app.read_text(encoding="utf-8") + f"# {finding}\n", encoding="utf-8")
-    ps.record("L4", fixes=1, output=write_output(repo, [{"fix_id": "FIX-0", "finding": finding}]),
-              root=repo)
-    ps.record("L5", detail="green", test_cmds=["python -m pytest -q"], root=repo)
-    ps.record("L5.4", detail="fix audit", source="tool", root=repo)
-    ps.record("L5.5", detail="all SAFE", root=repo)
-    ps.record("L5.6", detail="1 RED", source="tool", root=repo)
-    ps.record("L6", detail="APPROVED", root=repo)
+    run_record.record("L4", fixes=1, output=write_output(repo, [{"fix_id": "FIX-0", "finding": finding}]),
+                      root=repo)
+    run_record.record("L5", detail="green", test_cmds=["python -m pytest -q"], root=repo)
+    run_record.record("L5.4", detail="fix audit", source="tool", root=repo)
+    run_record.record("L5.5", detail="all SAFE", root=repo)
+    run_record.record("L5.6", detail="1 RED", source="tool", root=repo)
+    run_record.record("L6", detail="APPROVED", root=repo)
     git(repo, "commit", "-qam", message)
     return git(repo, "rev-parse", "HEAD")
 
@@ -226,7 +226,7 @@ def test_a_deferred_run_fixes_its_p3_and_queues_the_rest(git_repo):
         plan(git_repo, to_fix=["F-1", "F-2"])
     plan(git_repo, to_fix=["F-2"], queue=["F-1"])
     commit = fix_and_commit(git_repo, "F-2")
-    ps.close(root=git_repo)
+    run_close.close(root=git_repo)
     queue = fix_queue.load(git_repo, "second")
     assert queue is not None
     assert [(e["id"], e["status"], e["commit"], e["fix_run"]) for e in queue["entries"]] == [
@@ -239,8 +239,8 @@ def test_a_deferred_run_that_committed_nothing_has_no_p3_entry(git_repo):
     """
     deferred_through_l26(git_repo, ["P2"])
     plan(git_repo, queue=["F-1"])
-    ps.record("L6", detail="APPROVED", root=git_repo)
-    ps.close(root=git_repo)
+    run_record.record("L6", detail="APPROVED", root=git_repo)
+    run_close.close(root=git_repo)
     queue = fix_queue.load(git_repo, "second")
     assert queue is not None and [e["id"] for e in queue["entries"]] == ["F-1"]
 
@@ -256,14 +256,14 @@ def publish(repo) -> str:
 
 
 def start_fix(repo, finding="F-1", *, parent="audit", **over):
-    return ps.start("", "FIX", parent=parent, finding=finding, run_id=f"fix-{finding}", root=repo,
-                    **over)
+    return run_start.start("", "FIX", parent=parent, finding=finding, run_id=f"fix-{finding}", root=repo,
+                           **over)
 
 
 def commit_fix(repo, finding) -> str:
     """The open fix run of `finding`, fixed, committed and closed."""
     sha = fix_and_commit(repo, finding)
-    ps.close(root=repo)
+    run_close.close(root=repo)
     return sha
 
 
@@ -304,8 +304,8 @@ def test_a_changed_file_owes_a_new_verdict_and_then_the_plan_follows(git_repo):
     state = start_fix(git_repo)
     assert set(state.layers) == {"L1", "L2"}
     append_ledger(git_repo, "fix-F-1", 1)
-    state = ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0},
-                      output=verdicts_output(git_repo, confirmed=1), root=git_repo)
+    state = run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0},
+                              output=verdicts_output(git_repo, confirmed=1), root=git_repo)
     assert state.layers["L3"]["counts"] == {"to_fix": 1}
     assert ps.core.next_owed(state.to_json(), ps.current_tree(state, git_repo)) == "L4"
 
@@ -321,9 +321,9 @@ def test_a_finding_whose_code_moved_on_gets_stale_and_no_plan(git_repo):
     publish(git_repo)
     start_fix(git_repo)
     append_ledger(git_repo, "fix-F-1", 1, verdict="STALE")
-    state = ps.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0,
-                                      "stale": 1},
-                      output=verdicts_output(git_repo, stale=1), root=git_repo)
+    state = run_record.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0,
+                                              "stale": 1},
+                              output=verdicts_output(git_repo, stale=1), root=git_repo)
     assert "L3" not in state.layers
 
 
@@ -332,7 +332,7 @@ def test_the_carried_layers_are_not_recorded_by_hand(git_repo):
     closed_audit(git_repo)
     start_fix(git_repo)
     with pytest.raises(ps.RecordRefused, match="carried over from audit run audit"):
-        ps.record("L2", counts={"unique": 1}, output=findings_output(git_repo, 1), root=git_repo)
+        run_record.record("L2", counts={"unique": 1}, output=findings_output(git_repo, 1), root=git_repo)
 
 
 @pytest.mark.parametrize("spoil, finding, why", [
@@ -395,14 +395,14 @@ def test_work_never_lands_on_the_branch_of_an_earlier_fix(git_repo):
     start_fix(git_repo)
     commit_fix(git_repo, "F-1")
     with pytest.raises(ps.RecordRefused, match="git switch master"):
-        ps.start("STANDARD", run_id="again", root=git_repo)
-    ps.start("STANDARD", run_id="look", no_fix=True, root=git_repo)
-    ps.abort("only looking", root=git_repo)
+        run_start.start("STANDARD", run_id="again", root=git_repo)
+    run_start.start("STANDARD", run_id="look", no_fix=True, root=git_repo)
+    run_close.abort("only looking", root=git_repo)
     git(git_repo, "switch", "-q", "master")
     closed_audit(git_repo, ["P2"], run_id="again")
     git(git_repo, "switch", "-q", "cca/audit/F-1")
     with pytest.raises(ps.RecordRefused, match="git switch master"):
-        ps.start("", "FIX", parent="again", finding="F-1", run_id="second", root=git_repo)
+        run_start.start("", "FIX", parent="again", finding="F-1", run_id="second", root=git_repo)
 
 
 def test_no_pr_given_when_a_queue_is_continued_keeps_its_fixes_local(git_repo):
@@ -428,7 +428,7 @@ def test_a_finding_id_git_cannot_name_a_branch_by_is_refused(git_repo):
     fix_queue.create(git_repo, "audit", [{"id": "a..b", "priority": "P2"}], no_pr=False,
                      owner_session=None)
     with pytest.raises(ps.RecordRefused, match=r"'a\.\.b' cannot name a git branch"):
-        ps.start("", "FIX", parent="audit", finding="a..b", root=git_repo)
+        run_start.start("", "FIX", parent="audit", finding="a..b", root=git_repo)
     assert git(git_repo, "branch", "--list") == "* master"
 
 
@@ -455,7 +455,7 @@ def test_a_fix_run_whose_state_was_lost_can_be_started_again(git_repo):
     closed_audit(git_repo)
     start_fix(git_repo)
     ps.state_path(git_repo).unlink()
-    state = ps.start("", "FIX", parent="audit", finding="F-1", run_id="again", root=git_repo)
+    state = run_start.start("", "FIX", parent="audit", finding="F-1", run_id="again", root=git_repo)
     assert state.run_id == "again"
 
 
@@ -463,9 +463,9 @@ def test_a_fix_run_takes_the_tier_of_its_audit(git_repo):
     """Red 2026-12-25: with the comparison in `tier_of` disabled, `DID NOT RAISE`."""
     closed_audit(git_repo)
     with pytest.raises(ps.RecordRefused, match="takes the tier of its audit run, STANDARD"):
-        ps.start("DEEP", "FIX", parent="audit", finding="F-1", root=git_repo)
+        run_start.start("DEEP", "FIX", parent="audit", finding="F-1", root=git_repo)
     with pytest.raises(ps.RecordRefused, match="--finding"):
-        ps.start("DEEP", "HUNT", finding="F-1", root=git_repo)
+        run_start.start("DEEP", "HUNT", finding="F-1", root=git_repo)
 
 
 def test_a_deferred_run_makes_its_p3_commit_on_a_branch_of_its_own(git_repo):
@@ -475,7 +475,7 @@ def test_a_deferred_run_makes_its_p3_commit_on_a_branch_of_its_own(git_repo):
     assert git(git_repo, "branch", "--show-current") == "master"
     plan(git_repo, to_fix=["F-2"], queue=["F-1"])
     fix_and_commit(git_repo, "F-2")
-    ps.close(root=git_repo)
+    run_close.close(root=git_repo)
     queue = fix_queue.load(git_repo, "second")
     assert queue is not None
     assert (queue["landing"], queue["base"], queue["start_branch"]) == ("pr", base, "master")
@@ -486,10 +486,10 @@ def test_a_deferred_run_makes_its_p3_commit_on_a_branch_of_its_own(git_repo):
 def test_a_deferred_run_does_not_start_over_uncommitted_work(git_repo):
     """Red 2026-12-25: with the check removed from `landing_of_deferred`, `DID NOT RAISE`."""
     through_l26(git_repo, ["P3"], run_id="parent", no_fix=True)
-    ps.close(root=git_repo)
+    run_close.close(root=git_repo)
     (git_repo / "app.py").write_text("x = 3\n", encoding="utf-8")
     with pytest.raises(ps.RecordRefused, match=r"uncommitted changes \(app\.py\)"):
-        ps.start("STANDARD", "DEFERRED", parent="parent", root=git_repo)
+        run_start.start("STANDARD", "DEFERRED", parent="parent", root=git_repo)
 
 
 # --- finishing a fix run ----------------------------------------------------------------------
@@ -501,8 +501,8 @@ def edit(repo, text="# half a fix\n") -> None:
 
 
 def record_l4(repo, *findings):
-    return ps.record("L4", fixes=1, output=write_output(
-        repo, [{"fix_id": f"FIX-{n}", "finding": f} for n, f in enumerate(findings)]), root=repo)
+    return run_record.record("L4", fixes=1, output=write_output(
+                repo, [{"fix_id": f"FIX-{n}", "finding": f} for n, f in enumerate(findings)]), root=repo)
 
 
 def entry(repo, finding="F-1", run_id="audit") -> dict:
@@ -519,7 +519,7 @@ def park(repo, finding="F-1") -> None:
                   attempts=PARKED_ATTEMPTS)
     fix_runs.end("parked", "3 cycles", root=repo)
     git(repo, "checkout", "--", "app.py")
-    ps.close(root=repo)
+    run_close.close(root=repo)
 
 
 def test_l4_may_not_answer_another_finding(git_repo):
@@ -555,9 +555,9 @@ def test_l5_keeps_the_commands_it_ran(git_repo):
     edit(git_repo)
     record_l4(git_repo, "F-1")
     with pytest.raises(ps.RecordRefused, match="needs --test-cmd"):
-        ps.record("L5", root=git_repo)
-    state = ps.record("L5", test_cmds=["python -m pytest 'tests/a b.py'", r"pytest tests\test_a.py"],
-                      root=git_repo)
+        run_record.record("L5", root=git_repo)
+    state = run_record.record("L5", test_cmds=["python -m pytest 'tests/a b.py'", r"pytest tests\test_a.py"],
+                              root=git_repo)
     assert state.layers["L5"]["test_cmds"] == [["python", "-m", "pytest", "tests/a b.py"],
                                                ["pytest", r"tests\test_a.py"]]
 
@@ -575,7 +575,7 @@ def test_close_needs_exactly_one_commit(git_repo, commits):
     else:
         git(git_repo, "commit", "-q", "--allow-empty", "-m", "and another")
     with pytest.raises(ps.RecordRefused, match=f"it made {commits} commits since .* must make 1"):
-        ps.close(root=git_repo)
+        run_close.close(root=git_repo)
     assert entry(git_repo)["status"] == "fixing"
 
 
@@ -590,7 +590,7 @@ def test_close_refuses_a_commit_made_on_another_branch(git_repo):
     git(git_repo, "switch", "-qc", "elsewhere")
     fix_and_commit(git_repo, "F-1")
     with pytest.raises(ps.RecordRefused, match="elsewhere is checked out, not cca/audit/F-1"):
-        ps.close(root=git_repo)
+        run_close.close(root=git_repo)
     assert entry(git_repo)["status"] == "fixing"
 
 
@@ -606,7 +606,7 @@ def test_close_refuses_a_commit_that_rewrote_the_one_before(git_repo):
     git(git_repo, "reset", "-q", "--soft", "HEAD~1")
     git(git_repo, "commit", "-q", "--amend", "-m", "both")
     with pytest.raises(ps.RecordRefused, match="no longer holds .* it started from"):
-        ps.close(root=git_repo)
+        run_close.close(root=git_repo)
     assert entry(git_repo)["status"] == "fixing"
 
 
@@ -661,13 +661,13 @@ def test_an_ended_run_closes_once_the_fix_is_reverted(git_repo):
     record_l4(git_repo, "F-1")
     state = fix_runs.end("blocked", "the architect said BLOCKED", root=git_repo)
     with pytest.raises(ps.RecordRefused, match=r"revert what is left.*app\.py"):
-        ps.close(root=git_repo)
+        run_close.close(root=git_repo)
     with pytest.raises(ps.RecordRefused, match="ended without a fix"):
-        ps.record("L5", test_cmds=["pytest"], root=git_repo)
+        run_record.record("L5", test_cmds=["pytest"], root=git_repo)
     git(git_repo, "checkout", "--", "app.py")
     decision = ps.verify_commit_allowed(state, git_repo)
     assert not decision.allowed and "nothing to commit" in decision.reasons[0]
-    ps.close(root=git_repo)
+    run_close.close(root=git_repo)
     assert (entry(git_repo)["status"], entry(git_repo)["reason"]) == (
         "blocked", "the architect said BLOCKED")
 
@@ -694,11 +694,11 @@ def test_only_a_new_verdict_drops_a_finding(git_repo):
     with pytest.raises(ps.RecordRefused, match="dropped only when L2.5"):
         fix_runs.end("dropped", "gone", root=git_repo)
     append_ledger(git_repo, "fix-F-1", 1, verdict="STALE")
-    ps.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0,
-                              "stale": 1}, output=verdicts_output(git_repo, stale=1),
-              root=git_repo)
+    run_record.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0,
+                                      "stale": 1}, output=verdicts_output(git_repo, stale=1),
+                      root=git_repo)
     fix_runs.end("dropped", "the line is gone", root=git_repo)
-    ps.close(root=git_repo)
+    run_close.close(root=git_repo)
     assert entry(git_repo)["status"] == "dropped"
 
 
@@ -706,7 +706,7 @@ def test_aborting_a_fix_run_skips_its_finding(git_repo):
     """Red 2026-12-25: with the queue update removed from `abort`, the finding stayed `fixing`."""
     closed_audit(git_repo, ["P2", "P2"])
     start_fix(git_repo)
-    ps.abort("the tests need a database", root=git_repo)
+    run_close.abort("the tests need a database", root=git_repo)
     assert (entry(git_repo)["status"], entry(git_repo)["reason"]) == (
         "skipped", "the tests need a database")
     following = fix_queue.next_pending(fix_queue.required(git_repo, "audit"))
@@ -718,7 +718,7 @@ def test_a_damaged_queue_does_not_stop_an_abort(git_repo, capsys):
     closed_audit(git_repo)
     start_fix(git_repo)
     fix_queue.path(git_repo, "audit").write_text("{", encoding="utf-8")
-    log = ps.abort("give up", root=git_repo)
+    log = run_close.abort("give up", root=git_repo)
     assert log is not None and "fix queue not updated" in log.read_text(encoding="utf-8")
     assert "warning: the fix queue was not updated" in capsys.readouterr().err
 
@@ -735,7 +735,7 @@ def test_a_parked_finding_stays_in_the_queue_and_gets_one_more_cycle(git_repo):
                          .read_text(encoding="utf-8"))
     assert summary["pool"] == [] and summary["prior_attempts"] == {}
     fix_queue.move(git_repo, "audit", "F-1", "pending")
-    ps.start("", "FIX", parent="audit", finding="F-1", run_id="retry", root=git_repo)
+    run_start.start("", "FIX", parent="audit", finding="F-1", run_id="retry", root=git_repo)
     assert caps(git_repo, "retry") == {"F-1": 1}
 
 
@@ -752,7 +752,7 @@ def test_a_carried_finding_is_looked_up_in_the_audits_ledger_rows(git_repo, monk
                                      "priority": given, "verdict": "CONFIRMED"}) + "\n")
     if priority == "P2":
         start_fix(git_repo, "F-2")
-        ps.abort("not this one", root=git_repo)
+        run_close.abort("not this one", root=git_repo)
     start_fix(git_repo)
     monkeypatch.chdir(git_repo)
     assert tc._planned_p1() == owed
@@ -774,7 +774,7 @@ def test_no_deferred_pass_is_offered_while_a_queue_is_unfinished(git_repo):
     """Red 2026-12-25: with the queue check removed from `deferred_report`, the pass was offered.
     """
     closed_audit(git_repo, ["P2", "P3"], queue=["F-1"], deferred=["F-2"])
-    offer = ps.deferred_report(root=git_repo)
+    offer = deferred_offer.deferred_report(root=git_repo)
     assert offer.run_id == "audit" and offer.offered is False
     assert "/audit-fix continue" in offer.reasons[0]
 
@@ -786,6 +786,6 @@ def test_the_newest_run_offered_is_never_a_fix_run(git_repo):
     closed_audit(git_repo, ["P2", "P3"], queue=["F-1"], deferred=["F-2"])
     start_fix(git_repo)
     commit_fix(git_repo, "F-1")
-    offer = ps.deferred_report(root=git_repo)
+    offer = deferred_offer.deferred_report(root=git_repo)
     assert offer.run_id == "audit" and offer.offered is True
-    assert "fix run defers nothing" in ps.deferred_report("fix-F-1", root=git_repo).reasons[0]
+    assert "fix run defers nothing" in deferred_offer.deferred_report("fix-F-1", root=git_repo).reasons[0]

@@ -11,7 +11,7 @@ from conftest import write_output
 from test_fix_runs import closed_audit, git, start_fix
 
 from cca_checks import pipeline_state as ps
-from cca_checks import toolpath
+from cca_checks import run_record, toolpath
 from cca_checks.__main__ import main
 from cca_checks.toolpath import tool_unavailable_reason
 
@@ -455,12 +455,12 @@ def test_interrupted_l5_keeps_previous_pyright_receipt(git_repo, monkeypatch):
     closed_audit(repo, no_pr=True, base="HEAD~1")
     start_fix(repo)
     _put(repo, "app.py", "value = 3\n")
-    ps.record("L4", fixes=1, output=write_output(repo, [{"fix_id": "FIX-0", "finding": "F-1"}]),
-              root=repo)
+    run_record.record("L4", fixes=1, output=write_output(repo, [{"fix_id": "FIX-0", "finding": "F-1"}]),
+                      root=repo)
     monkeypatch.setattr(pyright_pilot, "_compare", lambda *_: {"status": "complete"})
 
     def record_l5():
-        state = ps.record("L5", root=repo, test_cmds=["python -m pytest -q"], pyright_advisory=True)
+        state = run_record.record("L5", root=repo, test_cmds=["python -m pytest -q"], pyright_advisory=True)
         return state.layers["L5"]
 
     first = record_l5()
@@ -502,8 +502,8 @@ def test_l5_type_regressions_are_advisory_and_use_prefix_tree(git_repo, capsys):
     closed_audit(repo, no_pr=True, base="HEAD~1")
     run = start_fix(repo)
     _put(repo, "app.py", "\n" + debt + valid.replace("return 1", "return 'regressed'"))
-    ps.record("L4", fixes=1, output=write_output(repo, [{"fix_id": "FIX-0", "finding": "F-1"}]),
-              root=repo)
+    run_record.record("L4", fixes=1, output=write_output(repo, [{"fix_id": "FIX-0", "finding": "F-1"}]),
+                      root=repo)
     args = ["pipeline", "record", "L5", "--root", str(repo), "--detail", "fixture tests green",
             "--test-cmd", "python -m pytest -q"]
     if not baseline:

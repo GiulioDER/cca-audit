@@ -29,37 +29,37 @@ from conftest import (
     write_output,
 )
 
-from cca_checks import deferred
+from cca_checks import deferred, deferred_offer, run_close, run_pause, run_record, run_start
 from cca_checks import pipeline_state as ps
 
 
 def _through_l3(repo, tier, *, confirmed=1, no_fix=False):
-    state = ps.start(tier, no_fix=no_fix, root=repo)
-    ps.record("L1", detail="6 auditors", output=write_output(repo), root=repo)
-    ps.record("L2", counts={"unique": confirmed}, output=findings_output(repo, confirmed),
-              root=repo)
+    state = run_start.start(tier, no_fix=no_fix, root=repo)
+    run_record.record("L1", detail="6 auditors", output=write_output(repo), root=repo)
+    run_record.record("L2", counts={"unique": confirmed}, output=findings_output(repo, confirmed),
+                      root=repo)
     if tier != "FAST":
         append_ledger(repo, state.run_id, confirmed)
-    ps.record("L2.5", counts={"confirmed": confirmed, "fp": 0, "uncertain": 0,
-                              "duplicate": 0},
-              output=verdicts_output(repo, confirmed=confirmed), root=repo)
+    run_record.record("L2.5", counts={"confirmed": confirmed, "fp": 0, "uncertain": 0,
+                                      "duplicate": 0},
+                      output=verdicts_output(repo, confirmed=confirmed), root=repo)
     if tier != "FAST":
-        ps.record("L2.6", detail="0 cells", source="tool", root=repo)
+        run_record.record("L2.6", detail="0 cells", source="tool", root=repo)
     if not no_fix:
-        ps.record("L3", counts={"to_fix": confirmed},
-                  output=plan_output(repo, to_fix=confirmed), root=repo)
+        run_record.record("L3", counts={"to_fix": confirmed},
+                          output=plan_output(repo, to_fix=confirmed), root=repo)
     return state
 
 
 def _fix_through_l6(repo, tier, verdict="APPROVED"):
     (repo / "app.py").write_text("x = 2\n", encoding="utf-8")
-    ps.record("L4", fixes=1, output=write_output(repo), root=repo)
-    ps.record("L5", detail="green", root=repo)
-    ps.record("L5.4", detail="fix audit", source="tool", root=repo)
+    run_record.record("L4", fixes=1, output=write_output(repo), root=repo)
+    run_record.record("L5", detail="green", root=repo)
+    run_record.record("L5.4", detail="fix audit", source="tool", root=repo)
     if tier != "FAST":
-        ps.record("L5.5", detail="all SAFE", root=repo)
-        ps.record("L5.6", detail="1 RED", source="tool", root=repo)
-    return ps.record("L6", detail=verdict, root=repo)
+        run_record.record("L5.5", detail="all SAFE", root=repo)
+        run_record.record("L5.6", detail="1 RED", source="tool", root=repo)
+    return run_record.record("L6", detail=verdict, root=repo)
 
 
 def test_no_run_open_allows_any_commit(git_repo):
@@ -68,7 +68,7 @@ def test_no_run_open_allows_any_commit(git_repo):
 
 
 def test_start_records_schema_and_the_base_tree(git_repo):
-    state = ps.start("DEEP", root=git_repo)
+    state = run_start.start("DEEP", root=git_repo)
     raw = json.loads(ps.state_path(git_repo).read_text(encoding="utf-8"))
     assert raw["schema"] == 2 and raw["base_tree"] and raw["seq"] == 0
     assert state.base_tree == raw["base_tree"]
@@ -80,7 +80,7 @@ def test_a_full_run_with_fixes_may_commit_and_close(git_repo, tier):
     state = _fix_through_l6(git_repo, tier)
     assert ps.verify_commit_allowed(state, root=git_repo).allowed
     subprocess.run(["git", "-C", str(git_repo), "commit", "-qam", "fix"], check=True)
-    assert ps.close(root=git_repo) is not None
+    assert run_close.close(root=git_repo) is not None
 
 
 def test_close_after_the_commit_succeeds(git_repo):
@@ -92,16 +92,16 @@ def test_close_after_the_commit_succeeds(git_repo):
     _through_l3(git_repo, "STANDARD")
     _fix_through_l6(git_repo, "STANDARD")
     subprocess.run(["git", "-C", str(git_repo), "commit", "-qam", "fix"], check=True)
-    assert ps.close(root=git_repo) is not None
+    assert run_close.close(root=git_repo) is not None
     assert ps.load(git_repo) is None
 
 
 def test_a_zero_fix_run_needs_l3_and_l6_but_not_the_fix_layers(git_repo):
     _through_l3(git_repo, "STANDARD", confirmed=0)
-    state = ps.record("L6", detail="APPROVED", root=git_repo)
+    state = run_record.record("L6", detail="APPROVED", root=git_repo)
     assert set(ps.required_layers(state, root=git_repo)) == {"L1", "L2", "L2.5", "L2.6",
                                                             "L3", "L6"}
-    assert ps.close(root=git_repo) is not None
+    assert run_close.close(root=git_repo) is not None
 
 
 def test_a_no_fix_run_can_close_after_verification(git_repo):
@@ -111,7 +111,7 @@ def test_a_no_fix_run_can_close_after_verification(git_repo):
     `assert ps.close(root=git_repo) is not None` (RecordRefused: L3 has no verdict).
     """
     _through_l3(git_repo, "DEEP", no_fix=True)
-    assert ps.close(root=git_repo) is not None
+    assert run_close.close(root=git_repo) is not None
 
 
 def test_l6_before_its_predecessors_is_refused_at_record_time(git_repo):
@@ -121,20 +121,20 @@ def test_l6_before_its_predecessors_is_refused_at_record_time(git_repo):
     pytest.raises (DID NOT RAISE RecordRefused). The baseline cannot prove it: the
     symbol RecordRefused does not exist there.
     """
-    ps.start("FAST", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
+    run_start.start("FAST", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
     with pytest.raises(ps.RecordRefused, match="L3"):
-        ps.record("L6", detail="APPROVED", root=git_repo)
+        run_record.record("L6", detail="APPROVED", root=git_repo)
 
 
 def test_tool_layers_cannot_be_recorded_from_the_cli_source(git_repo):
     _through_l3(git_repo, "STANDARD")
     (git_repo / "app.py").write_text("x = 2\n", encoding="utf-8")
-    ps.record("L4", fixes=1, output=write_output(git_repo), root=git_repo)
-    ps.record("L5", root=git_repo)
+    run_record.record("L4", fixes=1, output=write_output(git_repo), root=git_repo)
+    run_record.record("L5", root=git_repo)
     # The refusal names the packaged command since 0.11, not the script under .claude/tools/.
     with pytest.raises(ps.RecordRefused, match="cca_checks tautology verify"):
-        ps.record("L5.6", detail="1 RED", root=git_repo)
+        run_record.record("L5.6", detail="1 RED", root=git_repo)
 
 
 def test_l2_5_counts_must_account_for_every_unique_finding(git_repo):
@@ -143,12 +143,12 @@ def test_l2_5_counts_must_account_for_every_unique_finding(git_repo):
     Red 2026-10-10: `if unique is not None and total != unique` replaced by `if False`;
     failed at pytest.raises (DID NOT RAISE RecordRefused).
     """
-    ps.start("FAST", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
-    ps.record("L2", counts={"unique": 3}, output=findings_output(git_repo, 3), root=git_repo)
+    run_start.start("FAST", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
+    run_record.record("L2", counts={"unique": 3}, output=findings_output(git_repo, 3), root=git_repo)
     with pytest.raises(ps.RecordRefused, match="3 unique"):
-        ps.record("L2.5", counts={"confirmed": 1, "fp": 1, "uncertain": 0, "duplicate": 0},
-                  output=verdicts_output(git_repo, confirmed=1, fp=1), root=git_repo)
+        run_record.record("L2.5", counts={"confirmed": 1, "fp": 1, "uncertain": 0, "duplicate": 0},
+                          output=verdicts_output(git_repo, confirmed=1, fp=1), root=git_repo)
 
 
 def test_ledger_must_hold_one_row_per_verdict(git_repo):
@@ -157,13 +157,13 @@ def test_ledger_must_hold_one_row_per_verdict(git_repo):
     Red 2026-10-10: `if rows != total` replaced by `if False`; failed at pytest.raises
     (DID NOT RAISE RecordRefused).
     """
-    state = ps.start("STANDARD", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
-    ps.record("L2", counts={"unique": 2}, output=findings_output(git_repo, 2), root=git_repo)
+    state = run_start.start("STANDARD", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
+    run_record.record("L2", counts={"unique": 2}, output=findings_output(git_repo, 2), root=git_repo)
     append_ledger(git_repo, state.run_id, 1)
     with pytest.raises(ps.RecordRefused, match="ledger holds 1"):
-        ps.record("L2.5", counts={"confirmed": 2, "fp": 0, "uncertain": 0, "duplicate": 0},
-                  output=verdicts_output(git_repo, confirmed=2), root=git_repo)
+        run_record.record("L2.5", counts={"confirmed": 2, "fp": 0, "uncertain": 0, "duplicate": 0},
+                          output=verdicts_output(git_repo, confirmed=2), root=git_repo)
 
 
 def test_ledger_count_ignores_outcome_rows(git_repo):
@@ -172,37 +172,37 @@ def test_ledger_count_ignores_outcome_rows(git_repo):
     Red 2026-10-10: `"verdict" in row` dropped from _ledger_rows; failed at the L2.5
     record call (RecordRefused: ledger holds 4 rows, 2 expected).
     """
-    state = ps.start("STANDARD", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
-    ps.record("L2", counts={"unique": 2}, output=findings_output(git_repo, 2), root=git_repo)
+    state = run_start.start("STANDARD", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
+    run_record.record("L2", counts={"unique": 2}, output=findings_output(git_repo, 2), root=git_repo)
     append_ledger(git_repo, state.run_id, 2, outcome_rows=2)
-    ps.record("L2.5", counts={"confirmed": 2, "fp": 0, "uncertain": 0, "duplicate": 0},
-              output=verdicts_output(git_repo, confirmed=2), root=git_repo)
+    run_record.record("L2.5", counts={"confirmed": 2, "fp": 0, "uncertain": 0, "duplicate": 0},
+                      output=verdicts_output(git_repo, confirmed=2), root=git_repo)
 
 
 def test_missing_count_flags_are_refused(git_repo):
-    ps.start("FAST", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
+    run_start.start("FAST", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
     with pytest.raises(ps.RecordRefused, match="--unique"):
-        ps.record("L2", output=findings_output(git_repo), root=git_repo)
+        run_record.record("L2", output=findings_output(git_repo), root=git_repo)
 
 
 def test_l3_cannot_plan_more_fixes_than_were_confirmed(git_repo):
-    ps.start("FAST", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
-    ps.record("L2", counts={"unique": 1}, output=findings_output(git_repo, 1), root=git_repo)
-    ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0},
-              output=verdicts_output(git_repo, confirmed=1), root=git_repo)
+    run_start.start("FAST", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
+    run_record.record("L2", counts={"unique": 1}, output=findings_output(git_repo, 1), root=git_repo)
+    run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0},
+                      output=verdicts_output(git_repo, confirmed=1), root=git_repo)
     with pytest.raises(ps.RecordRefused, match="--to-fix"):
-        ps.record("L3", counts={"to_fix": 2}, output=plan_output(git_repo, to_fix=2),
-                  root=git_repo)
+        run_record.record("L3", counts={"to_fix": 2}, output=plan_output(git_repo, to_fix=2),
+                          root=git_repo)
 
 
 def test_a_hunt_that_failed_viability_cannot_start_auditing(git_repo):
-    ps.start("DEEP", mode="HUNT", root=git_repo)
-    ps.record("L0.4", detail="REJECT", root=git_repo)
+    run_start.start("DEEP", mode="HUNT", root=git_repo)
+    run_record.record("L0.4", detail="REJECT", root=git_repo)
     with pytest.raises(ps.RecordRefused, match="PASS"):
-        ps.record("L1", output=write_output(git_repo), root=git_repo)
+        run_record.record("L1", output=write_output(git_repo), root=git_repo)
 
 
 def test_layers_alone_do_not_pass_without_an_approving_verdict(git_repo):
@@ -239,11 +239,11 @@ def test_a_second_start_is_refused_and_the_first_run_survives(git_repo):
     Red 2026-10-10: baseline a8d7445 (second start succeeds); failed at
     `pytest.raises(ps.RecordRefused)` (DID NOT RAISE).
     """
-    first = ps.start("DEEP", mode="HUNT", root=git_repo)
-    ps.record("L0.4", root=git_repo)
+    first = run_start.start("DEEP", mode="HUNT", root=git_repo)
+    run_record.record("L0.4", root=git_repo)
     (git_repo / "app.py").write_text("x = 2\n", encoding="utf-8")
     with pytest.raises(ps.RecordRefused, match="pipeline abort"):
-        ps.start("FAST", root=git_repo)
+        run_start.start("FAST", root=git_repo)
     kept = ps.load(git_repo)
     assert kept.run_id == first.run_id and kept.mode == "HUNT" and kept.tier == "DEEP"
     assert kept.base_tree == first.base_tree and "L0.4" in kept.layers
@@ -251,26 +251,26 @@ def test_a_second_start_is_refused_and_the_first_run_survives(git_repo):
     path = ps.state_path(git_repo)
     path.write_text("{not json", encoding="utf-8")
     with pytest.raises(ps.RecordRefused, match="pipeline abort"):
-        ps.start("FAST", root=git_repo)
+        run_start.start("FAST", root=git_repo)
     assert path.read_text(encoding="utf-8") == "{not json"
 
 
 def test_unknown_tier_and_layer_are_refused(git_repo):
     with pytest.raises(ValueError):
-        ps.start("THOROUGH", root=git_repo)
-    ps.start("DEEP", root=git_repo)
+        run_start.start("THOROUGH", root=git_repo)
+    run_start.start("DEEP", root=git_repo)
     with pytest.raises(ValueError):
-        ps.record("L2_5", root=git_repo)
+        run_record.record("L2_5", root=git_repo)
 
 
 def test_recording_without_an_open_run_is_an_error(tmp_path):
     with pytest.raises(ValueError):
-        ps.record("L1", output=write_output(tmp_path), root=tmp_path)
+        run_record.record("L1", output=write_output(tmp_path), root=tmp_path)
 
 
 def test_abort_clears_the_block_and_leaves_a_dated_trail(git_repo):
-    ps.start("DEEP", root=git_repo)
-    log = ps.abort("unrelated hotfix", root=git_repo)
+    run_start.start("DEEP", root=git_repo)
+    log = run_close.abort("unrelated hotfix", root=git_repo)
     assert ps.load(git_repo) is None
     text = log.read_text(encoding="utf-8")
     assert "ABORTED" in text and "unrelated hotfix" in text
@@ -280,7 +280,7 @@ def test_abort_works_even_on_an_unparseable_state(tmp_path):
     path = ps.state_path(tmp_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("{{{", encoding="utf-8")
-    assert ps.abort("corrupt state", root=tmp_path) is not None
+    assert run_close.abort("corrupt state", root=tmp_path) is not None
     assert not path.exists()
 
 
@@ -295,7 +295,7 @@ def test_a_legacy_state_round_trips_without_gaining_a_schema(git_repo):
     path.write_text(json.dumps({"run_id": "old", "tier": "FAST", "mode": "DIFF",
                                 "no_fix": False, "fixes_applied": 0, "layers": {}}),
                     encoding="utf-8")
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
     raw = json.loads(path.read_text(encoding="utf-8"))
     assert raw.get("schema", 1) != 2
 
@@ -309,10 +309,10 @@ def test_record_l2_without_an_output_file_is_refused(git_repo):
     became `if layer in OUTPUT_LAYERS and output is not None:`; failed at
     `pytest.raises(ps.RecordRefused, match="L2 needs --output")` (DID NOT RAISE).
     """
-    ps.start("FAST", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
+    run_start.start("FAST", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
     with pytest.raises(ps.RecordRefused, match="L2 needs --output"):
-        ps.record("L2", counts={"unique": 0}, root=git_repo)
+        run_record.record("L2", counts={"unique": 0}, root=git_repo)
     assert "L2" not in ps.load(git_repo).layers
 
 
@@ -322,16 +322,16 @@ def test_record_l2_with_an_output_that_is_not_json_is_refused(git_repo):
     Red 2026-10-11: mutation `json.loads(data)` removed from `_read_output`; failed at
     `pytest.raises(ps.RecordRefused, match="not readable JSON")` (DID NOT RAISE).
     """
-    ps.start("FAST", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
+    run_start.start("FAST", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
     bad = pathlib.Path(write_output(git_repo))
     bad.write_text("{not json", encoding="utf-8")
     with pytest.raises(ps.RecordRefused, match="not readable JSON") as info:
-        ps.record("L2", counts={"unique": 0}, output=bad, root=git_repo)
+        run_record.record("L2", counts={"unique": 0}, output=bad, root=git_repo)
     assert "consolidated unique findings" in str(info.value)
     with pytest.raises(ps.RecordRefused, match="does not exist"):
-        ps.record("L2", counts={"unique": 0}, output=bad.with_name("absent.json"),
-                  root=git_repo)
+        run_record.record("L2", counts={"unique": 0}, output=bad.with_name("absent.json"),
+                          root=git_repo)
     assert "L2" not in ps.load(git_repo).layers
 
 
@@ -341,12 +341,12 @@ def test_record_l2_copies_a_valid_output_into_the_run_and_names_it(git_repo):
     Red 2026-10-11: mutation `entry["output"] = _store_output(...)` replaced by `pass` in
     record(); failed at `assert entry.get("output") == f".claude/audits/runs/{run}/L2.json"`.
     """
-    state = ps.start("FAST", run_id="r42", root=git_repo)
+    state = run_start.start("FAST", run_id="r42", root=git_repo)
     run = state.run_id
-    ps.record("L1", output=write_output(git_repo, [[{"id": "BUG-1"}]]), root=git_repo)
+    run_record.record("L1", output=write_output(git_repo, [[{"id": "BUG-1"}]]), root=git_repo)
     findings = [{"id": "BUG-1", "defect_class": "logic-error", "priority": "P2", "file": "app.py", "line": 1}]
-    ps.record("L2", counts={"unique": 1}, output=write_output(git_repo, findings),
-              root=git_repo)
+    run_record.record("L2", counts={"unique": 1}, output=write_output(git_repo, findings),
+                      root=git_repo)
     entry = ps.load(git_repo).layers["L2"]
     assert entry.get("output") == f".claude/audits/runs/{run}/L2.json"
     copied = git_repo / entry["output"]
@@ -363,9 +363,9 @@ def test_a_layer_that_stores_no_output_refuses_one(git_repo):
     """
     _through_l3(git_repo, "FAST")
     (git_repo / "app.py").write_text("x = 2\n", encoding="utf-8")
-    ps.record("L4", fixes=1, output=write_output(git_repo), root=git_repo)
+    run_record.record("L4", fixes=1, output=write_output(git_repo), root=git_repo)
     with pytest.raises(ps.RecordRefused, match="L5 does not take --output"):
-        ps.record("L5", detail="green", output=write_output(git_repo), root=git_repo)
+        run_record.record("L5", detail="green", output=write_output(git_repo), root=git_repo)
     assert "L5" not in ps.load(git_repo).layers
 
 
@@ -379,14 +379,14 @@ def test_a_paused_run_refuses_record_close_and_a_second_pause(git_repo):
     (DID NOT RAISE).
     """
     _through_l3(git_repo, "FAST", confirmed=0)
-    ps.pause("machine restart", root=git_repo)
+    run_pause.pause("machine restart", root=git_repo)
     with pytest.raises(ps.RecordRefused, match="run is paused"):
-        ps.record("L6", detail="APPROVED", root=git_repo)
+        run_record.record("L6", detail="APPROVED", root=git_repo)
     assert "L6" not in ps.load(git_repo).layers
     with pytest.raises(ps.RecordRefused, match="run is paused"):
-        ps.close(root=git_repo)
+        run_close.close(root=git_repo)
     with pytest.raises(ps.RecordRefused, match="run is paused"):
-        ps.pause("again", root=git_repo)
+        run_pause.pause("again", root=git_repo)
     assert ps.load(git_repo).paused["reason"] == "machine restart"
 
 
@@ -398,10 +398,10 @@ def test_close_is_refused_while_paused_even_when_the_run_is_complete(git_repo):
     RAISE: close logged COMPLETE).
     """
     _through_l3(git_repo, "FAST", confirmed=0)
-    ps.record("L6", detail="APPROVED", root=git_repo)
-    ps.pause("end of day", root=git_repo)
+    run_record.record("L6", detail="APPROVED", root=git_repo)
+    run_pause.pause("end of day", root=git_repo)
     with pytest.raises(ps.RecordRefused, match="run is paused"):
-        ps.close(root=git_repo)
+        run_close.close(root=git_repo)
     assert ps.load(git_repo) is not None
 
 
@@ -412,13 +412,13 @@ def test_pause_needs_an_open_schema_2_run(git_repo):
     `pytest.raises(ps.RecordRefused, match="0.10.x")` (DID NOT RAISE).
     """
     with pytest.raises(ps.RecordRefused, match="no CCA run is open"):
-        ps.pause("nothing", root=git_repo)
+        run_pause.pause("nothing", root=git_repo)
     path = ps.state_path(git_repo)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"run_id": "old", "tier": "FAST", "layers": {}}),
                     encoding="utf-8")
     with pytest.raises(ps.RecordRefused, match="0.10.x"):
-        ps.pause("legacy", root=git_repo)
+        run_pause.pause("legacy", root=git_repo)
     assert ps.load(git_repo).paused is None
 
 
@@ -428,8 +428,8 @@ def test_pause_records_when_why_and_the_tree_and_logs_it(git_repo):
     Red 2026-10-11: mutation the `core.append_log(...)` call in pause() removed; failed at
     `assert f"run {state.run_id} | PAUSED | machine restart |" in log`.
     """
-    state = ps.start("FAST", root=git_repo)
-    ps.pause("machine restart", root=git_repo)
+    state = run_start.start("FAST", root=git_repo)
+    run_pause.pause("machine restart", root=git_repo)
     paused = ps.load(git_repo).paused
     assert paused["reason"] == "machine restart" and paused["at"]
     assert paused["tree"] == tree_of(git_repo)
@@ -444,11 +444,11 @@ def test_resume_without_an_edit_names_the_next_layer_and_the_outputs(git_repo):
     Red 2026-10-11: mutation `"next": nxt` became `"next": None` in resume(); failed at
     `assert result["next"] == "L2.5" and result["heading"] == "Step 2.5"`.
     """
-    state = ps.start("FAST", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
-    ps.record("L2", counts={"unique": 0}, output=findings_output(git_repo), root=git_repo)
-    ps.pause("machine restart", root=git_repo)
-    result = ps.resume(root=git_repo)
+    state = run_start.start("FAST", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
+    run_record.record("L2", counts={"unique": 0}, output=findings_output(git_repo), root=git_repo)
+    run_pause.pause("machine restart", root=git_repo)
+    result = run_pause.resume(root=git_repo)
     assert result["resumed"] == state.run_id
     assert result["tree_changed"] is False
     assert result["next"] == "L2.5" and result["heading"] == "Step 2.5"
@@ -458,8 +458,8 @@ def test_resume_without_an_edit_names_the_next_layer_and_the_outputs(git_repo):
     assert ps.load(git_repo).paused is None
     log = (git_repo / ".claude" / "audits" / "EXECUTION_LOG.md").read_text(encoding="utf-8")
     assert f"run {state.run_id} | RESUMED | next L2.5 |" in log
-    ps.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0},
-              output=verdicts_output(git_repo), root=git_repo)
+    run_record.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0},
+                      output=verdicts_output(git_repo), root=git_repo)
 
 
 def test_resume_after_an_edit_made_while_paused_lists_the_stale_verdicts(git_repo):
@@ -471,9 +471,9 @@ def test_resume_after_an_edit_made_while_paused_lists_the_stale_verdicts(git_rep
     """
     _through_l3(git_repo, "STANDARD")
     _fix_through_l6(git_repo, "STANDARD")
-    ps.pause("end of day", root=git_repo)
+    run_pause.pause("end of day", root=git_repo)
     (git_repo / "app.py").write_text("x = 3\n", encoding="utf-8")
-    result = ps.resume(root=git_repo)
+    result = run_pause.resume(root=git_repo)
     assert result["tree_changed"] is True
     stale = {r.split()[0] for r in result["outstanding"] if "latest edit" in r}
     assert stale == {"L5", "L5.4", "L5.5", "L5.6", "L6"}
@@ -489,10 +489,10 @@ def test_resume_needs_a_paused_run(git_repo):
     failed at `pytest.raises(ps.RecordRefused, match="not paused")` (DID NOT RAISE).
     """
     with pytest.raises(ps.RecordRefused, match="no CCA run is open"):
-        ps.resume(root=git_repo)
-    ps.start("FAST", root=git_repo)
+        run_pause.resume(root=git_repo)
+    run_start.start("FAST", root=git_repo)
     with pytest.raises(ps.RecordRefused, match="not paused"):
-        ps.resume(root=git_repo)
+        run_pause.resume(root=git_repo)
 
 
 def test_abort_works_while_paused(git_repo):
@@ -502,9 +502,9 @@ def test_abort_works_while_paused(git_repo):
     `None if state and state.paused else path.unlink()` (a paused run survives abort);
     failed at `assert log is not None and ps.load(git_repo) is None`.
     """
-    ps.start("FAST", root=git_repo)
-    ps.pause("end of day", root=git_repo)
-    log = ps.abort("giving up", root=git_repo)
+    run_start.start("FAST", root=git_repo)
+    run_pause.pause("end of day", root=git_repo)
+    log = run_close.abort("giving up", root=git_repo)
     assert log is not None and ps.load(git_repo) is None
     assert "ABORTED" in log.read_text(encoding="utf-8")
 
@@ -516,9 +516,9 @@ def test_a_paused_run_may_not_commit_through_pipeline_state(git_repo):
     in core.commit_reasons; failed at `assert not decision.allowed`.
     """
     _through_l3(git_repo, "FAST", confirmed=0)
-    ps.record("L6", detail="APPROVED", root=git_repo)
+    run_record.record("L6", detail="APPROVED", root=git_repo)
     assert ps.verify_commit_allowed(ps.load(git_repo), root=git_repo).allowed
-    ps.pause("end of day", root=git_repo)
+    run_pause.pause("end of day", root=git_repo)
     decision = ps.verify_commit_allowed(ps.load(git_repo), root=git_repo)
     assert not decision.allowed
     assert any("paused" in r for r in decision.reasons)
@@ -530,8 +530,8 @@ def test_the_pause_survives_a_round_trip_through_the_state_file(git_repo):
     Red 2026-10-11: mutation `paused=...` dropped from PipelineState.from_json; failed at
     `assert ps.load(git_repo).paused == paused`.
     """
-    ps.start("FAST", root=git_repo)
-    paused = ps.pause("end of day", root=git_repo).paused
+    run_start.start("FAST", root=git_repo)
+    paused = run_pause.pause("end of day", root=git_repo).paused
     assert ps.load(git_repo).paused == paused
     raw = json.loads(ps.state_path(git_repo).read_text(encoding="utf-8"))
     assert raw["paused"] == paused
@@ -545,30 +545,30 @@ def test_an_output_outside_claude_audits_is_refused_and_one_inside_is_kept(git_r
     (`if not core._inside(str(path), str(audits)):`) became `if False:`; failed at
     `pytest.raises(ps.RecordRefused, match="outside .claude/audits/")` (DID NOT RAISE).
     """
-    ps.start("FAST", root=git_repo)
+    run_start.start("FAST", root=git_repo)
     outside = git_repo / "L1.json"
     outside.write_text("[]", encoding="utf-8")
     with pytest.raises(ps.RecordRefused, match="outside .claude/audits/") as info:
-        ps.record("L1", output=outside, root=git_repo)
+        run_record.record("L1", output=outside, root=git_repo)
     assert ".claude/audits/out/L1.json" in str(info.value)
     assert "L1" not in ps.load(git_repo).layers
     inside = git_repo / ".claude" / "audits" / "out" / "L1.json"
     inside.parent.mkdir(parents=True, exist_ok=True)
     inside.write_text("[]", encoding="utf-8")
-    ps.record("L1", output=inside, root=git_repo)
+    run_record.record("L1", output=inside, root=git_repo)
     assert ps.load(git_repo).layers["L1"]["output"].endswith("/L1.json")
 
 
 # --- fix round 2026-10-11 --------------------------------------------------------------
 
 def _through_l3_fast(repo, to_fix):
-    ps.start("FAST", root=repo)
-    ps.record("L1", output=write_output(repo), root=repo)
-    ps.record("L2", counts={"unique": 1}, output=findings_output(repo, 1), root=repo)
-    ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0},
-              output=verdicts_output(repo, confirmed=1), root=repo)
-    ps.record("L3", counts={"to_fix": to_fix, "deferred": 1 - to_fix},
-              output=plan_output(repo, to_fix=to_fix, deferred=1 - to_fix), root=repo)
+    run_start.start("FAST", root=repo)
+    run_record.record("L1", output=write_output(repo), root=repo)
+    run_record.record("L2", counts={"unique": 1}, output=findings_output(repo, 1), root=repo)
+    run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0},
+                      output=verdicts_output(repo, confirmed=1), root=repo)
+    run_record.record("L3", counts={"to_fix": to_fix, "deferred": 1 - to_fix},
+                      output=plan_output(repo, to_fix=to_fix, deferred=1 - to_fix), root=repo)
 
 
 def test_resume_after_l3_planned_fixes_names_l4_not_l6(git_repo):
@@ -580,8 +580,8 @@ def test_resume_after_l3_planned_fixes_names_l4_not_l6(git_repo):
     `assert result["next"] == "L4" and result["heading"] == "Step 4"` (L6 == L4).
     """
     _through_l3_fast(git_repo, to_fix=1)
-    ps.pause("end of day", root=git_repo)
-    result = ps.resume(root=git_repo)
+    run_pause.pause("end of day", root=git_repo)
+    result = run_pause.resume(root=git_repo)
     assert result["next"] == "L4" and result["heading"] == "Step 4"
 
 
@@ -593,8 +593,8 @@ def test_resume_after_l3_planned_no_fixes_names_l6(git_repo):
     True, which failed at `assert result["next"] == "L6" and ...` (L4 == L6).
     """
     _through_l3_fast(git_repo, to_fix=0)
-    ps.pause("end of day", root=git_repo)
-    result = ps.resume(root=git_repo)
+    run_pause.pause("end of day", root=git_repo)
+    result = run_pause.resume(root=git_repo)
     assert result["next"] == "L6" and result["heading"] == "Step 6"
 
 
@@ -606,9 +606,9 @@ def test_a_run_id_with_characters_a_filesystem_forbids_is_refused_at_start(git_r
     """
     for bad in ("run:1", "../escape", "a/b", ".."):
         with pytest.raises(ps.RecordRefused, match="letters, digits"):
-            ps.start("FAST", run_id=bad, root=git_repo)
+            run_start.start("FAST", run_id=bad, root=git_repo)
         assert ps.load(git_repo) is None
-    assert ps.start("FAST", run_id="run-1_a.b", root=git_repo).run_id == "run-1_a.b"
+    assert run_start.start("FAST", run_id="run-1_a.b", root=git_repo).run_id == "run-1_a.b"
 
 
 def test_resume_gives_the_stop_hook_its_refusals_back(git_repo):
@@ -617,13 +617,13 @@ def test_resume_gives_the_stop_hook_its_refusals_back(git_repo):
     Red 2026-10-11: baseline bacf6f0 (resume keeps the spent counter); failed at
     `assert state.stop_refusals == 0 and state.stop_logged is False` (3 == 0).
     """
-    ps.start("FAST", root=git_repo)
+    run_start.start("FAST", root=git_repo)
     path = ps.state_path(git_repo)
     raw = json.loads(path.read_text(encoding="utf-8"))
     raw.update({"stop_refusals": 3, "stop_logged": True})
     path.write_text(json.dumps(raw), encoding="utf-8")
-    ps.pause("end of day", root=git_repo)
-    ps.resume(root=git_repo)
+    run_pause.pause("end of day", root=git_repo)
+    run_pause.resume(root=git_repo)
     state = ps.load(git_repo)
     assert state.stop_refusals == 0 and state.stop_logged is False
 
@@ -635,26 +635,26 @@ def test_dot_dot_inside_claude_audits_is_accepted_and_escaping_it_is_refused(git
     became `str(path).startswith(str(audits))` (a string prefix); failed at
     `pytest.raises(ps.RecordRefused, match="outside .claude/audits/")` (DID NOT RAISE).
     """
-    ps.start("FAST", root=git_repo)
+    run_start.start("FAST", root=git_repo)
     audits = git_repo / ".claude" / "audits"
     (audits / "out").mkdir(parents=True, exist_ok=True)
     (audits / "kept.json").write_text("[]", encoding="utf-8")
     (git_repo / "escaped.json").write_text("[]", encoding="utf-8")
-    ps.record("L1", output=audits / "out" / ".." / "kept.json", root=git_repo)
+    run_record.record("L1", output=audits / "out" / ".." / "kept.json", root=git_repo)
     assert "L1" in ps.load(git_repo).layers
     with pytest.raises(ps.RecordRefused, match="outside .claude/audits/"):
-        ps.record("L2", counts={"unique": 0},
-                  output=audits / "out" / ".." / ".." / ".." / "escaped.json", root=git_repo)
+        run_record.record("L2", counts={"unique": 0},
+                          output=audits / "out" / ".." / ".." / ".." / "escaped.json", root=git_repo)
 
 
 # --- deferred findings are counted, never given a verdict they did not receive ----------
 
 def _to_l2(repo, tier, unique, run_id="r1", priorities=None, classes=None):
-    state = ps.start(tier, run_id=run_id, root=repo)
-    ps.record("L1", output=write_output(repo), root=repo)
-    ps.record("L2", counts={"unique": unique},
-              output=findings_output(repo, unique, priorities=priorities, classes=classes),
-              root=repo)
+    state = run_start.start(tier, run_id=run_id, root=repo)
+    run_record.record("L1", output=write_output(repo), root=repo)
+    run_record.record("L2", counts={"unique": unique},
+                      output=findings_output(repo, unique, priorities=priorities, classes=classes),
+                      root=repo)
     return state
 
 
@@ -667,11 +667,11 @@ def test_deferred_findings_complete_the_l2_5_sum(git_repo):
     """
     _to_l2(git_repo, "FAST", 3)
     with pytest.raises(ps.RecordRefused, match="3 unique"):
-        ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0},
-                  output=verdicts_output(git_repo, confirmed=1), root=git_repo)
-    ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
-                              "unverified": 2},
-              output=verdicts_output(git_repo, confirmed=1, unverified=2), root=git_repo)
+        run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0},
+                          output=verdicts_output(git_repo, confirmed=1), root=git_repo)
+    run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
+                                      "unverified": 2},
+                      output=verdicts_output(git_repo, confirmed=1, unverified=2), root=git_repo)
     assert ps.load(git_repo).layers["L2.5"]["counts"]["unverified"] == 2
 
 
@@ -688,9 +688,9 @@ def test_a_deferred_finding_gets_no_ledger_row(git_repo):
     """
     _to_l2(git_repo, "STANDARD", 3, priorities={"F-2": "P3", "F-3": "P3"})
     append_ledger(git_repo, "r1", 1)
-    ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
-                              "unverified": 2},
-              output=verdicts_output(git_repo, confirmed=1, unverified=2), root=git_repo)
+    run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
+                                      "unverified": 2},
+                      output=verdicts_output(git_repo, confirmed=1, unverified=2), root=git_repo)
     assert ps.load(git_repo).layers["L2.5"]["counts"] == {
         "confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0, "unverified": 2,
     }
@@ -706,9 +706,9 @@ def test_a_ledger_row_for_a_deferred_finding_is_refused(git_repo):
     _to_l2(git_repo, "STANDARD", 3, priorities={"F-2": "P3", "F-3": "P3"})
     append_ledger(git_repo, "r1", 3)
     with pytest.raises(ps.RecordRefused, match="ledger holds 3"):
-        ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
-                                  "unverified": 2},
-                  output=verdicts_output(git_repo, confirmed=1, unverified=2), root=git_repo)
+        run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
+                                          "unverified": 2},
+                          output=verdicts_output(git_repo, confirmed=1, unverified=2), root=git_repo)
 
 
 def test_stale_is_refused_outside_a_deferred_run(git_repo):
@@ -719,9 +719,9 @@ def test_stale_is_refused_outside_a_deferred_run(git_repo):
     """
     _to_l2(git_repo, "FAST", 2)
     with pytest.raises(ps.RecordRefused, match="--stale is for a DEFERRED or FIX run only"):
-        ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
-                                  "stale": 1},
-                  output=verdicts_output(git_repo, confirmed=1, stale=1), root=git_repo)
+        run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
+                                          "stale": 1},
+                          output=verdicts_output(git_repo, confirmed=1, stale=1), root=git_repo)
 
 
 def test_the_l2_file_must_hold_the_unique_findings(git_repo):
@@ -730,11 +730,11 @@ def test_the_l2_file_must_hold_the_unique_findings(git_repo):
     Red 2026-10-11: mutation the `if layer == "L2":` branch of _check_shape deleted; failed at
     pytest.raises (DID NOT RAISE RecordRefused).
     """
-    ps.start("FAST", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
+    run_start.start("FAST", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
     with pytest.raises(ps.RecordRefused, match="holds 1 findings but --unique is 2"):
-        ps.record("L2", counts={"unique": 2}, output=findings_output(git_repo, 1),
-                  root=git_repo)
+        run_record.record("L2", counts={"unique": 2}, output=findings_output(git_repo, 1),
+                          root=git_repo)
 
 
 def test_the_l2_5_file_must_agree_with_its_counts(git_repo):
@@ -745,8 +745,8 @@ def test_the_l2_5_file_must_agree_with_its_counts(git_repo):
     """
     _to_l2(git_repo, "FAST", 2)
     with pytest.raises(ps.RecordRefused, match="disagrees with its counts"):
-        ps.record("L2.5", counts={"confirmed": 1, "fp": 1, "uncertain": 0, "duplicate": 0},
-                  output=verdicts_output(git_repo, confirmed=2), root=git_repo)
+        run_record.record("L2.5", counts={"confirmed": 1, "fp": 1, "uncertain": 0, "duplicate": 0},
+                          output=verdicts_output(git_repo, confirmed=2), root=git_repo)
 
 
 def test_l3_must_plan_or_defer_every_confirmed_finding(git_repo):
@@ -756,13 +756,13 @@ def test_l3_must_plan_or_defer_every_confirmed_finding(git_repo):
     _check_counts; failed at pytest.raises (DID NOT RAISE RecordRefused).
     """
     _to_l2(git_repo, "FAST", 2)
-    ps.record("L2.5", counts={"confirmed": 2, "fp": 0, "uncertain": 0, "duplicate": 0},
-              output=verdicts_output(git_repo, confirmed=2), root=git_repo)
+    run_record.record("L2.5", counts={"confirmed": 2, "fp": 0, "uncertain": 0, "duplicate": 0},
+                      output=verdicts_output(git_repo, confirmed=2), root=git_repo)
     with pytest.raises(ps.RecordRefused, match="is planned, queued or deferred"):
-        ps.record("L3", counts={"to_fix": 1}, output=plan_output(git_repo, to_fix=1),
-                  root=git_repo)
-    ps.record("L3", counts={"to_fix": 1, "deferred": 1},
-              output=plan_output(git_repo, to_fix=1, deferred=1), root=git_repo)
+        run_record.record("L3", counts={"to_fix": 1}, output=plan_output(git_repo, to_fix=1),
+                          root=git_repo)
+    run_record.record("L3", counts={"to_fix": 1, "deferred": 1},
+                      output=plan_output(git_repo, to_fix=1, deferred=1), root=git_repo)
 
 
 def test_l3_refuses_an_id_l2_5_did_not_confirm(git_repo):
@@ -772,12 +772,12 @@ def test_l3_refuses_an_id_l2_5_did_not_confirm(git_repo):
     pytest.raises (DID NOT RAISE RecordRefused).
     """
     _to_l2(git_repo, "FAST", 2)
-    ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 1, "duplicate": 0},
-              output=verdicts_output(git_repo, confirmed=1, uncertain=1), root=git_repo)
+    run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 1, "duplicate": 0},
+                      output=verdicts_output(git_repo, confirmed=1, uncertain=1), root=git_repo)
     batch_run(git_repo)
     plan = write_output(git_repo, {"to_fix": [finding_id(2)], "deferred": []})
     with pytest.raises(ps.RecordRefused, match="did not confirm"):
-        ps.record("L3", counts={"to_fix": 1}, output=plan, root=git_repo)
+        run_record.record("L3", counts={"to_fix": 1}, output=plan, root=git_repo)
 
 
 # --- fix round 1: what a later layer reads back is held to the same shapes --------------
@@ -806,13 +806,13 @@ def test_a_bom_prefixed_work_file_does_not_lock_out_the_next_layer(git_repo):
     _stored_json; failed at the L2.5 record (uncaught RecordRefused: L2's stored file is
     missing or unreadable).
     """
-    ps.start("FAST", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
-    ps.record("L2", counts={"unique": 2}, output=_bom(findings_output(git_repo, 2)),
-              root=git_repo)
-    ps.record("L2.5", counts=_TWO_CONFIRMED,
-              output=_bom(verdicts_output(git_repo, confirmed=2)), root=git_repo)
-    ps.record("L3", counts={"to_fix": 2}, output=plan_output(git_repo, to_fix=2), root=git_repo)
+    run_start.start("FAST", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
+    run_record.record("L2", counts={"unique": 2}, output=_bom(findings_output(git_repo, 2)),
+                      root=git_repo)
+    run_record.record("L2.5", counts=_TWO_CONFIRMED,
+                      output=_bom(verdicts_output(git_repo, confirmed=2)), root=git_repo)
+    run_record.record("L3", counts={"to_fix": 2}, output=plan_output(git_repo, to_fix=2), root=git_repo)
     assert "L3" in ps.load(git_repo).layers
 
 
@@ -821,12 +821,12 @@ def test_recording_l2_refuses_a_finding_without_a_defect_class(git_repo):
 
     Red proof 2026-11-04 on the remote test host: the `layer_outputs.l2_defect_classes(findings)` call deleted from
     `record`; failed at pytest.raises (DID NOT RAISE RecordRefused)."""
-    ps.start("FAST", run_id="r1", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
+    run_start.start("FAST", run_id="r1", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
     rows = [{"id": "F-1", "auditor": "cca-bug-auditor", "category": "x", "priority": "P2",
              "file": "app.py", "line": 1, "claim": "c", "high_stakes": False}]
     with pytest.raises(ps.RecordRefused, match='needs "defect_class"'):
-        ps.record("L2", counts={"unique": 1}, output=write_output(git_repo, rows), root=git_repo)
+        run_record.record("L2", counts={"unique": 1}, output=write_output(git_repo, rows), root=git_repo)
 
 
 def test_a_run_whose_stored_l2_predates_classes_still_finishes(git_repo):
@@ -838,7 +838,7 @@ def test_a_run_whose_stored_l2_predates_classes_still_finishes(git_repo):
     rows = json.loads(stored.read_text(encoding="utf-8"))
     stored.write_text(json.dumps([{k: v for k, v in r.items() if k != "defect_class"} for r in rows]),
                       encoding="utf-8")
-    ps.record("L2.5", counts=_TWO_CONFIRMED, output=verdicts_output(git_repo, confirmed=2), root=git_repo)
+    run_record.record("L2.5", counts=_TWO_CONFIRMED, output=verdicts_output(git_repo, confirmed=2), root=git_repo)
     assert "L2.5" in ps.load(git_repo).layers
 
 
@@ -855,8 +855,8 @@ def test_an_old_shape_stored_l2_is_refused_naming_l2(git_repo):
     _to_l2(git_repo, "FAST", 2)
     _stored(git_repo, "L2").write_text('["a", "b"]', encoding="utf-8")
     with pytest.raises(ps.RecordRefused, match="L2's stored file does not have the finding"):
-        ps.record("L2.5", counts=_TWO_CONFIRMED,
-                  output=verdicts_output(git_repo, confirmed=2), root=git_repo)
+        run_record.record("L2.5", counts=_TWO_CONFIRMED,
+                          output=verdicts_output(git_repo, confirmed=2), root=git_repo)
 
 
 def test_a_stored_l2_with_a_list_valued_id_is_refused_not_a_crash(git_repo):
@@ -871,8 +871,8 @@ def test_a_stored_l2_with_a_list_valued_id_is_refused_not_a_crash(git_repo):
     _stored(git_repo, "L2").write_text(
         '[{"id": ["a"], "priority": "P2"}, {"id": ["b"], "priority": "P2"}]', encoding="utf-8")
     with pytest.raises(ps.RecordRefused, match="L2's stored file"):
-        ps.record("L2.5", counts=_TWO_CONFIRMED,
-                  output=verdicts_output(git_repo, confirmed=2), root=git_repo)
+        run_record.record("L2.5", counts=_TWO_CONFIRMED,
+                          output=verdicts_output(git_repo, confirmed=2), root=git_repo)
 
 
 def test_an_old_shape_stored_l2_5_is_refused_naming_l2_5(git_repo):
@@ -885,12 +885,12 @@ def test_an_old_shape_stored_l2_5_is_refused_naming_l2_5(git_repo):
     (regex did not match; the reason read "L3 plans F-1, F-2, which L2.5 did not confirm").
     """
     _to_l2(git_repo, "FAST", 2)
-    ps.record("L2.5", counts=_TWO_CONFIRMED, output=verdicts_output(git_repo, confirmed=2),
-              root=git_repo)
+    run_record.record("L2.5", counts=_TWO_CONFIRMED, output=verdicts_output(git_repo, confirmed=2),
+                      root=git_repo)
     _stored(git_repo, "L2.5").write_text('["a", "b"]', encoding="utf-8")
     with pytest.raises(ps.RecordRefused, match="L2.5's stored file does not have the verdict"):
-        ps.record("L3", counts={"to_fix": 2}, output=plan_output(git_repo, to_fix=2),
-                  root=git_repo)
+        run_record.record("L3", counts={"to_fix": 2}, output=plan_output(git_repo, to_fix=2),
+                          root=git_repo)
 
 
 def test_a_p1_cannot_be_passed_on_unverified(git_repo):
@@ -902,9 +902,9 @@ def test_a_p1_cannot_be_passed_on_unverified(git_repo):
     """
     _to_l2(git_repo, "FAST", 2, priorities={"F-2": "P1"})
     with pytest.raises(ps.RecordRefused, match=r"L2\.5 defers F-2 \(P1\)"):
-        ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
-                                  "unverified": 1},
-                  output=verdicts_output(git_repo, confirmed=1, unverified=1), root=git_repo)
+        run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
+                                          "unverified": 1},
+                          output=verdicts_output(git_repo, confirmed=1, unverified=1), root=git_repo)
 
 
 def test_a_p2_cannot_be_passed_on_unverified_on_standard(git_repo):
@@ -917,9 +917,9 @@ def test_a_p2_cannot_be_passed_on_unverified_on_standard(git_repo):
     _to_l2(git_repo, "STANDARD", 2)
     append_ledger(git_repo, "r1", 1)
     with pytest.raises(ps.RecordRefused, match=r"L2\.5 defers F-2 \(P2\)"):
-        ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
-                                  "unverified": 1},
-                  output=verdicts_output(git_repo, confirmed=1, unverified=1), root=git_repo)
+        run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
+                                          "unverified": 1},
+                          output=verdicts_output(git_repo, confirmed=1, unverified=1), root=git_repo)
 
 
 def test_a_p2_may_be_passed_on_unverified_on_fast(git_repo):
@@ -930,9 +930,9 @@ def test_a_p2_may_be_passed_on_unverified_on_fast(git_repo):
     RecordRefused: L2.5 defers F-2 (P2)).
     """
     _to_l2(git_repo, "FAST", 2)
-    ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
-                              "unverified": 1},
-              output=verdicts_output(git_repo, confirmed=1, unverified=1), root=git_repo)
+    run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
+                                      "unverified": 1},
+                      output=verdicts_output(git_repo, confirmed=1, unverified=1), root=git_repo)
     assert ps.load(git_repo).layers["L2.5"]["counts"]["unverified"] == 1
 
 
@@ -954,14 +954,14 @@ def test_a_behavioural_p3_cannot_be_passed_on_unverified_on_standard(git_repo):
     append_ledger(git_repo, "r1", 1)
     counts = {"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0, "unverified": 2}
     with pytest.raises(ps.RecordRefused, match=r"L2\.5 defers F-2 \(P3 logic-error\)"):
-        ps.record("L2.5", counts=counts,
-                  output=verdicts_output(git_repo, confirmed=1, unverified=2), root=git_repo)
+        run_record.record("L2.5", counts=counts,
+                          output=verdicts_output(git_repo, confirmed=1, unverified=2), root=git_repo)
     verified = write_output(git_repo, [{"id": "F-1", "verdict": "CONFIRMED"},
                                        {"id": "F-2", "verdict": "CONFIRMED"},
                                        {"id": "F-3", "verdict": "DEFERRED"}])
     append_ledger(git_repo, "r1", 1)
-    ps.record("L2.5", counts={**counts, "confirmed": 2, "unverified": 1}, output=verified,
-              root=git_repo)
+    run_record.record("L2.5", counts={**counts, "confirmed": 2, "unverified": 1}, output=verified,
+                      root=git_repo)
     assert ps.load(git_repo).layers["L2.5"]["counts"]["unverified"] == 1
 
 
@@ -973,9 +973,9 @@ def test_a_behavioural_p3_may_be_passed_on_unverified_on_fast(git_repo):
     """
     _to_l2(git_repo, "FAST", 2, priorities={"F-2": "P3"}, classes={"F-2": "logic-error"})
     try:
-        ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
-                                  "unverified": 1},
-                  output=verdicts_output(git_repo, confirmed=1, unverified=1), root=git_repo)
+        run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
+                                          "unverified": 1},
+                          output=verdicts_output(git_repo, confirmed=1, unverified=1), root=git_repo)
     except ps.RecordRefused as exc:
         refused: str | None = str(exc)
     else:
@@ -992,14 +992,14 @@ def test_l3_defers_a_confirmed_p2_but_never_a_p1(git_repo):
     RecordRefused).
     """
     _to_l2(git_repo, "FAST", 2, priorities={"F-1": "P1"})
-    ps.record("L2.5", counts=_TWO_CONFIRMED, output=verdicts_output(git_repo, confirmed=2),
-              root=git_repo)
+    run_record.record("L2.5", counts=_TWO_CONFIRMED, output=verdicts_output(git_repo, confirmed=2),
+                      root=git_repo)
     batch_run(git_repo)
     swapped = write_output(git_repo, {"to_fix": [finding_id(2)], "deferred": [finding_id(1)]})
     with pytest.raises(ps.RecordRefused, match=r"L3 defers F-1 \(P1\)"):
-        ps.record("L3", counts={"to_fix": 1, "deferred": 1}, output=swapped, root=git_repo)
-    ps.record("L3", counts={"to_fix": 1, "deferred": 1},
-              output=plan_output(git_repo, to_fix=1, deferred=1), root=git_repo)
+        run_record.record("L3", counts={"to_fix": 1, "deferred": 1}, output=swapped, root=git_repo)
+    run_record.record("L3", counts={"to_fix": 1, "deferred": 1},
+                      output=plan_output(git_repo, to_fix=1, deferred=1), root=git_repo)
     assert "L3" in ps.load(git_repo).layers
 
 
@@ -1016,7 +1016,7 @@ def test_start_records_the_commit_the_diff_is_taken_against(git_repo):
     Red 2026-10-11: mutation `base_commit=base_commit` became `base_commit=None` in start();
     failed at `assert state.base_commit == _head(git_repo)` (None against the HEAD sha).
     """
-    state = ps.start("FAST", root=git_repo)
+    state = run_start.start("FAST", root=git_repo)
     assert state.base_commit == _head(git_repo)
     raw = json.loads(ps.state_path(git_repo).read_text(encoding="utf-8"))
     assert raw["base_commit"] == state.base_commit and raw["parent"] is None
@@ -1032,7 +1032,7 @@ def test_start_resolves_a_relative_base(git_repo):
     first = _head(git_repo)
     (git_repo / "app.py").write_text("x = 5\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(git_repo), "commit", "-qam", "two"], check=True)
-    assert ps.start("FAST", base="HEAD~1", root=git_repo).base_commit == first
+    assert run_start.start("FAST", base="HEAD~1", root=git_repo).base_commit == first
 
 
 def test_start_refuses_a_base_that_names_no_commit(git_repo):
@@ -1042,7 +1042,7 @@ def test_start_refuses_a_base_that_names_no_commit(git_repo):
     in start(); failed at pytest.raises (DID NOT RAISE RecordRefused).
     """
     with pytest.raises(ps.RecordRefused, match="does not name a commit"):
-        ps.start("FAST", base="no-such-rev", root=git_repo)
+        run_start.start("FAST", base="no-such-rev", root=git_repo)
     assert ps.load(git_repo) is None
 
 
@@ -1054,7 +1054,7 @@ def test_start_in_a_repository_without_commits_stores_no_base(tmp_path):
     --base HEAD does not name a commit).
     """
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
-    assert ps.start("FAST", root=tmp_path).base_commit is None
+    assert run_start.start("FAST", root=tmp_path).base_commit is None
 
 
 def test_start_refuses_an_unknown_mode(git_repo):
@@ -1064,7 +1064,7 @@ def test_start_refuses_an_unknown_mode(git_repo):
     pytest.raises (DID NOT RAISE ValueError).
     """
     with pytest.raises(ValueError, match="unknown mode"):
-        ps.start("FAST", mode="SIDEWAYS", root=git_repo)
+        run_start.start("FAST", mode="SIDEWAYS", root=git_repo)
 
 
 def test_the_base_commit_survives_a_record(git_repo):
@@ -1074,8 +1074,8 @@ def test_the_base_commit_survives_a_record(git_repo):
     `assert ps.load(git_repo).base_commit == _head(git_repo)` (None against the HEAD sha, the
     first record having written `base_commit: null`).
     """
-    ps.start("FAST", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
+    run_start.start("FAST", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
     assert ps.load(git_repo).base_commit == _head(git_repo)
     raw = json.loads(ps.state_path(git_repo).read_text(encoding="utf-8"))
     assert raw["base_commit"] == _head(git_repo) and raw["parent"] is None
@@ -1090,12 +1090,12 @@ def test_a_parent_survives_a_record(git_repo):
     Red 2026-10-11: mutation `parent=...` dropped from PipelineState.from_json; failed at
     `assert ps.load(git_repo).parent == "20261011T000000Z"` (None against the parent id).
     """
-    ps.start("FAST", root=git_repo)
+    run_start.start("FAST", root=git_repo)
     path = ps.state_path(git_repo)
     raw = json.loads(path.read_text(encoding="utf-8"))
     raw["parent"] = "20261011T000000Z"
     path.write_text(json.dumps(raw), encoding="utf-8")
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
     assert ps.load(git_repo).parent == "20261011T000000Z"
     assert json.loads(path.read_text(encoding="utf-8"))["parent"] == "20261011T000000Z"
 
@@ -1114,8 +1114,8 @@ def test_a_bom_prefixed_ledger_is_still_counted(git_repo):
     row = {"run_id": "r1", "auditor": "cca-bug-auditor", "category": "x",
            "verdict": "CONFIRMED", "fix_id": "FIX-0"}
     ledger.write_bytes(b"\xef\xbb\xbf" + json.dumps(row).encode("utf-8") + b"\n")
-    ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0},
-              output=verdicts_output(git_repo, confirmed=1), root=git_repo)
+    run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0},
+                      output=verdicts_output(git_repo, confirmed=1), root=git_repo)
     assert ps.load(git_repo).layers["L2.5"]["counts"]["confirmed"] == 1
 
 
@@ -1194,7 +1194,7 @@ def test_the_deferred_pass_reads_a_parked_findings_attempts(git_repo):
     'F-1', the parked finding absent from the pool).
     """
     closed_parent(git_repo, parked=1)
-    _, path = ps.write_deferred(".claude/audits/out/L1.json", root=git_repo)
+    _, path = deferred_offer.write_deferred(".claude/audits/out/L1.json", root=git_repo)
     rows = {r["id"]: r for r in json.loads(pathlib.Path(path).read_text(encoding="utf-8"))}
     assert rows["F-1"]["prior_attempts"] == PARKED_ATTEMPTS
     assert "prior_attempts" not in rows["F-3"]
@@ -1250,7 +1250,7 @@ def test_a_summary_from_before_0182_offers_its_parked_findings(git_repo):
     offer.human_pending == 1` (0 == 1).
     """
     stored = _closed_before_0182(git_repo)
-    offer, path = ps.write_deferred(".claude/audits/out/L1.json", root=git_repo)
+    offer, path = deferred_offer.write_deferred(".claude/audits/out/L1.json", root=git_repo)
     assert [f["id"] for f in offer.pool] == ["F-3", "F-4", "F-5", "F-1"]
     assert offer.human_pending == 1
     rows = {r["id"]: r for r in json.loads(pathlib.Path(path).read_text(encoding="utf-8"))}
@@ -1273,7 +1273,7 @@ def test_a_summary_with_prior_attempts_is_used_as_stored(git_repo):
     path.write_text(json.dumps([{"fix_id": "FIX-0", "finding": "F-1"}]), encoding="utf-8")
     append_ledger(git_repo, "parent", 0, outcome_rows=1, outcome_result="parked",
                   attempts=PARKED_ATTEMPTS)
-    offer = ps.deferred_report(root=git_repo)
+    offer = deferred_offer.deferred_report(root=git_repo)
     assert [f["id"] for f in offer.pool] == ["F-2", "F-3", "F-4"]
     assert offer.human_pending == 0
 
@@ -1295,17 +1295,17 @@ def test_a_summary_from_before_0182_without_attempts_is_refused_alone(git_repo):
     other = {**_summary_of(git_repo, "parent"), "run_id": "other", "prior_attempts": {},
              "human_pending": 0, "completed_utc": "2000-01-01T00:00:00Z"}
     (runs / "other" / "summary.json").write_text(json.dumps(other), encoding="utf-8")
-    offer = ps.deferred_report("parent", root=git_repo)
+    offer = deferred_offer.deferred_report("parent", root=git_repo)
     assert not offer.offered
     assert "gives no attempts" in offer.reasons[0]
     assert "Append the row again" in offer.reasons[0]
     assert offer.other_pools == ["other"] and offer.unreadable == []
     with pytest.raises(ps.RecordRefused, match="gives no attempts"):
-        ps.write_deferred(".claude/audits/out/L1.json", run_id="parent", root=git_repo)
+        deferred_offer.write_deferred(".claude/audits/out/L1.json", run_id="parent", root=git_repo)
     with pytest.raises(ps.RecordRefused, match="gives no attempts"):
-        ps.start("STANDARD", mode="DEFERRED", parent="parent", root=git_repo)
+        run_start.start("STANDARD", mode="DEFERRED", parent="parent", root=git_repo)
     assert ps.load(git_repo) is None
-    assert ps.deferred_report("other", root=git_repo).offered
+    assert deferred_offer.deferred_report("other", root=git_repo).offered
 
 
 def _deferred_l2(repo, ids):
@@ -1323,13 +1323,13 @@ def test_a_deferred_run_after_a_summary_from_before_0182_holds_its_parked_findin
     `pytest.raises(ps.RecordRefused, match="lacks F-1")` (DID NOT RAISE RecordRefused).
     """
     _closed_before_0182(git_repo)
-    ps.start("STANDARD", mode="DEFERRED", parent="parent", run_id="child", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
+    run_start.start("STANDARD", mode="DEFERRED", parent="parent", run_id="child", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
     with pytest.raises(ps.RecordRefused, match="lacks F-1"):
-        ps.record("L2", counts={"unique": 3},
-                  output=_deferred_l2(git_repo, ["F-3", "F-4", "F-5"]), root=git_repo)
-    ps.record("L2", counts={"unique": 4},
-              output=_deferred_l2(git_repo, ["F-3", "F-4", "F-5", "F-1"]), root=git_repo)
+        run_record.record("L2", counts={"unique": 3},
+                          output=_deferred_l2(git_repo, ["F-3", "F-4", "F-5"]), root=git_repo)
+    run_record.record("L2", counts={"unique": 4},
+                      output=_deferred_l2(git_repo, ["F-3", "F-4", "F-5", "F-1"]), root=git_repo)
 
 
 def test_a_deferred_run_refuses_l2_when_its_parents_parked_row_loses_its_attempts(git_repo):
@@ -1341,12 +1341,12 @@ def test_a_deferred_run_refuses_l2_when_its_parents_parked_row_loses_its_attempt
     attempts")` (DID NOT RAISE RecordRefused: the L2 matched the stored pool).
     """
     _closed_before_0182(git_repo)
-    ps.start("STANDARD", mode="DEFERRED", parent="parent", run_id="child", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
+    run_start.start("STANDARD", mode="DEFERRED", parent="parent", run_id="child", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
     append_ledger(git_repo, "parent", 0, outcome_rows=1, outcome_result="parked")
     with pytest.raises(ps.RecordRefused, match="gives no attempts"):
-        ps.record("L2", counts={"unique": 3},
-                  output=_deferred_l2(git_repo, ["F-3", "F-4", "F-5"]), root=git_repo)
+        run_record.record("L2", counts={"unique": 3},
+                          output=_deferred_l2(git_repo, ["F-3", "F-4", "F-5"]), root=git_repo)
 
 
 def test_a_deferred_runs_summary_from_before_0182_is_not_rebuilt(git_repo):
@@ -1372,23 +1372,23 @@ def test_a_deferred_runs_summary_from_before_0182_is_not_rebuilt(git_repo):
 def test_abort_writes_no_summary(git_repo):
     """Red 2026-10-11: mutation `_write_summary(state, root)` added to abort(); failed at
     `assert not (git_repo / ".claude/audits/runs/gone/summary.json").exists()`."""
-    ps.start("FAST", run_id="gone", root=git_repo)
-    ps.abort("test", root=git_repo)
+    run_start.start("FAST", run_id="gone", root=git_repo)
+    run_close.abort("test", root=git_repo)
     assert not (git_repo / ".claude/audits/runs/gone/summary.json").exists()
 
 
 def _closed_no_fix(repo, run_id="nf"):
     """A closed no-fix STANDARD run: F-1 (P2) CONFIRMED, F-2 (P3) DEFERRED at L2.5."""
-    ps.start("STANDARD", no_fix=True, run_id=run_id, root=repo)
-    ps.record("L1", output=write_output(repo), root=repo)
-    ps.record("L2", counts={"unique": 2},
-              output=findings_output(repo, 2, priorities={"F-2": "P3"}), root=repo)
+    run_start.start("STANDARD", no_fix=True, run_id=run_id, root=repo)
+    run_record.record("L1", output=write_output(repo), root=repo)
+    run_record.record("L2", counts={"unique": 2},
+                      output=findings_output(repo, 2, priorities={"F-2": "P3"}), root=repo)
     append_ledger(repo, run_id, 1)
-    ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
-                              "unverified": 1},
-              output=verdicts_output(repo, confirmed=1, unverified=1), root=repo)
-    ps.record("L2.6", detail="0 cells", source="tool", root=repo)
-    ps.close(root=repo)
+    run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
+                                      "unverified": 1},
+                      output=verdicts_output(repo, confirmed=1, unverified=1), root=repo)
+    run_record.record("L2.6", detail="0 cells", source="tool", root=repo)
+    run_close.close(root=repo)
     return run_id
 
 
@@ -1426,7 +1426,7 @@ def test_start_refuses_a_run_id_that_names_a_completed_run(git_repo):
     failed at pytest.raises (DID NOT RAISE RecordRefused)."""
     closed_parent(git_repo)
     with pytest.raises(ps.RecordRefused, match="already names a completed run"):
-        ps.start("FAST", run_id="parent", root=git_repo)
+        run_start.start("FAST", run_id="parent", root=git_repo)
 
 
 def test_closing_a_legacy_run_writes_no_summary(git_repo):
@@ -1440,7 +1440,7 @@ def test_closing_a_legacy_run_writes_no_summary(git_repo):
     path.write_text(json.dumps({"run_id": "old", "tier": "FAST", "mode": "DIFF",
                                 "no_fix": False, "fixes_applied": 0, "layers": {}}),
                     encoding="utf-8")
-    assert ps.close(root=git_repo) is not None
+    assert run_close.close(root=git_repo) is not None
     assert not path.exists()
     summary = git_repo / ".claude/audits/runs/old/summary.json"
     assert not summary.exists()
@@ -1460,11 +1460,11 @@ def test_a_summary_that_cannot_be_written_keeps_the_run_open(git_repo):
     summary = git_repo / ".claude/audits/runs" / state.run_id / "summary.json"
     summary.mkdir(parents=True)
     with pytest.raises(ps.RecordRefused) as refused:
-        ps.close(root=git_repo)
+        run_close.close(root=git_repo)
     assert summary.as_posix() in str(refused.value)
     assert ps.load(git_repo) is not None
     summary.rmdir()
-    assert ps.close(root=git_repo) is not None
+    assert run_close.close(root=git_repo) is not None
     assert ps.load(git_repo) is None
     assert json.loads(summary.read_text(encoding="utf-8"))["run_id"] == state.run_id
 
@@ -1484,34 +1484,34 @@ def _write_summary_file(repo, run_id, **over):
 def _child_to_l5(repo, parent, *, run_id="child", n=3):
     """A DEFERRED run through L5 that confirms and plans every finding. Its L2 is the parent's
     pool (a run id parent holds it to that), or `n` P3 findings after a `commit:<sha>` parent."""
-    ps.start("STANDARD", mode="DEFERRED", parent=parent, run_id=run_id, root=repo)
-    ps.record("L1", output=write_output(repo), root=repo)
+    run_start.start("STANDARD", mode="DEFERRED", parent=parent, run_id=run_id, root=repo)
+    run_record.record("L1", output=write_output(repo), root=repo)
     if parent.startswith("commit:"):
         ids = [finding_id(i) for i in range(1, n + 1)]
         l2 = findings_output(repo, n, priorities=dict.fromkeys(ids, "P3"))
     else:
         l2, ids = pool_output(repo, parent)
     n = len(ids)
-    ps.record("L2", counts={"unique": n}, output=l2, root=repo)
+    run_record.record("L2", counts={"unique": n}, output=l2, root=repo)
     append_ledger(repo, run_id, n)
-    ps.record("L2.5", counts={"confirmed": n, "fp": 0, "uncertain": 0, "duplicate": 0},
-              output=verdicts_output(repo, confirmed=n, ids=ids), root=repo)
-    ps.record("L2.6", detail="0 cells", source="tool", root=repo)
-    ps.record("L3", counts={"to_fix": n}, output=plan_output(repo, to_fix=n, ids=ids),
-              root=repo)
+    run_record.record("L2.5", counts={"confirmed": n, "fp": 0, "uncertain": 0, "duplicate": 0},
+                      output=verdicts_output(repo, confirmed=n, ids=ids), root=repo)
+    run_record.record("L2.6", detail="0 cells", source="tool", root=repo)
+    run_record.record("L3", counts={"to_fix": n}, output=plan_output(repo, to_fix=n, ids=ids),
+                      root=repo)
     app = repo / "app.py"
     app.write_text(app.read_text(encoding="utf-8") + f"# {run_id}\n", encoding="utf-8")
-    ps.record("L4", fixes=n, output=write_output(repo), root=repo)
-    ps.record("L5", detail="green", root=repo)
-    return ps.record("L5.4", detail="fix audit", source="tool", root=repo)
+    run_record.record("L4", fixes=n, output=write_output(repo), root=repo)
+    run_record.record("L5", detail="green", root=repo)
+    return run_record.record("L5.4", detail="fix audit", source="tool", root=repo)
 
 
 def _close_child(repo, run_id="child"):
-    ps.record("L5.5", detail="all SAFE", root=repo)
-    ps.record("L5.6", detail="no proofs", source="tool", root=repo)
-    ps.record("L6", detail="APPROVED", root=repo)
+    run_record.record("L5.5", detail="all SAFE", root=repo)
+    run_record.record("L5.6", detail="no proofs", source="tool", root=repo)
+    run_record.record("L6", detail="APPROVED", root=repo)
     subprocess.run(["git", "-C", str(repo), "commit", "-qam", f"fix: {run_id}"], check=True)
-    ps.close(root=repo)
+    run_close.close(root=repo)
 
 
 @pytest.mark.parametrize("kwargs, summary, match", [
@@ -1538,7 +1538,7 @@ def test_start_deferred_refuses_a_parent_it_cannot_follow(git_repo, kwargs, summ
         _write_summary_file(git_repo, "p", **summary)
     kw = dict(kwargs)  # a copy: the parametrize dict is shared across reruns
     with pytest.raises(ps.RecordRefused, match=match):
-        ps.start(kw.pop("tier"), mode="DEFERRED", root=git_repo, **kw)
+        run_start.start(kw.pop("tier"), mode="DEFERRED", root=git_repo, **kw)
     assert ps.load(git_repo) is None
 
 
@@ -1551,7 +1551,7 @@ def test_from_is_refused_outside_a_deferred_run(git_repo):
     failed at `assert ps.load(git_repo) is None` (the run was left open).
     """
     with pytest.raises(ps.RecordRefused, match="--from"):
-        ps.start("STANDARD", parent="p", root=git_repo)
+        run_start.start("STANDARD", parent="p", root=git_repo)
     assert ps.load(git_repo) is None
 
 
@@ -1566,7 +1566,7 @@ def test_a_deferred_run_takes_its_parents_base_and_names_its_parent(git_repo):
     """
     parent_base = _head(git_repo)
     closed_parent(git_repo)
-    child = ps.start("STANDARD", mode="DEFERRED", parent="parent", run_id="c", root=git_repo)
+    child = run_start.start("STANDARD", mode="DEFERRED", parent="parent", run_id="c", root=git_repo)
     assert child.parent == "parent" and child.base_commit == parent_base
 
 
@@ -1585,7 +1585,7 @@ def test_a_deferred_run_follows_a_closed_hunt_and_takes_its_pool(git_repo):
     assert ps.load(git_repo).parent == "parent"
     _close_child(git_repo)
     with pytest.raises(ps.RecordRefused, match="already took this pool"):
-        ps.start("STANDARD", mode="DEFERRED", parent="parent", run_id="again", root=git_repo)
+        run_start.start("STANDARD", mode="DEFERRED", parent="parent", run_id="again", root=git_repo)
 
 
 def _child_l25_with_an_out_of_scope_fp(repo):
@@ -1593,10 +1593,10 @@ def _child_l25_with_an_out_of_scope_fp(repo):
     pool finding but the last, which is a FALSE_POSITIVE with fp_reason out_of_scope."""
     from cca_checks.bugs.anchors import anchor_for
 
-    ps.start("STANDARD", mode="DEFERRED", parent="parent", run_id="child", root=repo)
-    ps.record("L1", output=write_output(repo), root=repo)
+    run_start.start("STANDARD", mode="DEFERRED", parent="parent", run_id="child", root=repo)
+    run_record.record("L1", output=write_output(repo), root=repo)
     l2, ids = pool_output(repo, "parent")
-    ps.record("L2", counts={"unique": len(ids)}, output=l2, root=repo)
+    run_record.record("L2", counts={"unique": len(ids)}, output=l2, root=repo)
     last = json.loads(pathlib.Path(l2).read_bytes())[-1]
     try:
         where = anchor_for(repo, last["file"], int(last["line"])).to_json()
@@ -1610,10 +1610,10 @@ def _child_l25_with_an_out_of_scope_fp(repo):
            "fp_reason": "out_of_scope"}
     with (repo / ".claude/audits/AUDITOR_SCORECARD.jsonl").open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(row) + "\n")
-    return ps.record("L2.5", counts={"confirmed": len(ids) - 1, "fp": 1, "uncertain": 0,
-                                     "duplicate": 0, "stale": 0},
-                     output=verdicts_output(repo, confirmed=len(ids) - 1, fp=1, ids=ids),
-                     root=repo)
+    return run_record.record("L2.5", counts={"confirmed": len(ids) - 1, "fp": 1, "uncertain": 0,
+                                             "duplicate": 0, "stale": 0},
+                             output=verdicts_output(repo, confirmed=len(ids) - 1, fp=1, ids=ids),
+                             root=repo)
 
 
 def test_a_deferred_run_after_a_diff_run_may_refute_a_finding_as_out_of_scope(git_repo):
@@ -1653,12 +1653,12 @@ def test_the_commit_fallback_needs_a_commit_that_is_an_ancestor_of_head(git_repo
                               capture_output=True, text=True).stdout.strip()
 
     with pytest.raises(ps.RecordRefused, match="ancestor of HEAD"):
-        ps.start("STANDARD", mode="DEFERRED", parent="commit:deadbeef", root=git_repo)
+        run_start.start("STANDARD", mode="DEFERRED", parent="commit:deadbeef", root=git_repo)
     orphan = git("commit-tree", "-m", "orphan", git("rev-parse", "HEAD^{tree}"))
     with pytest.raises(ps.RecordRefused, match="ancestor of HEAD"):
-        ps.start("STANDARD", mode="DEFERRED", parent=f"commit:{orphan}", root=git_repo)
+        run_start.start("STANDARD", mode="DEFERRED", parent=f"commit:{orphan}", root=git_repo)
     head = _head(git_repo)
-    state = ps.start("STANDARD", mode="DEFERRED", parent=f"commit:{head[:8]}", root=git_repo)
+    state = run_start.start("STANDARD", mode="DEFERRED", parent=f"commit:{head[:8]}", root=git_repo)
     assert state.parent == f"commit:{head}" and state.base_commit is None
 
 
@@ -1704,7 +1704,7 @@ def test_the_commit_fallback_takes_only_a_hexadecimal_object_name(git_repo, rev)
     head = _head(git_repo)
     parent = "commit:" + rev.format(head=head, head6=head[:6])
     with pytest.raises(ps.RecordRefused, match="7 to 64 hexadecimal characters"):
-        ps.start("STANDARD", mode="DEFERRED", parent=parent, root=git_repo)
+        run_start.start("STANDARD", mode="DEFERRED", parent=parent, root=git_repo)
     assert ps.load(git_repo) is None
 
 
@@ -1717,7 +1717,7 @@ def test_the_commit_fallback_takes_a_sha_256_object_name(git_repo):
     match: the reason was the form refusal, "is not of the form commit:<sha>").
     """
     with pytest.raises(ps.RecordRefused, match="does not name a commit that is an ancestor"):
-        ps.start("STANDARD", mode="DEFERRED", parent="commit:" + "a" * 64, root=git_repo)
+        run_start.start("STANDARD", mode="DEFERRED", parent="commit:" + "a" * 64, root=git_repo)
     assert ps.load(git_repo) is None
 
 
@@ -1734,8 +1734,8 @@ def test_a_commit_is_taken_by_one_deferred_run_only(git_repo):
     _close_child(git_repo)
     assert _summary_of(git_repo, "child")["parent"] == f"commit:{head}"
     with pytest.raises(ps.RecordRefused, match="already took the findings"):
-        ps.start("STANDARD", mode="DEFERRED", parent=f"commit:{head[:10]}", run_id="again",
-                 root=git_repo)
+        run_start.start("STANDARD", mode="DEFERRED", parent=f"commit:{head[:10]}", run_id="again",
+                        root=git_repo)
 
 
 def test_a_deferred_run_cannot_defer(git_repo):
@@ -1755,25 +1755,25 @@ def test_a_deferred_run_cannot_defer(git_repo):
     same two failures, the first again naming "L2.5 defers F-2 (P2)".
     """
     closed_parent(git_repo, p2_deferred=1, p3=1)
-    ps.start("STANDARD", mode="DEFERRED", parent="parent", run_id="c", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
+    run_start.start("STANDARD", mode="DEFERRED", parent="parent", run_id="c", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
     l2, ids = pool_output(git_repo)
     assert ids == ["F-3", "F-2"]
-    ps.record("L2", counts={"unique": 2}, output=l2, root=git_repo)
+    run_record.record("L2", counts={"unique": 2}, output=l2, root=git_repo)
     append_ledger(git_repo, "c", 1)
     with pytest.raises(ps.RecordRefused, match="cannot defer"):
-        ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
-                                  "unverified": 1},
-                  output=verdicts_output(git_repo, confirmed=1, unverified=1, ids=ids),
-                  root=git_repo)
+        run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
+                                          "unverified": 1},
+                          output=verdicts_output(git_repo, confirmed=1, unverified=1, ids=ids),
+                          root=git_repo)
     append_ledger(git_repo, "c", 1, verdict="STALE")
-    ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
-                              "stale": 1},
-              output=verdicts_output(git_repo, confirmed=1, stale=1, ids=ids), root=git_repo)
-    ps.record("L2.6", detail="0 cells", source="tool", root=git_repo)
+    run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
+                                      "stale": 1},
+                      output=verdicts_output(git_repo, confirmed=1, stale=1, ids=ids), root=git_repo)
+    run_record.record("L2.6", detail="0 cells", source="tool", root=git_repo)
     with pytest.raises(ps.RecordRefused, match="cannot defer"):
-        ps.record("L3", counts={"to_fix": 0, "deferred": 1},
-                  output=plan_output(git_repo, to_fix=0, deferred=1, ids=ids), root=git_repo)
+        run_record.record("L3", counts={"to_fix": 0, "deferred": 1},
+                          output=plan_output(git_repo, to_fix=0, deferred=1, ids=ids), root=git_repo)
 
 
 def test_a_deferred_runs_stale_rows_tally_against_stale(git_repo):
@@ -1786,15 +1786,15 @@ def test_a_deferred_runs_stale_rows_tally_against_stale(git_repo):
     parent's pool (I1): the same mutation, the same failure.
     """
     closed_parent(git_repo, p3=2)
-    ps.start("STANDARD", mode="DEFERRED", parent="parent", run_id="c", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
+    run_start.start("STANDARD", mode="DEFERRED", parent="parent", run_id="c", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
     l2, ids = pool_output(git_repo)
-    ps.record("L2", counts={"unique": 2}, output=l2, root=git_repo)
+    run_record.record("L2", counts={"unique": 2}, output=l2, root=git_repo)
     append_ledger(git_repo, "c", 1)
     append_ledger(git_repo, "c", 1, verdict="STALE")
-    ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
-                              "stale": 1},
-              output=verdicts_output(git_repo, confirmed=1, stale=1, ids=ids), root=git_repo)
+    run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
+                                      "stale": 1},
+                      output=verdicts_output(git_repo, confirmed=1, stale=1, ids=ids), root=git_repo)
     assert ps.load(git_repo).layers["L2.5"]["counts"]["stale"] == 1
 
 
@@ -1811,11 +1811,11 @@ def test_a_deferred_run_owes_every_fix_layer_until_l6_approves(git_repo):
     state = _child_to_l5(git_repo, "parent")
     owed = {r.split(" ")[0] for r in ps.verify_commit_allowed(state, root=git_repo).reasons}
     assert {"L5.5", "L5.6", "L6"} <= owed
-    ps.record("L5.5", detail="all SAFE", root=git_repo)
-    ps.record("L5.6", detail="no proofs", source="tool", root=git_repo)
-    state = ps.record("L6", detail="REVISE", root=git_repo)
+    run_record.record("L5.5", detail="all SAFE", root=git_repo)
+    run_record.record("L5.6", detail="no proofs", source="tool", root=git_repo)
+    state = run_record.record("L6", detail="REVISE", root=git_repo)
     assert not ps.verify_commit_allowed(state, root=git_repo).allowed
-    state = ps.record("L6", detail="APPROVED", root=git_repo)
+    state = run_record.record("L6", detail="APPROVED", root=git_repo)
     assert ps.verify_commit_allowed(state, root=git_repo).allowed
 
 
@@ -1838,7 +1838,7 @@ def test_a_closed_deferred_run_takes_its_parents_pool(git_repo):
     _close_child(git_repo)
     assert _summary_of(git_repo, "child")["parent"] == "parent"
     with pytest.raises(ps.RecordRefused, match="already took this pool"):
-        ps.start("STANDARD", mode="DEFERRED", parent="parent", run_id="again", root=git_repo)
+        run_start.start("STANDARD", mode="DEFERRED", parent="parent", run_id="again", root=git_repo)
 
 
 def test_an_aborted_deferred_run_leaves_the_pool_on_offer(git_repo):
@@ -1849,10 +1849,10 @@ def test_an_aborted_deferred_run_leaves_the_pool_on_offer(git_repo):
     up: deferred run c1 already took this pool).
     """
     closed_parent(git_repo)
-    ps.start("STANDARD", mode="DEFERRED", parent="parent", run_id="c1", root=git_repo)
-    ps.abort("blocked", root=git_repo)
-    assert ps.start("STANDARD", mode="DEFERRED", parent="parent", run_id="c2",
-                    root=git_repo).parent == "parent"
+    run_start.start("STANDARD", mode="DEFERRED", parent="parent", run_id="c1", root=git_repo)
+    run_close.abort("blocked", root=git_repo)
+    assert run_start.start("STANDARD", mode="DEFERRED", parent="parent", run_id="c2",
+                           root=git_repo).parent == "parent"
 
 
 # --- fix round 1: the commit spelling, --base and the inherited base cannot dodge the rules --
@@ -1869,7 +1869,7 @@ def test_a_commit_that_has_a_summary_is_followed_by_its_run_id(git_repo):
     commit = _summary_of(git_repo, "parent")["commit"]
     assert commit == _head(git_repo)
     with pytest.raises(ps.RecordRefused, match=r"commit of completed run parent.*--from parent"):
-        ps.start("STANDARD", mode="DEFERRED", parent=f"commit:{commit}", root=git_repo)
+        run_start.start("STANDARD", mode="DEFERRED", parent=f"commit:{commit}", root=git_repo)
     assert ps.load(git_repo) is None
 
 
@@ -1887,10 +1887,10 @@ def test_a_taken_pool_cannot_be_taken_again_by_spelling_its_commit(git_repo):
     _child_to_l5(git_repo, "parent")
     _close_child(git_repo)
     with pytest.raises(ps.RecordRefused, match="already took this pool"):
-        ps.start("STANDARD", mode="DEFERRED", parent="parent", run_id="again", root=git_repo)
+        run_start.start("STANDARD", mode="DEFERRED", parent="parent", run_id="again", root=git_repo)
     with pytest.raises(ps.RecordRefused, match="commit of completed run parent"):
-        ps.start("STANDARD", mode="DEFERRED", parent=f"commit:{parent_commit}",
-                 run_id="again", root=git_repo)
+        run_start.start("STANDARD", mode="DEFERRED", parent=f"commit:{parent_commit}",
+                        run_id="again", root=git_repo)
     assert ps.load(git_repo) is None
 
 
@@ -1905,7 +1905,7 @@ def test_a_parent_that_cannot_be_followed_cannot_be_followed_by_its_commit(git_r
     head = _head(git_repo)
     _write_summary_file(git_repo, "p", commit=head, **over)
     with pytest.raises(ps.RecordRefused, match="commit of completed run p"):
-        ps.start("STANDARD", mode="DEFERRED", parent=f"commit:{head}", root=git_repo)
+        run_start.start("STANDARD", mode="DEFERRED", parent=f"commit:{head}", root=git_repo)
     assert ps.load(git_repo) is None
 
 
@@ -1917,7 +1917,7 @@ def test_base_is_refused_with_a_deferred_run(git_repo):
     """
     closed_parent(git_repo)
     with pytest.raises(ps.RecordRefused, match="takes its parent's base"):
-        ps.start("STANDARD", mode="DEFERRED", parent="parent", base="HEAD~1", root=git_repo)
+        run_start.start("STANDARD", mode="DEFERRED", parent="parent", base="HEAD~1", root=git_repo)
     assert ps.load(git_repo) is None
 
 
@@ -1934,7 +1934,7 @@ def test_an_inherited_base_that_does_not_resolve_is_dropped(git_repo, stored):
     (got '--output=x', 'deadbeef' and 7).
     """
     _write_summary_file(git_repo, "p", base_commit=stored)
-    child = ps.start("STANDARD", mode="DEFERRED", parent="p", run_id="c", root=git_repo)
+    child = run_start.start("STANDARD", mode="DEFERRED", parent="p", run_id="c", root=git_repo)
     assert child.base_commit is None
     raw = json.loads(ps.state_path(git_repo).read_text(encoding="utf-8"))
     assert raw["base_commit"] is None and raw["parent"] == "p"
@@ -1950,7 +1950,7 @@ def test_an_inherited_base_is_stored_as_the_full_sha(git_repo):
     """
     head = _head(git_repo)
     _write_summary_file(git_repo, "p", base_commit=head[:10])
-    child = ps.start("STANDARD", mode="DEFERRED", parent="p", run_id="c", root=git_repo)
+    child = run_start.start("STANDARD", mode="DEFERRED", parent="p", run_id="c", root=git_repo)
     assert child.base_commit == head
 
 
@@ -1969,8 +1969,8 @@ def test_an_unreadable_summary_refuses_a_deferred_start(git_repo, parent):
     broken.parent.mkdir(parents=True)
     broken.write_text("{not json", encoding="utf-8")
     with pytest.raises(ps.RecordRefused, match="cannot be read") as refused:
-        ps.start("STANDARD", mode="DEFERRED", root=git_repo,
-                 parent="p" if parent == "run_id" else f"commit:{head}")
+        run_start.start("STANDARD", mode="DEFERRED", root=git_repo,
+                        parent="p" if parent == "run_id" else f"commit:{head}")
     assert "runs/broken/summary.json" in str(refused.value)
     assert ps.load(git_repo) is None
 
@@ -1987,16 +1987,16 @@ def test_a_deferred_run_cannot_defer_a_p3_finding_either(git_repo):
     became the parent's pool, F-2 and F-3, both P3 (I1): the same mutation, the same failure.
     """
     closed_parent(git_repo, p3=2)
-    ps.start("STANDARD", mode="DEFERRED", parent="parent", run_id="c", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
+    run_start.start("STANDARD", mode="DEFERRED", parent="parent", run_id="c", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
     l2, ids = pool_output(git_repo)
-    ps.record("L2", counts={"unique": 2}, output=l2, root=git_repo)
+    run_record.record("L2", counts={"unique": 2}, output=l2, root=git_repo)
     append_ledger(git_repo, "c", 1)
     with pytest.raises(ps.RecordRefused, match="cannot defer"):
-        ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
-                                  "unverified": 1},
-                  output=verdicts_output(git_repo, confirmed=1, unverified=1, ids=ids),
-                  root=git_repo)
+        run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
+                                          "unverified": 1},
+                          output=verdicts_output(git_repo, confirmed=1, unverified=1, ids=ids),
+                          root=git_repo)
     assert "L2.5" not in ps.load(git_repo).layers
 
 
@@ -2030,8 +2030,8 @@ def test_a_deferred_runs_l2_is_held_to_its_parents_pool(git_repo, change, match)
     failed with DID NOT RAISE.
     """
     closed_parent(git_repo, p2_deferred=1, p3=2)
-    ps.start("STANDARD", mode="DEFERRED", parent="parent", run_id="c", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
+    run_start.start("STANDARD", mode="DEFERRED", parent="parent", run_id="c", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
     rows = _pool_rows(git_repo)
     assert [(r["id"], r["priority"]) for r in rows] == [("F-3", "P3"), ("F-4", "P3"),
                                                         ("F-2", "P2")]
@@ -2042,11 +2042,11 @@ def test_a_deferred_runs_l2_is_held_to_its_parents_pool(git_repo, change, match)
     else:
         rows[2]["priority"] = "P3"
     with pytest.raises(ps.RecordRefused, match=match):
-        ps.record("L2", counts={"unique": len(rows)}, output=write_output(git_repo, rows),
-                  root=git_repo)
+        run_record.record("L2", counts={"unique": len(rows)}, output=write_output(git_repo, rows),
+                          root=git_repo)
     assert "L2" not in ps.load(git_repo).layers
-    ps.record("L2", counts={"unique": 3},
-              output=write_output(git_repo, list(reversed(_pool_rows(git_repo)))), root=git_repo)
+    run_record.record("L2", counts={"unique": 3},
+                      output=write_output(git_repo, list(reversed(_pool_rows(git_repo)))), root=git_repo)
     assert "L2" in ps.load(git_repo).layers
 
 
@@ -2059,9 +2059,9 @@ def test_a_commit_parents_l2_is_not_held_to_a_pool(git_repo):
     run 'commit:<sha>' has no readable summary under .claude/audits/runs/).
     """
     head = _head(git_repo)
-    ps.start("STANDARD", mode="DEFERRED", parent=f"commit:{head}", run_id="c", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
-    ps.record("L2", counts={"unique": 2}, output=findings_output(git_repo, 2), root=git_repo)
+    run_start.start("STANDARD", mode="DEFERRED", parent=f"commit:{head}", run_id="c", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
+    run_record.record("L2", counts={"unique": 2}, output=findings_output(git_repo, 2), root=git_repo)
     assert "L2" in ps.load(git_repo).layers
 
 
@@ -2081,8 +2081,8 @@ def test_a_deferred_runs_l2_is_refused_when_the_parents_pool_cannot_be_read(git_
     failed the same way.
     """
     closed_parent(git_repo)
-    ps.start("STANDARD", mode="DEFERRED", parent="parent", run_id="c", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
+    run_start.start("STANDARD", mode="DEFERRED", parent="parent", run_id="c", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
     l2, ids = pool_output(git_repo)
     run = git_repo / ".claude/audits/runs/parent"
     if damage == "summary":
@@ -2090,7 +2090,7 @@ def test_a_deferred_runs_l2_is_refused_when_the_parents_pool_cannot_be_read(git_
     else:
         (run / "L2.json").unlink()
     with pytest.raises(ps.RecordRefused, match=match):
-        ps.record("L2", counts={"unique": len(ids)}, output=l2, root=git_repo)
+        run_record.record("L2", counts={"unique": len(ids)}, output=l2, root=git_repo)
     assert "L2" not in ps.load(git_repo).layers
 
 
@@ -2099,16 +2099,16 @@ def test_a_bugs_profile_run_says_so_in_its_state_and_summary(git_repo):
     _write_summary. Intended failure: `assert _summary_of(...).get("profile") == "bugs"`
     (None).
     """
-    ps.start("STANDARD", no_fix=True, run_id="bp", profile="bugs", root=git_repo)
+    run_start.start("STANDARD", no_fix=True, run_id="bp", profile="bugs", root=git_repo)
     assert ps.load(git_repo).profile == "bugs"
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
-    ps.record("L2", counts={"unique": 1}, output=findings_output(git_repo, 1), root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
+    run_record.record("L2", counts={"unique": 1}, output=findings_output(git_repo, 1), root=git_repo)
     append_ledger(git_repo, "bp", 1)
-    ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
-                              "unverified": 0},
-              output=verdicts_output(git_repo, confirmed=1), root=git_repo)
-    ps.record("L2.6", detail="0 cells", source="tool", root=git_repo)
-    ps.close(root=git_repo)
+    run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
+                                      "unverified": 0},
+                      output=verdicts_output(git_repo, confirmed=1), root=git_repo)
+    run_record.record("L2.6", detail="0 cells", source="tool", root=git_repo)
+    run_close.close(root=git_repo)
     assert _summary_of(git_repo, "bp").get("profile") == "bugs"
 
 
@@ -2117,4 +2117,4 @@ def test_start_refuses_an_unknown_profile(git_repo):
     Intended failure: DID NOT RAISE RecordRefused.
     """
     with pytest.raises(ps.RecordRefused, match="unknown profile"):
-        ps.start("DEEP", profile="docs", root=git_repo)
+        run_start.start("DEEP", profile="docs", root=git_repo)

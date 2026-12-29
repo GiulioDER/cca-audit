@@ -7,6 +7,7 @@ from conftest import findings_output, verdicts_output, write_output
 
 from cca_checks import dispatch_receipts as dr
 from cca_checks import pipeline_state as ps
+from cca_checks import run_brief, run_close, run_record, run_start
 from cca_checks.__main__ import main
 
 ROLES = ["code_auditor", "bug_auditor", "security_auditor"]
@@ -14,14 +15,14 @@ BLOCK = "LOCAL AUDITOR MEMORY\nBUG cca-audit:abc:NUM-001 [exact] app.py run: his
 
 
 def prepared(repo, mode="DIFF"):
-    state = ps.start("FAST", mode=mode, no_fix=True, client="codex", auditors=ROLES, root=repo)
+    state = run_start.start("FAST", mode=mode, no_fix=True, client="codex", auditors=ROLES, root=repo)
     run = repo / ".claude/audits/runs" / state.run_id
-    (run / ps.LOCAL_PRIOR).write_text(json.dumps({"status": "ok", "block": BLOCK}),
+    (run / run_brief.LOCAL_PRIOR).write_text(json.dumps({"status": "ok", "block": BLOCK}),
                                        encoding="utf-8")
     prompt = repo / ".claude/audits/prompt.txt"
     prompt.write_text("Audit the diff.\n" + BLOCK, encoding="utf-8")
     if mode == "HUNT":
-        ps.record("L0.4", detail="PASS", root=repo)
+        run_record.record("L0.4", detail="PASS", root=repo)
     return state, run, prompt
 
 
@@ -36,7 +37,7 @@ def test_l1_requires_every_declared_dispatch(git_repo, mode):
     for role in ROLES[:-1]:
         dr.check(role, str(prompt), git_repo)
     with pytest.raises(ps.RecordRefused, match="check-dispatch receipts"):
-        ps.record("L1", output=write_output(git_repo), root=git_repo)
+        run_record.record("L1", output=write_output(git_repo), root=git_repo)
 
 
 @pytest.mark.parametrize("prompt_text", ["Audit the diff.", "LOCAL AUDITOR MEMORY\n"])
@@ -68,7 +69,7 @@ def test_l1_rejects_changed_dispatch_inputs(git_repo, changed):
     if changed == "prompt":
         prompt.write_text(prompt.read_text(encoding="utf-8") + "changed", encoding="utf-8")
     elif changed == "brief":
-        with (run / ps.LOCAL_PRIOR).open("a", encoding="utf-8") as stream:
+        with (run / run_brief.LOCAL_PRIOR).open("a", encoding="utf-8") as stream:
             stream.write("\n")
     elif changed == "tree":
         (git_repo / "app.py").write_text("x = 2\n", encoding="utf-8")
@@ -78,7 +79,7 @@ def test_l1_rejects_changed_dispatch_inputs(git_repo, changed):
         receipt["run_id" if changed == "run" else "role"] = "different"
         path.write_text(json.dumps(receipt), encoding="utf-8")
     with pytest.raises(ps.RecordRefused, match="stale or mismatched"):
-        ps.record("L1", output=write_output(git_repo), root=git_repo)
+        run_record.record("L1", output=write_output(git_repo), root=git_repo)
 
 
 def test_codex_cli_persists_scope_and_closes_with_brief_ids(git_repo, capsys):
@@ -96,18 +97,18 @@ def test_codex_cli_persists_scope_and_closes_with_brief_ids(git_repo, capsys):
     state = ps.load(git_repo)
     assert state.client == "codex" and state.auditors == [r.replace("_", "-") for r in ROLES]
     run = git_repo / ".claude/audits/runs" / state.run_id
-    (run / ps.LOCAL_PRIOR).write_text(json.dumps({"status": "ok", "block": BLOCK}),
+    (run / run_brief.LOCAL_PRIOR).write_text(json.dumps({"status": "ok", "block": BLOCK}),
                                        encoding="utf-8")
     prompt = git_repo / ".claude/audits/prompt.txt"
     prompt.write_text(BLOCK, encoding="utf-8")
     for role in ROLES:
         assert main(["pipeline", "check-dispatch", "--role", role,
                      "--prompt-file", str(prompt), "--root", str(git_repo)]) == 0
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
-    ps.record("L2", counts={"unique": 0}, output=findings_output(git_repo), root=git_repo)
-    ps.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0},
-              output=verdicts_output(git_repo), root=git_repo)
-    ps.close(git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
+    run_record.record("L2", counts={"unique": 0}, output=findings_output(git_repo), root=git_repo)
+    run_record.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0},
+                      output=verdicts_output(git_repo), root=git_repo)
+    run_close.close(git_repo)
     summary = json.loads((run / "summary.json").read_text(encoding="utf-8"))
     assert summary["client"] == "codex" and summary["auditors"] == state.auditors
     assert summary["prior_block"]["exact"] == 1
@@ -122,7 +123,7 @@ def test_codex_start_requires_a_complete_unique_core_scope(git_repo, roles):
     core dispatch lists. An empty declared scope must not satisfy all receipts vacuously.
     """
     with pytest.raises(ps.RecordRefused, match="auditor"):
-        ps.start("FAST", client="codex", auditors=roles, root=git_repo)
+        run_start.start("FAST", client="codex", auditors=roles, root=git_repo)
 
 
 def test_external_prompt_is_refused(git_repo):
@@ -193,18 +194,18 @@ def test_a_bugs_profile_run_records_l1_with_its_own_roster(git_repo):
     needs current check-dispatch receipts for every --auditor: Codex --auditor list must include
     every core auditor for its tier".
     """
-    state = ps.start("DEEP", mode="HUNT", no_fix=True, client="codex", auditors=BUG_ROLES[:4],
-                     profile="bugs", root=git_repo)
+    state = run_start.start("DEEP", mode="HUNT", no_fix=True, client="codex", auditors=BUG_ROLES[:4],
+                            profile="bugs", root=git_repo)
     run = git_repo / ".claude/audits/runs" / state.run_id
-    (run / ps.LOCAL_PRIOR).write_text(json.dumps({"status": "ok", "block": BLOCK}),
+    (run / run_brief.LOCAL_PRIOR).write_text(json.dumps({"status": "ok", "block": BLOCK}),
                                        encoding="utf-8")
     prompt = git_repo / ".claude/audits/prompt.txt"
     prompt.write_text("Audit the files.\n" + BLOCK, encoding="utf-8")
-    ps.record("L0.4", detail="PASS", root=git_repo)
+    run_record.record("L0.4", detail="PASS", root=git_repo)
     for role in BUG_ROLES[:4]:
         dr.check(role, str(prompt), git_repo)
     try:
-        ps.record("L1", output=write_output(git_repo), root=git_repo)
+        run_record.record("L1", output=write_output(git_repo), root=git_repo)
         refused = None
     except (ps.RecordRefused, ValueError) as exc:
         refused = str(exc)

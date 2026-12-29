@@ -8,7 +8,7 @@ import json
 import pytest
 from conftest import _git, load_hook, make_repo
 
-from cca_checks import fix_queue, queue_steps
+from cca_checks import fix_queue, queue_steps, run_close, run_pause, run_start
 from cca_checks import pipeline_state as ps
 
 stop = load_hook("cca_stop_guard.py")
@@ -71,8 +71,8 @@ def test_an_open_run_is_judged_before_the_queue(monkeypatch, capsys, git_repo):
     """Red 2026-12-25: with the open run check removed from `find_queue_root`, the stop was
     blocked.
     """
-    ps.start("FAST", root=git_repo)
-    ps.pause("the session ends here", root=git_repo)
+    run_start.start("FAST", root=git_repo)
+    run_pause.pause("the session ends here", root=git_repo)
     _queue(git_repo, "pending")
     assert _stop(monkeypatch, capsys, git_repo) is None
     assert _loaded(git_repo)["stop_refusals"] == 0
@@ -97,9 +97,9 @@ def test_a_queue_below_the_session_holds_only_its_owner(monkeypatch, capsys, tmp
 
 def test_a_checkout_stays_registered_until_its_queue_is_done(git_repo):
     """Red 2026-12-25: with `forget_if_done` always unregistering, no queue root was left."""
-    ps.start("FAST", root=git_repo)
+    run_start.start("FAST", root=git_repo)
     _queue(git_repo, "pending", "pending")
-    ps.abort("only to end the run", root=git_repo)
+    run_close.abort("only to end the run", root=git_repo)
     assert [str(r) for r in ps.core.registered_queue_roots()] == [str(git_repo.resolve())]
     assert ps.core.registered_roots() == []
     queue_steps.skip(git_repo, "F-1", "later")

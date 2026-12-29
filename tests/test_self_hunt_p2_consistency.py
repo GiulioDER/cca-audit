@@ -13,6 +13,7 @@ from pathlib import Path
 from bugs_testkit import commit, make_repo
 
 from cca_checks import pipeline_state as ps
+from cca_checks import run_brief
 from cca_checks.bugs import anchors, query_anchors
 from cca_checks.plugin import installer
 
@@ -26,9 +27,9 @@ def test_the_launch_guard_and_the_run_summary_read_the_same_brief_lines():
     word-only match label, so a `[symbol-changed]` line was required at launch and missing
     from the summary. Red: [] != ['p:1:BUG-1'] on the pre-fix pipeline_state."""
     block = "BUG p:1:BUG-1 [symbol-changed] a.py f\nLESSON p:lesson:1 [exact] b.py g\n"
-    summary_ids = [record_id for _kind, record_id, _match in ps._BRIEF_LINE.findall(block)]
+    summary_ids = [record_id for _kind, record_id, _match in run_brief._BRIEF_LINE.findall(block)]
     assert summary_ids == ps.core.brief_ids(block) == ["p:1:BUG-1", "p:lesson:1"]
-    assert (ps.LOCAL_PRIOR, ps.PRIOR_RECORDS) == ps.core.BRIEF_FILES
+    assert (run_brief.LOCAL_PRIOR, run_brief.PRIOR_RECORDS) == ps.core.BRIEF_FILES
 
 
 def _spec_l1_types() -> set[str]:

@@ -13,6 +13,7 @@ import pytest
 from conftest import plan_output, verdicts_output, write_output
 
 from cca_checks import pipeline_state as ps
+from cca_checks import run_close, run_record, run_start
 from cca_checks.bugs import fp_records
 from cca_checks.bugs.query_anchors import at
 
@@ -64,20 +65,20 @@ def through_l25(repo, rows_for, run_id="", **l2_over):
     """A STANDARD run whose findings are all FALSE_POSITIVE; `rows_for(run_id)` gives their
     ledger rows, and L2 holds one finding per row at the row's place (`l2_over` overrides L2's
     fields). Returns the state after L3."""
-    state = ps.start("STANDARD", run_id=run_id, root=repo)
+    state = run_start.start("STANDARD", run_id=run_id, root=repo)
     rows = rows_for(state.run_id)
     n = len(rows)
     l2 = [{"id": r["finding_id"], "auditor": r["auditor"], "category": r["category"],
            "defect_class": "logic-error",
            "priority": r["priority"], "high_stakes": r["high_stakes"], "file": "pool.py",
            "line": 2, "claim": r["claim"], **l2_over} for r in rows]
-    ps.record("L1", output=write_output(repo), root=repo)
-    ps.record("L2", counts={"unique": n}, output=write_output(repo, l2), root=repo)
+    run_record.record("L1", output=write_output(repo), root=repo)
+    run_record.record("L2", counts={"unique": n}, output=write_output(repo, l2), root=repo)
     _append(repo, rows)
-    ps.record("L2.5", counts={"confirmed": 0, "fp": n, "uncertain": 0, "duplicate": 0},
-              output=verdicts_output(repo, fp=n), root=repo)
-    ps.record("L2.6", source="tool", root=repo)
-    ps.record("L3", counts={"to_fix": 0, "deferred": 0}, output=plan_output(repo), root=repo)
+    run_record.record("L2.5", counts={"confirmed": 0, "fp": n, "uncertain": 0, "duplicate": 0},
+                      output=verdicts_output(repo, fp=n), root=repo)
+    run_record.record("L2.6", source="tool", root=repo)
+    run_record.record("L3", counts={"to_fix": 0, "deferred": 0}, output=plan_output(repo), root=repo)
     return state
 
 
@@ -125,7 +126,7 @@ def test_l25_refuses_a_hand_written_code_sha_and_pins_every_place(repo):
     """
     with pytest.raises(ps.RecordRefused, match="copy both"):
         through_l25(repo, lambda run: [fp_row(repo, run, "F-1", code_sha="0" * 64)])
-    ps.abort("test", root=repo)
+    run_close.abort("test", root=repo)
     # Its own run id: a second start within the same second would reuse the timestamp id.
     state = through_l25(repo, lambda run: [fp_row(repo, run, "F-1")], run_id="second")
     pinned = json.loads((repo / ".claude" / "audits" / "runs" / state.run_id
@@ -160,12 +161,12 @@ def test_l6_approved_refuses_a_missing_acceptance(repo):
     """
     through_l25(repo, lambda run: [fp_row(repo, run, "F-1"), fp_row(repo, run, "F-2")])
     with pytest.raises(ps.RecordRefused, match="needs --output"):
-        ps.record("L6", detail="APPROVED", root=repo)
+        run_record.record("L6", detail="APPROVED", root=repo)
     with pytest.raises(ps.RecordRefused, match="no ACCEPT or REJECT for F-2"):
-        ps.record("L6", detail="APPROVED", output=write_output(repo, acceptance(F_1="ACCEPT")),
-                  root=repo)
-    ps.record("L6", detail="APPROVED",
-              output=write_output(repo, acceptance(F_1="ACCEPT", F_2="REJECT")), root=repo)
+        run_record.record("L6", detail="APPROVED", output=write_output(repo, acceptance(F_1="ACCEPT")),
+                          root=repo)
+    run_record.record("L6", detail="APPROVED",
+                      output=write_output(repo, acceptance(F_1="ACCEPT", F_2="REJECT")), root=repo)
 
 
 def test_l6_refuses_a_decision_on_a_finding_that_is_no_false_positive(repo):
@@ -176,11 +177,11 @@ def test_l6_refuses_a_decision_on_a_finding_that_is_no_false_positive(repo):
     """
     through_l25(repo, lambda run: [fp_row(repo, run, "F-1")])
     with pytest.raises(ps.RecordRefused, match="did not mark FALSE_POSITIVE"):
-        ps.record("L6", detail="APPROVED",
-                  output=write_output(repo, acceptance(F_1="ACCEPT", F_9="ACCEPT")), root=repo)
+        run_record.record("L6", detail="APPROVED",
+                          output=write_output(repo, acceptance(F_1="ACCEPT", F_9="ACCEPT")), root=repo)
     with pytest.raises(ps.RecordRefused, match="ACCEPT or REJECT"):
-        ps.record("L6", detail="APPROVED",
-                  output=write_output(repo, acceptance(F_1="MAYBE")), root=repo)
+        run_record.record("L6", detail="APPROVED",
+                          output=write_output(repo, acceptance(F_1="MAYBE")), root=repo)
 
 
 def test_a_reject_is_disputed_for_a_human(repo):
@@ -191,9 +192,9 @@ def test_a_reject_is_disputed_for_a_human(repo):
     "NONE"` in `disputed_fps`; failed at `assert summary["disputed_fp"] == ["F-2"]` ([] != ['F-2']).
     """
     state = through_l25(repo, lambda run: [fp_row(repo, run, "F-1"), fp_row(repo, run, "F-2")])
-    ps.record("L6", detail="APPROVED",
-              output=write_output(repo, acceptance(F_1="ACCEPT", F_2="REJECT")), root=repo)
-    ps.close(root=repo)
+    run_record.record("L6", detail="APPROVED",
+                      output=write_output(repo, acceptance(F_1="ACCEPT", F_2="REJECT")), root=repo)
+    run_close.close(root=repo)
     summary = json.loads((repo / ".claude" / "audits" / "runs" / state.run_id
                           / "summary.json").read_text(encoding="utf-8"))
     assert summary["disputed_fp"] == ["F-2"]
@@ -219,9 +220,9 @@ def test_an_all_fp_run_is_captured_and_writes_its_record_at_close(repo, _private
     on master) in `pending.capture`; failed at `assert [r["id"] for r in rows] == [...]`.
     """
     state = through_l25(repo, lambda run: [fp_row(repo, run, "F-1")])
-    ps.record("L6", detail="APPROVED", output=write_output(repo, acceptance(F_1="ACCEPT")),
-              root=repo)
-    ps.close(root=repo)
+    run_record.record("L6", detail="APPROVED", output=write_output(repo, acceptance(F_1="ACCEPT")),
+                      root=repo)
+    run_close.close(root=repo)
     rows = _ledger(_private_bugs_dir)
     assert [r["id"] for r in rows] == [f"widgets:fp:{state.run_id}:F-1"]
     assert rows[0]["kind"] == "false_positive" and rows[0]["repo"] == "acme/widgets"
@@ -319,9 +320,9 @@ def test_the_record_takes_the_findings_fields_from_l2(repo, _private_bugs_dir):
     "P3"` ('P1' != 'P3').
     """
     through_l25(repo, lambda run: [fp_row(repo, run, "F-1", priority="P1")], priority="P3")
-    ps.record("L6", detail="APPROVED", output=write_output(repo, acceptance(F_1="ACCEPT")),
-              root=repo)
-    ps.close(root=repo)
+    run_record.record("L6", detail="APPROVED", output=write_output(repo, acceptance(F_1="ACCEPT")),
+                      root=repo)
+    run_close.close(root=repo)
     rows = _ledger(_private_bugs_dir)
     assert rows[0]["priority"] == "P3"
 
@@ -334,10 +335,10 @@ def test_close_prints_the_false_positives_it_did_not_record(repo, capsys):
     at `assert "F-1: fp_reason 'out_of_scope'" in err`.
     """
     through_l25(repo, lambda run: [fp_row(repo, run, "F-1", reason="out_of_scope")])
-    ps.record("L6", detail="APPROVED", output=write_output(repo, acceptance(F_1="ACCEPT")),
-              root=repo)
+    run_record.record("L6", detail="APPROVED", output=write_output(repo, acceptance(F_1="ACCEPT")),
+                      root=repo)
     capsys.readouterr()
-    ps.close(root=repo)
+    run_close.close(root=repo)
     err = capsys.readouterr().err
     assert "false positives not recorded" in err
     assert "F-1: fp_reason 'out_of_scope'" in err

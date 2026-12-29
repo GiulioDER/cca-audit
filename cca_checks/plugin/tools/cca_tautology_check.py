@@ -1038,7 +1038,7 @@ def _record(status: str, detail: str, results: list[ProofResult],
     Every recorder of L5.6 (this tool and `cca_checks.qwen_tests`) comes through here.
     """
     try:
-        from cca_checks import pipeline_state
+        from cca_checks import run_record
     except ImportError:
         print("cannot record L5.6: cca_checks is not importable here", file=sys.stderr)
         return 3
@@ -1060,9 +1060,9 @@ def _record(status: str, detail: str, results: list[ProofResult],
         detail += f"; parked without a proof: {', '.join(excused)}"
     try:
         if contained:
-            pipeline_state.record("L5.6", status=status, detail=detail, source="tool", tree=tree)
+            run_record.record("L5.6", status=status, detail=detail, source="tool", tree=tree)
         else:
-            pipeline_state.record("L5.6", status=status, detail=detail, source="tool")
+            run_record.record("L5.6", status=status, detail=detail, source="tool")
     except ValueError as exc:
         print(f"cannot record L5.6: {exc}", file=sys.stderr)
         return 2

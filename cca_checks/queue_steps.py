@@ -10,7 +10,7 @@ import json
 import pathlib
 import shlex
 
-from . import fix_queue, landing, merge_check
+from . import fix_queue, landing, merge_check, run_close
 from . import pipeline_state as ps
 from .bugs.github import Runner, gh
 from .bugs.gitread import remote_repo
@@ -155,7 +155,7 @@ def opened(root, finding: str, number: int, *, run_id: str = "", run: Runner = g
         fix_queue.move(root, queue["run_id"], e["id"], "pr_open", pr=number, waits_for=[])
         # A deferred run saved itself at close, and so did every run of a local queue.
         if e["priority"] != "P3" and not queue["local_only"]:
-            ps.capture_run(root, e["fix_run"], e["verdict"])
+            run_close.capture_run(root, e["fix_run"], e["verdict"])
     return [{"finding": e["id"], "run": queue["run_id"], "pr": number} for e in landed]
 
 

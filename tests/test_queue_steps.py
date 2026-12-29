@@ -7,7 +7,7 @@ import json
 import pytest
 from conftest import _git
 
-from cca_checks import fix_queue, landing, merge_check, queue_steps
+from cca_checks import fix_queue, landing, merge_check, queue_steps, run_close
 from cca_checks import pipeline_state as ps
 from cca_checks.__main__ import main
 
@@ -46,7 +46,7 @@ def repo(git_repo, monkeypatch):
 @pytest.fixture
 def captured(monkeypatch):
     runs: list[tuple[str, str]] = []
-    monkeypatch.setattr(ps, "capture_run", lambda root, run_id, verdict: runs.append(
+    monkeypatch.setattr(run_close, "capture_run", lambda root, run_id, verdict: runs.append(
         (run_id, verdict)))
     return runs
 

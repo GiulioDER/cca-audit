@@ -36,6 +36,7 @@ import pytest
 from conftest import batch_run, load_hook, tree_of, write_output
 
 from cca_checks import pipeline_state as ps
+from cca_checks import run_record, run_start
 
 guard = load_hook("cca_pipeline_guard.py")
 core = load_hook("cca_gate_core.py")
@@ -130,17 +131,17 @@ def test_u01_l25_accepts_unverified_findings(git_repo):
     Red proof: pre-fix pipeline_state._check_counts at 0ec8c47 refuses with
     "L2.5 accounts for 1 findings but L2 recorded 3 unique".
     """
-    state = ps.start("STANDARD", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
-    ps.record("L2", counts={"unique": 3},
-              output=write_output(git_repo, _findings(3, U01="P1", U02="P3", U03="P3")),
-              root=git_repo)
+    state = run_start.start("STANDARD", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
+    run_record.record("L2", counts={"unique": 3},
+                      output=write_output(git_repo, _findings(3, U01="P1", U02="P3", U03="P3")),
+                      root=git_repo)
     _ledger(git_repo, state.run_id, [("P1", "CONFIRMED")])
     try:
-        ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
-                                  "unverified": 2},
-                  output=write_output(git_repo, _verdicts(CONFIRMED=1, DEFERRED=2)),
-                  root=git_repo)
+        run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
+                                          "unverified": 2},
+                          output=write_output(git_repo, _verdicts(CONFIRMED=1, DEFERRED=2)),
+                          root=git_repo)
     except ps.RecordRefused as exc:
         pytest.fail(f"L2.5 with 2 unverified P3s was refused: {exc}")
     assert "L2.5" in ps.load(git_repo).layers
@@ -149,15 +150,15 @@ def test_u01_l25_accepts_unverified_findings(git_repo):
 def test_u01_control_unverified_cannot_hide_a_missing_verdict(git_repo):
     """Control: --unverified does not relax the total; verdicts + unverified must still
     equal L2 --unique. Passes before and after the fix (pre-fix the total is short too)."""
-    ps.start("FAST", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
-    ps.record("L2", counts={"unique": 3}, output=write_output(git_repo, _findings(3)),
-              root=git_repo)
+    run_start.start("FAST", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
+    run_record.record("L2", counts={"unique": 3}, output=write_output(git_repo, _findings(3)),
+                      root=git_repo)
     with pytest.raises(ps.RecordRefused):
-        ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
-                                  "unverified": 1},
-                  output=write_output(git_repo, _verdicts(CONFIRMED=1, DEFERRED=1)),
-                  root=git_repo)
+        run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0,
+                                          "unverified": 1},
+                          output=write_output(git_repo, _verdicts(CONFIRMED=1, DEFERRED=1)),
+                          root=git_repo)
 
 
 # --- U03: the commit ships the INDEX, so the index must be what was judged ------------
@@ -202,31 +203,31 @@ def test_u04_l6_refused_after_a_plan_with_fixes_and_no_l4(git_repo):
     seen live: `record L3 --to-fix 17` answered `outstanding: [L6]`).
     Red proof: pre-fix record("L6") at 0ec8c47 is accepted.
     """
-    ps.start("FAST", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
-    ps.record("L2", counts={"unique": 2}, output=write_output(git_repo, _findings(2)),
-              root=git_repo)
-    ps.record("L2.5", counts={"confirmed": 2, "fp": 0, "uncertain": 0, "duplicate": 0},
-              output=write_output(git_repo, _verdicts(CONFIRMED=2)), root=git_repo)
+    run_start.start("FAST", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
+    run_record.record("L2", counts={"unique": 2}, output=write_output(git_repo, _findings(2)),
+                      root=git_repo)
+    run_record.record("L2.5", counts={"confirmed": 2, "fp": 0, "uncertain": 0, "duplicate": 0},
+                      output=write_output(git_repo, _verdicts(CONFIRMED=2)), root=git_repo)
     batch_run(git_repo)
-    ps.record("L3", counts={"to_fix": 2}, output=write_output(git_repo, _plan(["U01", "U02"])),
-              root=git_repo)
+    run_record.record("L3", counts={"to_fix": 2}, output=write_output(git_repo, _plan(["U01", "U02"])),
+                      root=git_repo)
     state = ps.load(git_repo)
     assert any(r.startswith("L4 ") for r in ps.outstanding(state, git_repo)), \
         ps.outstanding(state, git_repo)
     with pytest.raises(ps.RecordRefused):
-        ps.record("L6", detail="APPROVED", root=git_repo)
+        run_record.record("L6", detail="APPROVED", root=git_repo)
 
 
 def test_u04_control_a_plan_with_no_fixes_goes_straight_to_l6(git_repo):
     """Control: --to-fix 0 still lets L6 follow L3. Passes before and after the fix."""
-    ps.start("FAST", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
-    ps.record("L2", counts={"unique": 0}, output=write_output(git_repo), root=git_repo)
-    ps.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0},
-              output=write_output(git_repo), root=git_repo)
-    ps.record("L3", counts={"to_fix": 0}, output=write_output(git_repo, _plan()), root=git_repo)
-    ps.record("L6", detail="APPROVED", root=git_repo)
+    run_start.start("FAST", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
+    run_record.record("L2", counts={"unique": 0}, output=write_output(git_repo), root=git_repo)
+    run_record.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0},
+                      output=write_output(git_repo), root=git_repo)
+    run_record.record("L3", counts={"to_fix": 0}, output=write_output(git_repo, _plan()), root=git_repo)
+    run_record.record("L6", detail="APPROVED", root=git_repo)
     assert ps.outstanding(ps.load(git_repo), git_repo) == []
 
 
@@ -284,24 +285,24 @@ def test_u08_control_a_lone_commit_is_still_allowed(monkeypatch, git_repo, comma
 # --- U09: --no-proofs must not satisfy L5.6 on a run that fixed a CONFIRMED P1 --------
 
 def _run_to_l5(repo, *, p1_confirmed: bool, to_fix: int, ledger_priority: str | None = None):
-    state = ps.start("STANDARD", root=repo)
-    ps.record("L1", output=write_output(repo), root=repo)
-    ps.record("L2", counts={"unique": 1},
-              output=write_output(repo, _findings(1, U01="P1" if p1_confirmed else "P2")),
-              root=repo)
+    state = run_start.start("STANDARD", root=repo)
+    run_record.record("L1", output=write_output(repo), root=repo)
+    run_record.record("L2", counts={"unique": 1},
+                      output=write_output(repo, _findings(1, U01="P1" if p1_confirmed else "P2")),
+                      root=repo)
     priority = ledger_priority if ledger_priority is not None else (
         "P1" if p1_confirmed else "P2")
     _ledger(repo, state.run_id, [(priority, "CONFIRMED")])
-    ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0},
-              output=write_output(repo, _verdicts(CONFIRMED=1)), root=repo)
-    ps.record("L2.6", source="tool", root=repo)
+    run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0},
+                      output=write_output(repo, _verdicts(CONFIRMED=1)), root=repo)
+    run_record.record("L2.6", source="tool", root=repo)
     batch_run(repo)
-    ps.record("L3", counts={"to_fix": to_fix, "deferred": 1 - to_fix},
-              output=write_output(repo, _plan(["U01"][:to_fix], ["U01"][to_fix:])), root=repo)
+    run_record.record("L3", counts={"to_fix": to_fix, "deferred": 1 - to_fix},
+                      output=write_output(repo, _plan(["U01"][:to_fix], ["U01"][to_fix:])), root=repo)
     (repo / "app.py").write_text("x = 2\n", encoding="utf-8")
-    ps.record("L4", fixes=1, output=write_output(repo), root=repo)
-    ps.record("L5", root=repo)
-    ps.record("L5.4", source="tool", root=repo)
+    run_record.record("L4", fixes=1, output=write_output(repo), root=repo)
+    run_record.record("L5", root=repo)
+    run_record.record("L5.4", source="tool", root=repo)
 
 
 def test_u09_no_proofs_refused_when_a_confirmed_p1_was_planned(monkeypatch, git_repo):
@@ -359,21 +360,21 @@ def test_u14_start_refuses_a_reused_run_id(git_repo):
     Red proof: pre-fix start at 0ec8c47 accepts the reused id."""
     _ledger(git_repo, "pr-63", [("P2", "CONFIRMED")])
     with pytest.raises(ps.RecordRefused, match="used by an earlier run"):
-        ps.start("STANDARD", run_id="pr-63", root=git_repo)
+        run_start.start("STANDARD", run_id="pr-63", root=git_repo)
 
 
 def test_u15_ledger_breakdown_must_match_the_counts(git_repo):
     """Invariant: the L2.5 counts agree with the ledger verdict by verdict. Failure mode:
     only the totals were compared, so three FALSE_POSITIVE rows backed --confirmed 3 and
     raised the L3 ceiling (U15). Red proof: pre-fix record at 0ec8c47 accepts it."""
-    state = ps.start("STANDARD", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
-    ps.record("L2", counts={"unique": 3}, output=write_output(git_repo, _findings(3)),
-              root=git_repo)
+    state = run_start.start("STANDARD", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
+    run_record.record("L2", counts={"unique": 3}, output=write_output(git_repo, _findings(3)),
+                      root=git_repo)
     _ledger(git_repo, state.run_id, [("P2", "FALSE_POSITIVE")] * 3)
     with pytest.raises(ps.RecordRefused, match="disagrees"):
-        ps.record("L2.5", counts={"confirmed": 3, "fp": 0, "uncertain": 0, "duplicate": 0},
-                  output=write_output(git_repo, _verdicts(CONFIRMED=3)), root=git_repo)
+        run_record.record("L2.5", counts={"confirmed": 3, "fp": 0, "uncertain": 0, "duplicate": 0},
+                          output=write_output(git_repo, _verdicts(CONFIRMED=3)), root=git_repo)
 
 
 def test_u17_install_warns_about_a_short_guard_timeout(tmp_path, monkeypatch):
@@ -413,7 +414,7 @@ def test_u25_stop_guard_skips_the_fingerprint_once_spent_and_logged(
     fingerprint. Failure mode: it fingerprinted (up to 30 s) and discarded the result on
     every turn end (U25). Red proof: pre-fix stop guard at 0ec8c47 calls fingerprint."""
     stop = load_hook("cca_stop_guard.py")
-    ps.start("FAST", root=git_repo)
+    run_start.start("FAST", root=git_repo)
     path = git_repo / ".claude" / "audits" / "run-state.json"
     raw = json.loads(path.read_text(encoding="utf-8"))
     raw.update(stop_refusals=3, stop_logged=True)

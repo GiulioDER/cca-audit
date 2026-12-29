@@ -73,20 +73,20 @@ def _prior_brief_built(monkeypatch):
     shape `bugs brief --out` writes when the reader is unavailable, so it claims nothing about
     memory.
     """
-    from cca_checks import deferred, pipeline_state
+    from cca_checks import deferred, run_brief, run_start
 
-    real = pipeline_state.start
+    real = run_start.start
 
     def start(*args, root=".", **kwargs):
         state = real(*args, root=root, **kwargs)
         run = deferred.runs_dir(root) / state.run_id
         run.mkdir(parents=True, exist_ok=True)
         receipt = {"status": "unavailable", "block": "", "reason": "OSError"}
-        (run / pipeline_state.LOCAL_PRIOR).write_text(json.dumps(receipt) + "\n",
+        (run / run_brief.LOCAL_PRIOR).write_text(json.dumps(receipt) + "\n",
                                                       encoding="utf-8")
         return state
 
-    monkeypatch.setattr(pipeline_state, "start", start)
+    monkeypatch.setattr(run_start, "start", start)
 
 
 @pytest.fixture(autouse=True)
@@ -256,37 +256,37 @@ def closed_parent(repo, *, run_id="parent", p2_deferred=0, p3=3, human=0, parked
     parked, the outcome row carrying `attempts`. Returns its run id."""
     # Imported here, not at the top: this module's docstring promises that the hole tests run
     # unchanged against a baseline where `cca_checks.pipeline_state` does not exist.
-    from cca_checks import pipeline_state as ps
+    from cca_checks import run_close, run_record, run_start
 
     confirmed = 1 + p2_deferred
     unique = confirmed + human + p3
     p3_ids = {finding_id(i): "P3" for i in range(confirmed + human + 1, unique + 1)}
-    ps.start("STANDARD", run_id=run_id, root=repo)
-    ps.record("L1", output=write_output(repo), root=repo)
-    ps.record("L2", counts={"unique": unique},
-              output=findings_output(repo, unique, priorities=p3_ids), root=repo)
+    run_start.start("STANDARD", run_id=run_id, root=repo)
+    run_record.record("L1", output=write_output(repo), root=repo)
+    run_record.record("L2", counts={"unique": unique},
+                      output=findings_output(repo, unique, priorities=p3_ids), root=repo)
     append_ledger(repo, run_id, confirmed)
     append_ledger(repo, run_id, human, verdict="UNCERTAIN")
-    ps.record("L2.5", counts={"confirmed": confirmed, "fp": 0, "uncertain": human,
-                              "duplicate": 0, "unverified": p3},
-              output=verdicts_output(repo, confirmed=confirmed, uncertain=human, unverified=p3),
-              root=repo)
-    ps.record("L2.6", detail="0 cells", source="tool", root=repo)
-    ps.record("L3", counts={"to_fix": 1, "deferred": p2_deferred},
-              output=plan_output(repo, to_fix=1, deferred=p2_deferred), root=repo)
+    run_record.record("L2.5", counts={"confirmed": confirmed, "fp": 0, "uncertain": human,
+                                      "duplicate": 0, "unverified": p3},
+                      output=verdicts_output(repo, confirmed=confirmed, uncertain=human, unverified=p3),
+                      root=repo)
+    run_record.record("L2.6", detail="0 cells", source="tool", root=repo)
+    run_record.record("L3", counts={"to_fix": 1, "deferred": p2_deferred},
+                      output=plan_output(repo, to_fix=1, deferred=p2_deferred), root=repo)
     app = pathlib.Path(repo) / "app.py"
     app.write_text(app.read_text(encoding="utf-8") + f"# fixed by {run_id}\n", encoding="utf-8")
     l4 = [{"fix_id": "FIX-0", "finding": finding_id(1)}] if parked else None
-    ps.record("L4", fixes=1, output=write_output(repo, l4), root=repo)
-    ps.record("L5", detail="green", root=repo)
-    ps.record("L5.4", detail="fix audit", source="tool", root=repo)
-    ps.record("L5.5", detail="all SAFE", root=repo)
-    ps.record("L5.6", detail="1 RED", source="tool", root=repo)
-    ps.record("L6", detail="APPROVED", root=repo)
+    run_record.record("L4", fixes=1, output=write_output(repo, l4), root=repo)
+    run_record.record("L5", detail="green", root=repo)
+    run_record.record("L5.4", detail="fix audit", source="tool", root=repo)
+    run_record.record("L5.5", detail="all SAFE", root=repo)
+    run_record.record("L5.6", detail="1 RED", source="tool", root=repo)
+    run_record.record("L6", detail="APPROVED", root=repo)
     _git(repo, "commit", "-qam", f"fix: audit fixes from CCA ({run_id})")
     append_ledger(repo, run_id, 0, outcome_rows=parked, outcome_result="parked",
                   attempts=attempts)
-    ps.close(root=repo)
+    run_close.close(root=repo)
     return run_id
 
 

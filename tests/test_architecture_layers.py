@@ -12,7 +12,8 @@ Red proof, 2026-12-29. Each was planted in this tree and removed after;
   "plugin.hooks.cca_stop_guard is standalone and imports cca_checks.config".
 - a stale exception ("claim -> pipeline_state" added to the TOML): "the exception
   'claim -> pipeline_state' matches no upward import; delete it".
-  `test_the_exceptions_may_only_shrink` failed too, naming the extra entry.
+  `test_the_exceptions_may_only_shrink`, since replaced by `test_no_exception_is_added`, failed
+  too, naming the extra entry.
 
 Red proof of the tests on a small tree, same day, each a mutation of `scripts/check_layers.py`
 restored after; the named test failed on its comparison of the returned list:
@@ -37,15 +38,6 @@ from pathlib import Path
 import pytest
 
 _ROOT = Path(__file__).resolve().parents[1]
-
-#: The upward imports that existed when the rule was written. The list may only shrink.
-_FIRST_EXCEPTIONS = {
-    "pipeline_state -> __main__",
-    "pipeline_state -> bugs.holdout",
-    "pipeline_state -> dispatch_receipts",
-    "pipeline_state -> fix_runs",
-    "pipeline_state -> pyright_pilot",
-}
 
 
 def _load():
@@ -93,10 +85,12 @@ def test_this_tree_follows_the_layers():
     assert check_layers.problems(_ROOT) == []
 
 
-def test_the_exceptions_may_only_shrink():
+def test_no_exception_is_added():
+    """Red 2026-12-29: with `["pipeline_state", "fix_runs"]` added to `imports` under `[exceptions]`
+    in docs/architecture_layers.toml, the comparison with `[]` failed, naming that entry."""
     policy = check_layers.tomllib.loads(
         (_ROOT / check_layers.POLICY).read_text(encoding="utf-8"))
-    assert set(policy["exceptions"]["imports"]) <= _FIRST_EXCEPTIONS
+    assert policy["exceptions"]["imports"] == []
 
 
 def test_imports_that_point_down_or_sideways_pass(tmp_path):

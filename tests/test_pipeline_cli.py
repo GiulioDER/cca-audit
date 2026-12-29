@@ -718,12 +718,12 @@ def test_record_fingerprints_the_tree_once(capsys, git_repo, monkeypatch):
     assert code == 0 and out["recorded"] == "L1"
     assert calls[0] == 1
 def _through_l2_5(root) -> None:
-    from cca_checks import pipeline_state as ps
-    ps.start("STANDARD", root=root)
-    ps.record("L1", output=write_output(root), root=root)
-    ps.record("L2", counts={"unique": 0}, output=findings_output(root), root=root)
-    ps.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0},
-              output=verdicts_output(root), root=root)
+    from cca_checks import run_record, run_start
+    run_start.start("STANDARD", root=root)
+    run_record.record("L1", output=write_output(root), root=root)
+    run_record.record("L2", counts={"unique": 0}, output=findings_output(root), root=root)
+    run_record.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0},
+                      output=verdicts_output(root), root=root)
 
 
 def test_scorecard_subcommand_records_l2_6_from_the_packaged_tool(capsys, git_repo,
@@ -752,14 +752,15 @@ def test_tautology_subcommand_records_l5_6_with_no_proofs(capsys, git_repo, monk
     failed at `assert "L5.6" in state.layers`.
     """
     from cca_checks import pipeline_state as ps
+    from cca_checks import run_record
     _through_l2_5(git_repo)
-    ps.record("L2.6", source="tool", root=git_repo)
-    ps.record("L3", counts={"to_fix": 0, "deferred": 0}, output=plan_output(git_repo),
-              root=git_repo)
+    run_record.record("L2.6", source="tool", root=git_repo)
+    run_record.record("L3", counts={"to_fix": 0, "deferred": 0}, output=plan_output(git_repo),
+                      root=git_repo)
     (git_repo / "app.py").write_text("x = 2\n", encoding="utf-8")
-    ps.record("L4", fixes=1, output=write_output(git_repo), root=git_repo)
-    ps.record("L5", root=git_repo)
-    ps.record("L5.4", source="tool", root=git_repo)
+    run_record.record("L4", fixes=1, output=write_output(git_repo), root=git_repo)
+    run_record.record("L5", root=git_repo)
+    run_record.record("L5.4", source="tool", root=git_repo)
     monkeypatch.chdir(git_repo)
     assert main(["tautology", "verify", "--no-proofs", "--record"]) == 0
     state = ps.load(git_repo)

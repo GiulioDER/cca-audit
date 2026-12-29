@@ -5,18 +5,12 @@
   "complexity": 15
  },
  "module": {
-  "cca_checks/pipeline_state.py": 2170,
   "cca_checks/plugin/tools/cca_tautology_check.py": 1233
  },
  "function": {
   "cca_checks/bugs/__main__.py::main": 198,
   "cca_checks/bugs/relink.py::relink": 100,
   "cca_checks/fixaudit.py::sibling_hits": 81,
-  "cca_checks/pipeline_cli.py::add_parser": 162,
-  "cca_checks/pipeline_cli.py::run": 186,
-  "cca_checks/pipeline_state.py::_check_counts": 94,
-  "cca_checks/pipeline_state.py::record": 139,
-  "cca_checks/pipeline_state.py::start": 126,
   "cca_checks/plugin/tools/cca_tautology_check.py::main": 158,
   "cca_checks/qwen_tests.py::main": 111
  },
@@ -31,10 +25,6 @@
   "cca_checks/fixaudit.py::parse_fix_diff": 16,
   "cca_checks/fixaudit.py::sibling_hits": 16,
   "cca_checks/layer_outputs.py::l54_audit": 17,
-  "cca_checks/pipeline_cli.py::run": 30,
-  "cca_checks/pipeline_state.py::_check_counts": 16,
-  "cca_checks/pipeline_state.py::record": 33,
-  "cca_checks/pipeline_state.py::start": 20,
   "cca_checks/plugin/tools/cca_scorecard.py::build": 17,
   "cca_checks/plugin/tools/cca_tautology_check.py::main": 29,
   "cca_checks/qwen_tests.py::_git_names": 20,

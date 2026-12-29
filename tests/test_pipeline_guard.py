@@ -21,6 +21,7 @@ import pytest
 from conftest import findings_output, plan_output, verdicts_output, write_output
 
 from cca_checks import pipeline_state as ps
+from cca_checks import run_pause, run_record, run_start
 
 _GUARD_PATH = (
     pathlib.Path(__file__).resolve().parents[1]
@@ -58,7 +59,7 @@ def test_guard_is_silent_when_no_run_is_open(monkeypatch, tmp_path):
 
 def test_guard_ignores_commands_that_are_not_commits(monkeypatch, tmp_path):
     repo = _repo(tmp_path)
-    ps.start("DEEP", root=repo)
+    run_start.start("DEEP", root=repo)
     for command in ("pytest -q", "git status", "git log --oneline", "ls"):
         assert _run(monkeypatch, repo, command) == 0, command
 
@@ -76,18 +77,18 @@ def test_guard_blocks_every_shape_of_commit(monkeypatch, tmp_path, command):
     # Under-matching is the dangerous direction: a commit form the regex misses
     # is an unverified fix that ships. Over-matching costs one file read.
     repo = _repo(tmp_path)
-    ps.start("DEEP", root=repo)
+    run_start.start("DEEP", root=repo)
     assert _run(monkeypatch, repo, command) == 2, command
 
 
 def test_guard_allows_the_commit_once_the_gates_are_satisfied(monkeypatch, git_repo):
-    state = ps.start("FAST", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
-    ps.record("L2", counts={"unique": 0}, output=findings_output(git_repo), root=git_repo)
-    ps.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0},
-              output=verdicts_output(git_repo), root=git_repo)
-    ps.record("L3", counts={"to_fix": 0}, output=plan_output(git_repo), root=git_repo)
-    ps.record("L6", detail="APPROVED", root=git_repo)
+    state = run_start.start("FAST", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
+    run_record.record("L2", counts={"unique": 0}, output=findings_output(git_repo), root=git_repo)
+    run_record.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0},
+                      output=verdicts_output(git_repo), root=git_repo)
+    run_record.record("L3", counts={"to_fix": 0}, output=plan_output(git_repo), root=git_repo)
+    run_record.record("L6", detail="APPROVED", root=git_repo)
     assert state.run_id
     assert _run(monkeypatch, git_repo, "git commit -m x") == 0
 
@@ -105,7 +106,7 @@ def test_a_run_in_a_sibling_checkout_does_not_block_this_one(monkeypatch, tmp_pa
     # mid-audit would block commits in every sibling worktree under the same
     # parent directory, which is a guard nobody keeps installed.
     parent = tmp_path
-    ps.start("DEEP", root=parent)
+    run_start.start("DEEP", root=parent)
     repo = _repo(parent / "other")
     assert _run(monkeypatch, repo, "git commit -m x") == 0
 
@@ -115,7 +116,7 @@ def test_guard_reads_a_bare_command_from_stdin(monkeypatch, tmp_path):
     # pipes the raw command in. A guard that only understood the JSON envelope
     # would see an empty command there and guard nothing.
     repo = _repo(tmp_path)
-    ps.start("DEEP", root=repo)
+    run_start.start("DEEP", root=repo)
     monkeypatch.chdir(repo)
     monkeypatch.setattr("sys.stdin", io.StringIO("git commit -m x"))
     assert guard.main() == 2
@@ -123,8 +124,8 @@ def test_guard_reads_a_bare_command_from_stdin(monkeypatch, tmp_path):
 
 def test_guard_names_the_missing_layers_on_stderr(monkeypatch, capsys, tmp_path):
     repo = _repo(tmp_path)
-    ps.start("DEEP", root=repo)
-    ps.record("L1", detail="8 auditors", output=write_output(repo), root=repo)
+    run_start.start("DEEP", root=repo)
+    run_record.record("L1", detail="8 auditors", output=write_output(repo), root=repo)
     assert _run(monkeypatch, repo, "git commit -m x") == 2
     err = capsys.readouterr().err
     assert "L2.5" in err and "L6" in err
@@ -187,7 +188,7 @@ def test_guard_refuses_when_the_core_is_missing_and_a_run_is_open(
         assert lonely.main() == 2   (assert 0 == 2)
     """
     lonely = _lonely_guard(tmp_path_factory, "lonely_guard")
-    ps.start("FAST", root=git_repo)
+    run_start.start("FAST", root=git_repo)
     monkeypatch.chdir(git_repo)
     monkeypatch.setattr("sys.stdin", io.StringIO("git commit -m x"))
     assert lonely.main() == 2
@@ -216,7 +217,7 @@ def test_guard_refuses_when_the_core_raises_at_import_and_a_run_is_open(
         shutil.copy(path, hooks)
     core_path = hooks / "cca_gate_core.py"
     core_path.write_text('raise RuntimeError("boom")' + chr(10), encoding="utf-8")
-    ps.start("FAST", root=git_repo)
+    run_start.start("FAST", root=git_repo)
     proc = subprocess.run(
         [sys.executable, str(hooks / "cca_pipeline_guard.py")],
         input="git commit -m x", cwd=git_repo, capture_output=True, text=True,
@@ -266,7 +267,7 @@ def test_guard_refuses_when_the_rules_raise(monkeypatch, git_repo):
     Red 2026-10-10: baseline b106c3a; failed at
         assert _run(monkeypatch, git_repo, "git commit -m x") == 2   (RuntimeError raised)
     """
-    ps.start("FAST", root=git_repo)
+    run_start.start("FAST", root=git_repo)
     core = guard._load_core()
 
     def boom(state, tree):
@@ -284,15 +285,15 @@ def test_guard_refuses_a_commit_while_the_run_is_paused(monkeypatch, capsys, git
     cca_gate_core.commit_reasons; failed at
     `assert _run(monkeypatch, git_repo, "git commit -m x") == 2` (0 == 2).
     """
-    ps.start("FAST", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
-    ps.record("L2", counts={"unique": 0}, output=findings_output(git_repo), root=git_repo)
-    ps.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0},
-              output=verdicts_output(git_repo), root=git_repo)
-    ps.record("L3", counts={"to_fix": 0}, output=plan_output(git_repo), root=git_repo)
-    ps.record("L6", detail="APPROVED", root=git_repo)
+    run_start.start("FAST", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
+    run_record.record("L2", counts={"unique": 0}, output=findings_output(git_repo), root=git_repo)
+    run_record.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0},
+                      output=verdicts_output(git_repo), root=git_repo)
+    run_record.record("L3", counts={"to_fix": 0}, output=plan_output(git_repo), root=git_repo)
+    run_record.record("L6", detail="APPROVED", root=git_repo)
     assert _run(monkeypatch, git_repo, "git commit -m x") == 0
-    ps.pause("end of day", root=git_repo)
+    run_pause.pause("end of day", root=git_repo)
     capsys.readouterr()
     assert _run(monkeypatch, git_repo, "git commit -m x") == 2
     assert "the run is paused" in capsys.readouterr().err
@@ -302,7 +303,7 @@ def _session_and_child(tmp_path: pathlib.Path, name: str = "child") -> tuple:
     """A session checkout with a second checkout below it, and a run open in the second."""
     parent = _repo(tmp_path)
     child = _repo(parent / name)
-    ps.start("DEEP", root=child)
+    run_start.start("DEEP", root=child)
     return parent, child
 
 
@@ -407,7 +408,7 @@ def test_every_spelling_bash_runs_as_a_commit_is_refused(monkeypatch, tmp_path, 
     `assert _run(monkeypatch, repo, command) == 2` (0 == 2).
     """
     repo = _repo(tmp_path)
-    ps.start("DEEP", root=repo)
+    run_start.start("DEEP", root=repo)
     assert _run(monkeypatch, repo, command) == 2, command
 
 
@@ -464,7 +465,7 @@ def test_a_run_in_the_enclosing_checkout_does_not_judge_a_nested_commit(
     """
     parent = _repo(tmp_path)
     _repo(parent / "child")
-    ps.start("DEEP", root=parent)
+    run_start.start("DEEP", root=parent)
     assert _run(monkeypatch, parent, command) == 0, command
 
 
@@ -507,7 +508,7 @@ def test_every_commit_in_a_command_is_judged(monkeypatch, tmp_path):
     """
     parent = _repo(tmp_path)
     _repo(parent / "child")
-    ps.start("DEEP", root=parent)
+    run_start.start("DEEP", root=parent)
     command = "echo a#b;\ngit commit -m x\ngit \\\n-C child commit -m y"
     assert _run(monkeypatch, parent, command) == 2
 
@@ -540,7 +541,7 @@ def test_commands_that_do_not_commit_are_not_refused(monkeypatch, tmp_path, comm
     an unknowable pattern, at the same assert (2 == 0).
     """
     repo = _repo(tmp_path)
-    ps.start("DEEP", root=repo)
+    run_start.start("DEEP", root=repo)
     assert _run(monkeypatch, repo, command) == 0, command
 
 
@@ -553,7 +554,7 @@ def test_a_run_in_a_subdirectory_of_the_repository_is_judged(monkeypatch, tmp_pa
     repo = _repo(tmp_path)
     sub = repo / "sub"
     sub.mkdir()
-    ps.start("DEEP", root=sub)
+    run_start.start("DEEP", root=sub)
     assert _run(monkeypatch, repo, "git commit -m x") == 2
     assert _run(monkeypatch, sub, "git -C .. commit -m x") == 2
 
@@ -566,7 +567,7 @@ def test_a_run_in_a_nested_checkout_stays_out_of_scope(monkeypatch, tmp_path):
     """
     repo = _repo(tmp_path)
     nested = _repo(repo / "nested")
-    ps.start("DEEP", root=nested)
+    run_start.start("DEEP", root=nested)
     assert _run(monkeypatch, repo, "git commit -m x") == 0
 
 
@@ -582,7 +583,7 @@ def test_a_directory_the_command_hides_is_judged_against_every_open_run(
     """
     session = _repo(tmp_path / "session")
     elsewhere = _repo(tmp_path / "elsewhere")
-    ps.start("DEEP", root=elsewhere)
+    run_start.start("DEEP", root=elsewhere)
     monkeypatch.delenv("CCA_GUARD_TEST_UNSET", raising=False)
     assert _run(monkeypatch, session, 'cd "$CCA_GUARD_TEST_UNSET" && git commit -m x') == 2
     assert "could not tell from the command" in capsys.readouterr().err
@@ -601,7 +602,7 @@ def test_text_that_only_names_a_commit_is_judged_inside_this_checkout(monkeypatc
     """
     session = _repo(tmp_path / "session")
     worktree = _repo(session / ".claude" / "worktrees" / "wt")
-    ps.start("DEEP", root=worktree)
+    run_start.start("DEEP", root=worktree)
     command = "trap 'git commit -m x' EXIT"
     assert _run(monkeypatch, session, command) == 2
     assert _run(monkeypatch, _repo(tmp_path / "elsewhere"), command) == 0
@@ -628,7 +629,7 @@ def test_text_that_names_a_commit_is_judged_where_it_runs(monkeypatch, tmp_path,
     """
     session = _repo(tmp_path / "session")
     worktree = _repo(session / ".claude" / "worktrees" / "wt")
-    ps.start("DEEP", root=worktree)
+    run_start.start("DEEP", root=worktree)
     other = _repo(tmp_path / "other")
     assert _run(monkeypatch, session, f"cd {other.as_posix()} && {script}") == 0
     # Control: the same python text from the worktree with the run is still judged there.
@@ -643,12 +644,12 @@ def test_a_commit_into_another_repository_is_judged_by_its_own_state(monkeypatch
     failed at the first assert (2 == 0).
     """
     session = _repo(tmp_path / "session")
-    ps.start("DEEP", root=_repo(session / ".claude" / "worktrees" / "wt"))
-    ps.start("DEEP", root=session)
+    run_start.start("DEEP", root=_repo(session / ".claude" / "worktrees" / "wt"))
+    run_start.start("DEEP", root=session)
     other = _repo(tmp_path / "other")
     command = f"git -C {other.as_posix()} commit -S -m x"
     assert _run(monkeypatch, session, command) == 0
-    ps.start("DEEP", root=other)
+    run_start.start("DEEP", root=other)
     assert _run(monkeypatch, session, command) == 2
 
 
@@ -672,7 +673,7 @@ def test_data_that_names_a_commit_is_not_refused(monkeypatch, tmp_path, command)
     `commit_directories`); failed at the assert below (2 == 0) for every case.
     """
     repo = _repo(tmp_path)
-    ps.start("DEEP", root=repo)
+    run_start.start("DEEP", root=repo)
     assert _run(monkeypatch, repo, command) == 0, command
 
 
@@ -695,7 +696,7 @@ def test_text_a_program_may_run_is_still_judged(monkeypatch, tmp_path, command):
     (`if False:` for its condition); failed at the assert below (0 == 2) for every case.
     """
     repo = _repo(tmp_path)
-    ps.start("DEEP", root=repo)
+    run_start.start("DEEP", root=repo)
     assert _run(monkeypatch, repo, command) == 2, command
 
 
@@ -714,7 +715,7 @@ def test_an_expansion_in_data_is_still_judged(monkeypatch, tmp_path, command):
     (0 == 2) for both cases.
     """
     repo = _repo(tmp_path)
-    ps.start("DEEP", root=repo)
+    run_start.start("DEEP", root=repo)
     assert _run(monkeypatch, repo, command) == 2, command
 
 
@@ -740,7 +741,7 @@ def test_a_powershell_commit_is_judged_where_powershell_runs_it(monkeypatch, tmp
 def test_powershell_spellings_of_a_commit_are_refused(monkeypatch, tmp_path):
     """Red 2026-11-20: baseline 1db5bbe failed at the first assert (0 == 2)."""
     repo = _repo(tmp_path)
-    ps.start("DEEP", root=repo)
+    run_start.start("DEEP", root=repo)
     assert _run_ps(monkeypatch, repo, "g`it commit -m x") == 2
     assert _run_ps(monkeypatch, repo, "& 'git' commit -m x") == 2
     assert _run_ps(monkeypatch, repo, "GIT COMMIT -m x") == 2
@@ -753,7 +754,7 @@ def test_powershell_commands_that_do_not_commit_are_not_refused(monkeypatch, tmp
     `_git_commit` taking every word as a candidate program (`Select-String commit`).
     """
     repo = _repo(tmp_path)
-    ps.start("DEEP", root=repo)
+    run_start.start("DEEP", root=repo)
     assert _run_ps(monkeypatch, repo, command) == 0, command
 
 
@@ -763,7 +764,7 @@ def test_a_powershell_commit_in_a_nested_checkout_is_out_of_scope(monkeypatch, t
     """
     parent = _repo(tmp_path)
     _repo(parent / "child")
-    ps.start("DEEP", root=parent)
+    run_start.start("DEEP", root=parent)
     assert _run_ps(monkeypatch, parent, "Set-Location child; git commit -m 'it''s'") == 0
 
 
@@ -776,7 +777,7 @@ def test_a_powershell_commit_in_a_nested_checkout_is_out_of_scope(monkeypatch, t
 
 def _in_run(tmp_path: pathlib.Path) -> pathlib.Path:
     repo = _repo(tmp_path)
-    ps.start("DEEP", root=repo)
+    run_start.start("DEEP", root=repo)
     return repo
 
 
@@ -784,7 +785,7 @@ def _enclosing(tmp_path: pathlib.Path) -> pathlib.Path:
     """A run open in the session checkout, with a second checkout `child` nested in it."""
     parent = _repo(tmp_path)
     _repo(parent / "child")
-    ps.start("DEEP", root=parent)
+    run_start.start("DEEP", root=parent)
     return parent
 
 
@@ -1025,7 +1026,7 @@ def test_cd_follows_cdpath(monkeypatch, tmp_path):
     """SEC-011. Failure mode: `cd wt` was joined to the cwd literally, ignoring CDPATH."""
     session = _repo(tmp_path / "base")
     worktree = _repo(tmp_path / "cdp" / "wt")
-    ps.start("DEEP", root=worktree)
+    run_start.start("DEEP", root=worktree)
     assert _run(monkeypatch, session, "CDPATH=../cdp; cd wt && git commit -m x") == 2
 
 
@@ -1037,13 +1038,13 @@ def test_a_powershell_commit_is_judged_lone_or_chained_by_powershell_rules(
     lone commit holding a backtick escape, and passed `y\\; git commit`, which PowerShell
     runs as two statements.
     """
-    ps.start("FAST", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
-    ps.record("L2", counts={"unique": 0}, output=findings_output(git_repo), root=git_repo)
-    ps.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0},
-              output=verdicts_output(git_repo), root=git_repo)
-    ps.record("L3", counts={"to_fix": 0}, output=plan_output(git_repo), root=git_repo)
-    ps.record("L6", detail="APPROVED", root=git_repo)
+    run_start.start("FAST", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
+    run_record.record("L2", counts={"unique": 0}, output=findings_output(git_repo), root=git_repo)
+    run_record.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0},
+                      output=verdicts_output(git_repo), root=git_repo)
+    run_record.record("L3", counts={"to_fix": 0}, output=plan_output(git_repo), root=git_repo)
+    run_record.record("L6", detail="APPROVED", root=git_repo)
     assert _run_ps(monkeypatch, git_repo, 'git commit -m "it`"s"') == 0
     assert _run_ps(monkeypatch, git_repo, "Set-Content f y\\; git commit -m x") == 2
     assert _run_ps(monkeypatch, git_repo, "Set-Content f y\rgit commit -m x") == 2
@@ -1129,7 +1130,7 @@ def test_cdpath_from_the_hook_environment_is_not_used(monkeypatch, tmp_path):
     session = _repo(tmp_path / "base")
     worktree = _repo(session / "wt")
     _repo(tmp_path / "other" / "wt")
-    ps.start("DEEP", root=worktree)
+    run_start.start("DEEP", root=worktree)
     monkeypatch.setenv("CDPATH", str(tmp_path / "other"))
     assert _run(monkeypatch, session, "cd wt && git commit -m x") == 2
 
@@ -1144,7 +1145,7 @@ def test_a_malformed_child_script_keeps_its_directory(monkeypatch, tmp_path):
     """
     session = _repo(tmp_path / "session")
     other = _repo(tmp_path / "other")
-    ps.start("DEEP", root=other)
+    run_start.start("DEEP", root=other)
     command = f"cd '{other.as_posix()}' && bash -c \"echo 'oops; git commit -m x\""
     assert _run(monkeypatch, session, command) == 2
 
@@ -1166,7 +1167,7 @@ def test_an_unknown_program_does_not_hide_the_commit_after_it(monkeypatch, tmp_p
     """
     session = _repo(tmp_path / "session")
     other = _repo(tmp_path / "other")
-    ps.start("DEEP", root=other)
+    run_start.start("DEEP", root=other)
     command = template.format(other=other.as_posix())
     assert _run(monkeypatch, session, command) == 2, command
 
@@ -1220,7 +1221,7 @@ def test_a_walk_fault_judges_every_open_run(monkeypatch, tmp_path):
     """
     session = _repo(tmp_path / "session")
     other = _repo(tmp_path / "other")
-    ps.start("DEEP", root=other)
+    run_start.start("DEEP", root=other)
     command = f"cd '{other.as_posix()}'; f() {{ f; }}; f; git commit -m x"
     assert _run(monkeypatch, session, command) == 2
 
@@ -1414,7 +1415,7 @@ def test_a_distrusted_name_is_unknown_not_its_default(monkeypatch, tmp_path, tem
     """
     session = _repo(tmp_path / "session")
     other = _repo(tmp_path / "other")
-    ps.start("DEEP", root=other)
+    run_start.start("DEEP", root=other)
     monkeypatch.setenv("HOME", str(_repo(tmp_path / "home")))
     command = template.format(other=other.as_posix())
     assert _run(monkeypatch, session, command) == 2, command
@@ -1860,7 +1861,7 @@ def test_a_pattern_the_shell_does_not_match_is_not_entered(
     """
     parent = _repo(tmp_path)
     (parent / "a1").mkdir()
-    ps.start("DEEP", root=_repo(parent / nested))
+    run_start.start("DEEP", root=_repo(parent / nested))
     run = _run_ps if tool == "PowerShell" else _run
     assert run(monkeypatch, parent, command) == 0, command
 
@@ -1884,7 +1885,7 @@ def test_set_location_skips_a_hidden_folder(monkeypatch, tmp_path):
     assert _run_ps(monkeypatch, parent, "Set-Location hid*; git commit -m x") == 2
     other = _repo(tmp_path / "two")
     hidden = _repo(other / "hidx")
-    ps.start("DEEP", root=hidden)
+    run_start.start("DEEP", root=hidden)
     assert ctypes.windll.kernel32.SetFileAttributesW(str(hidden), 0x2)
     assert _run_ps(monkeypatch, other, "Set-Location hid* && git commit -m x") == 0
 
@@ -2003,7 +2004,7 @@ def test_globignore_makes_an_expansion_unknown(monkeypatch, tmp_path, command, r
     """
     if run_in_child:
         parent = _repo(tmp_path)
-        ps.start("DEEP", root=_repo(parent / ".hid"))
+        run_start.start("DEEP", root=_repo(parent / ".hid"))
     else:
         parent = _enclosing(tmp_path)
     assert _run(monkeypatch, parent, command) == 2, command
@@ -2047,7 +2048,7 @@ def test_a_quoted_bracket_delimiter_is_a_member(monkeypatch, tmp_path, command, 
     """
     parent = _repo(tmp_path)
     b = _repo(parent / "b")
-    ps.start("DEEP", root=parent if run_in == "parent" else b)
+    run_start.start("DEEP", root=parent if run_in == "parent" else b)
     assert _run(monkeypatch, parent, command) == 2, command
 
 
@@ -2059,7 +2060,7 @@ def test_an_expanded_target_may_still_fail(monkeypatch, tmp_path):
     """
     parent = _repo(tmp_path)
     _repo(parent / "chilA")
-    ps.start("DEEP", root=parent)
+    run_start.start("DEEP", root=parent)
     assert _run(monkeypatch, parent, "mkdir chilB; cd chil?; git commit -m x") == 2
 
 
@@ -2080,7 +2081,7 @@ def test_a_pwsh_working_directory_pattern_is_expanded(monkeypatch, tmp_path):
     Failure mode: it was joined literally, so the run open in `b` was missed.
     """
     parent = _repo(tmp_path)
-    ps.start("DEEP", root=_repo(parent / "b"))
+    run_start.start("DEEP", root=_repo(parent / "b"))
     assert _run(monkeypatch, parent, "pwsh -WorkingDirectory b* -c 'git commit -m x'") == 2
 
 
@@ -2093,7 +2094,7 @@ def test_a_powershell_range_keeps_its_endpoints(monkeypatch, tmp_path):
     the endpoints (the L5.5 attempt 1); failed at the assert below (0 == 2).
     """
     parent = _repo(tmp_path)
-    ps.start("DEEP", root=_repo(parent / "_x"))
+    run_start.start("DEEP", root=_repo(parent / "_x"))
     assert _run_ps(monkeypatch, parent, "Set-Location [A-c]* && git commit -m x") == 2
 
 

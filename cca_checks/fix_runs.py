@@ -2,7 +2,7 @@
 
 `pipeline start --mode FIX --from <audit run> --finding <id>` opens it. L1 to L3 are carried over
 from the audit run, for that one finding, so what the run owes is the fix and every gate on it.
-`pipeline_state` owns the run state and calls in here for what only a fix run does.
+`run_start`, `run_record` and `run_close` call in here for what only a fix run does.
 """
 
 from __future__ import annotations

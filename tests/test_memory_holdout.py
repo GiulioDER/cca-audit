@@ -89,7 +89,7 @@ from pathlib import Path
 import pytest
 from conftest import plan_output, write_output
 
-from cca_checks import pipeline_state as ps
+from cca_checks import run_brief, run_close, run_record, run_start
 from cca_checks.bugs import holdout, prior
 from cca_checks.bugs.__main__ import main
 
@@ -166,11 +166,11 @@ def test_a_withheld_local_brief_renders_as_empty(git_repo, tmp_path, monkeypatch
     _reader(tmp_path, monkeypatch, "")
     empty, empty_receipt = _plain(tmp_path, monkeypatch, capsys, "")
     monkeypatch.setenv("STUB_BLOCK", BLOCK)
-    ps.start("STANDARD", run_id=WITHHELD, root=git_repo)
+    run_start.start("STANDARD", run_id=WITHHELD, root=git_repo)
     run = _run(git_repo, WITHHELD)
-    out = _brief(git_repo, run / ps.LOCAL_PRIOR, capsys)
+    out = _brief(git_repo, run / run_brief.LOCAL_PRIOR, capsys)
     assert out == empty
-    receipt = json.loads((run / ps.LOCAL_PRIOR).read_text(encoding="utf-8"))
+    receipt = json.loads((run / run_brief.LOCAL_PRIOR).read_text(encoding="utf-8"))
     assert receipt == empty_receipt
     assert not re.search(r"^(BUG|LESSON) ", receipt["block"], re.MULTILINE)
     assert _arm(run) == {"run_id": WITHHELD, "arm": "holdout", "rule": holdout.RULE}
@@ -180,9 +180,9 @@ def test_a_brief_arm_run_is_unchanged_and_recorded(git_repo, tmp_path, monkeypat
     """Invariant: a DIFF run outside the holdout gets the normal brief and records arm `brief`."""
     _reader(tmp_path, monkeypatch, BLOCK)
     normal, _ = _plain(tmp_path, monkeypatch, capsys, BLOCK)
-    ps.start("STANDARD", run_id=KEPT, root=git_repo)
+    run_start.start("STANDARD", run_id=KEPT, root=git_repo)
     run = _run(git_repo, KEPT)
-    out = _brief(git_repo, run / ps.LOCAL_PRIOR, capsys)
+    out = _brief(git_repo, run / run_brief.LOCAL_PRIOR, capsys)
     assert _arm(run) == {"run_id": KEPT, "arm": "brief", "rule": holdout.RULE}
     assert out == normal and "BUG RE-call:aaa:BUG-001" in out
 
@@ -195,10 +195,10 @@ def test_a_withheld_hosted_brief_renders_as_empty(git_repo, tmp_path, capsys):
     nothing.write_text(json.dumps({**answer, "records": []}), encoding="utf-8")
     assert main(["prior", "--records", str(nothing), "--repo-name", REPO]) == 0
     empty = capsys.readouterr().out
-    ps.start("STANDARD", run_id=WITHHELD, root=git_repo)
+    run_start.start("STANDARD", run_id=WITHHELD, root=git_repo)
     run = _run(git_repo, WITHHELD)
-    (run / ps.PRIOR_RECORDS).write_bytes((RESPONSES / "bug_answer.json").read_bytes())
-    assert main(["prior", "--records", str(run / ps.PRIOR_RECORDS), "--repo-name", REPO]) == 0
+    (run / run_brief.PRIOR_RECORDS).write_bytes((RESPONSES / "bug_answer.json").read_bytes())
+    assert main(["prior", "--records", str(run / run_brief.PRIOR_RECORDS), "--repo-name", REPO]) == 0
     out = capsys.readouterr().out
     assert out == empty
     assert prior.RECORDS_HEADING in out and prior.LESSONS_HEADING not in out
@@ -208,9 +208,9 @@ def test_a_withheld_hosted_brief_renders_as_empty(git_repo, tmp_path, capsys):
 def test_hunt_is_never_withheld(git_repo, tmp_path, monkeypatch, capsys):
     """Invariant: a HUNT run whose id the rule withholds still gets its brief, arm `brief`."""
     _reader(tmp_path, monkeypatch, BLOCK)
-    ps.start("DEEP", mode="HUNT", run_id=WITHHELD, root=git_repo)
+    run_start.start("DEEP", mode="HUNT", run_id=WITHHELD, root=git_repo)
     run = _run(git_repo, WITHHELD)
-    out = _brief(git_repo, run / ps.LOCAL_PRIOR, capsys)
+    out = _brief(git_repo, run / run_brief.LOCAL_PRIOR, capsys)
     assert _arm(run) == {"run_id": WITHHELD, "arm": "brief", "rule": holdout.RULE}
     assert "BUG RE-call:aaa:BUG-001" in out
 
@@ -221,7 +221,7 @@ def test_an_unreadable_mode_is_not_withheld_and_says_why(git_repo, tmp_path, mon
     arm file says why."""
     _reader(tmp_path, monkeypatch, BLOCK)
     run = _run(git_repo, WITHHELD)
-    out = _brief(git_repo, run / ps.LOCAL_PRIOR, capsys)
+    out = _brief(git_repo, run / run_brief.LOCAL_PRIOR, capsys)
     assert _arm(run) == {"run_id": WITHHELD, "arm": "brief", "rule": holdout.RULE,
                          "reason": "no open run state"}
     assert "BUG RE-call:aaa:BUG-001" in out
@@ -233,9 +233,9 @@ def test_the_dispatch_guard_accepts_a_holdout_prompt(git_repo, tmp_path, monkeyp
     from cca_checks.pipeline_state import core
 
     _reader(tmp_path, monkeypatch, BLOCK)
-    ps.start("STANDARD", run_id=WITHHELD, root=git_repo)
+    run_start.start("STANDARD", run_id=WITHHELD, root=git_repo)
     run = _run(git_repo, WITHHELD)
-    printed = _brief(git_repo, run / ps.LOCAL_PRIOR, capsys)
+    printed = _brief(git_repo, run / run_brief.LOCAL_PRIOR, capsys)
     prompt = f"Audit app.py.\n{printed}"
     assert core.dispatch_reasons(git_repo, core.read_state(git_repo), "bug-auditor",
                                  prompt) == []
@@ -247,24 +247,24 @@ def test_summary_records_the_arm(git_repo, capsys):
     saved answer holds."""
     subprocess.run(["git", "-C", str(git_repo), "remote", "add", "origin",
                     f"https://github.com/{REPO}.git"], check=True)
-    ps.start("FAST", run_id=WITHHELD, root=git_repo)
+    run_start.start("FAST", run_id=WITHHELD, root=git_repo)
     run = _run(git_repo, WITHHELD)
-    (run / ps.PRIOR_RECORDS).write_bytes((RESPONSES / "bug_answer.json").read_bytes())
-    assert main(["prior", "--records", str(run / ps.PRIOR_RECORDS), "--repo-name", REPO]) == 0
+    (run / run_brief.PRIOR_RECORDS).write_bytes((RESPONSES / "bug_answer.json").read_bytes())
+    assert main(["prior", "--records", str(run / run_brief.PRIOR_RECORDS), "--repo-name", REPO]) == 0
     capsys.readouterr()
     finding = {"id": "BUG-001", "auditor": "cca-bug-auditor", "category": "x", "defect_class": "logic-error", "priority": "P2",
                "file": "app.py", "line": 1, "claim": "c", "high_stakes": False,
                "memory_ids": [BUG_ID]}
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
-    ps.record("L2", counts={"unique": 1}, output=write_output(git_repo, [finding]),
-              root=git_repo)
-    ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0},
-              output=write_output(git_repo, [{"id": "BUG-001", "verdict": "CONFIRMED"}]),
-              root=git_repo)
-    ps.record("L3", counts={"to_fix": 0, "deferred": 1},
-              output=plan_output(git_repo, deferred=1, ids=["BUG-001"]), root=git_repo)
-    ps.record("L6", detail="APPROVED", root=git_repo)
-    ps.close(root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
+    run_record.record("L2", counts={"unique": 1}, output=write_output(git_repo, [finding]),
+                      root=git_repo)
+    run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0},
+                      output=write_output(git_repo, [{"id": "BUG-001", "verdict": "CONFIRMED"}]),
+                      root=git_repo)
+    run_record.record("L3", counts={"to_fix": 0, "deferred": 1},
+                      output=plan_output(git_repo, deferred=1, ids=["BUG-001"]), root=git_repo)
+    run_record.record("L6", detail="APPROVED", root=git_repo)
+    run_close.close(root=git_repo)
     summary = json.loads((run / "summary.json").read_text(encoding="utf-8"))
     assert summary["memory_attribution"] is None
     assert summary["memory_arm"] == "holdout"
@@ -277,9 +277,9 @@ def test_inactive_withholds_nothing(git_repo, tmp_path, monkeypatch, capsys):
     """Invariant: with the holdout switched off, a withheld id gets its brief and no arm."""
     monkeypatch.setattr(holdout, "ACTIVE", False)
     _reader(tmp_path, monkeypatch, BLOCK)
-    ps.start("STANDARD", run_id=WITHHELD, root=git_repo)
+    run_start.start("STANDARD", run_id=WITHHELD, root=git_repo)
     run = _run(git_repo, WITHHELD)
-    out = _brief(git_repo, run / ps.LOCAL_PRIOR, capsys)
+    out = _brief(git_repo, run / run_brief.LOCAL_PRIOR, capsys)
     assert holdout.withheld(WITHHELD) is False
     assert "BUG RE-call:aaa:BUG-001" in out
     assert _arm(run) is None
@@ -305,7 +305,7 @@ def test_a_completed_run_gets_no_arm(git_repo, tmp_path, monkeypatch, capsys):
     run = _run(git_repo, WITHHELD)
     run.mkdir(parents=True)
     (run / "summary.json").write_text("{}", encoding="utf-8")
-    out = _brief(git_repo, run / ps.LOCAL_PRIOR, capsys)
+    out = _brief(git_repo, run / run_brief.LOCAL_PRIOR, capsys)
     assert _arm(run) is None
     assert "BUG RE-call:aaa:BUG-001" in out
 
@@ -324,7 +324,7 @@ def test_a_brief_without_out_honours_an_open_holdout_run(git_repo, tmp_path, mon
     _reader(tmp_path, monkeypatch, "")
     empty, _ = _plain(tmp_path, monkeypatch, capsys, "")
     monkeypatch.setenv("STUB_BLOCK", BLOCK)
-    ps.start("STANDARD", run_id=WITHHELD, root=git_repo)
+    run_start.start("STANDARD", run_id=WITHHELD, root=git_repo)
     run = _run(git_repo, WITHHELD)
     out = _bare(["--root", str(git_repo)], capsys)
     assert out == empty
@@ -338,7 +338,7 @@ def test_a_brief_with_out_outside_the_run_honours_its_holdout(git_repo, tmp_path
     _reader(tmp_path, monkeypatch, "")
     empty, _ = _plain(tmp_path, monkeypatch, capsys, "")
     monkeypatch.setenv("STUB_BLOCK", BLOCK)
-    ps.start("STANDARD", run_id=WITHHELD, root=git_repo)
+    run_start.start("STANDARD", run_id=WITHHELD, root=git_repo)
     out = _bare(["--root", str(git_repo), "--out", str(tmp_path / "elsewhere" / "b.json")],
                 capsys)
     assert out == empty
@@ -352,7 +352,7 @@ def test_a_brief_without_root_finds_the_run_at_the_project_root(git_repo, tmp_pa
     _reader(tmp_path, monkeypatch, "")
     empty, _ = _plain(tmp_path, monkeypatch, capsys, "")
     monkeypatch.setenv("STUB_BLOCK", BLOCK)
-    ps.start("STANDARD", run_id=WITHHELD, root=git_repo)
+    run_start.start("STANDARD", run_id=WITHHELD, root=git_repo)
     sub = git_repo / "sub"
     sub.mkdir()
     monkeypatch.chdir(sub)
@@ -367,7 +367,7 @@ def test_a_brief_arm_run_without_out_gets_the_normal_brief(git_repo, tmp_path, m
     `bugs brief`, and its arm file says `brief` (the same file and rule as Step 1)."""
     _reader(tmp_path, monkeypatch, BLOCK)
     normal, _ = _plain(tmp_path, monkeypatch, capsys, BLOCK)
-    ps.start("STANDARD", run_id=KEPT, root=git_repo)
+    run_start.start("STANDARD", run_id=KEPT, root=git_repo)
     run = _run(git_repo, KEPT)
     out = _bare(["--root", str(git_repo)], capsys)
     assert _arm(run) == {"run_id": KEPT, "arm": "brief", "rule": holdout.RULE}
@@ -389,7 +389,7 @@ def test_an_open_hunt_run_without_out_keeps_todays_behaviour(git_repo, tmp_path,
     """Invariant (I6): only a DIFF run is looked up; an open HUNT run whose id the rule would
     withhold gets the normal brief and no arm is written for it here."""
     _reader(tmp_path, monkeypatch, BLOCK)
-    ps.start("DEEP", mode="HUNT", run_id=WITHHELD, root=git_repo)
+    run_start.start("DEEP", mode="HUNT", run_id=WITHHELD, root=git_repo)
     run = _run(git_repo, WITHHELD)
     out = _bare(["--root", str(git_repo)], capsys)
     assert "BUG RE-call:aaa:BUG-001" in out

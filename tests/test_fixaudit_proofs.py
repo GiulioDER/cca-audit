@@ -15,6 +15,7 @@ import pytest
 
 from cca_checks import fixaudit_record as fr
 from cca_checks import pipeline_state as ps
+from cca_checks import run_record, run_start
 from cca_checks.plugin.tools import cca_tautology_check as tc
 
 PRE_L4 = "def norm(s):\n    return s.strip()\n"        # the original bug: no lowercasing
@@ -306,7 +307,7 @@ def test_the_proof_file_names_each_proofs_snapshot(git_repo, monkeypatch):
     comparison with no snapdir keys.
     """
     monkeypatch.chdir(git_repo)
-    state = ps.start("STANDARD", root=git_repo)   # before the snapshots, as Layer 4 takes them
+    state = run_start.start("STANDARD", root=git_repo)   # before the snapshots, as Layer 4 takes them
     _after_one_pass(git_repo)
     _record_runs(monkeypatch)
     tc._save_proofs(tc.verify([("FIX-1", LOWERS), ("FA-1-1", STRIPS, PASS_1)]))
@@ -455,7 +456,7 @@ def _repaired_run(repo, monkeypatch):
     _verdicts(repo, 2, [_fa("FA-2-1", "RESOLVED", resolves="FA-1-1"),
                         _fa("FA-2-2", "RESOLVED", resolves="FA-1-2", priority="P3")])
     assert fr.record(repo) == []
-    ps.record("L5.5", detail="all SAFE", root=repo)
+    run_record.record("L5.5", detail="all SAFE", root=repo)
 
 
 def test_no_proofs_is_refused_while_a_live_fix_audit_repair_owes_a_proof(git_repo, monkeypatch,
@@ -506,7 +507,7 @@ def test_a_reverted_fix_owes_no_proof_whoever_parked_it(git_repo, monkeypatch):
     _edit_and_test(git_repo, "app.py", "x = 1\n")  # FIX-1 reverted whole, below the L5.4 cap
     _verdicts(git_repo, 2, [_fa("FA-2-1", "RESOLVED", resolves="FA-1-1")])
     assert fr.record(git_repo) == []
-    ps.record("L5.5", detail="all SAFE", root=git_repo)
+    run_record.record("L5.5", detail="all SAFE", root=git_repo)
     assert tc.main(["verify", "--no-proofs", "--record"]) == 0
     state = ps.load(git_repo)
     assert state is not None and "L5.6" in state.layers
@@ -542,7 +543,7 @@ def test_a_parked_fix_left_in_a_shared_file_still_owes_its_proof(git_repo, monke
     _verdicts(git_repo, 4, [_fa(f"FA-4-{k}", "RESOLVED", resolves=f"FA-{k}-1")
                             for k in (1, 2, 3)])
     assert fr.record(git_repo) == []
-    ps.record("L5.5", detail="all SAFE", root=git_repo)
+    run_record.record("L5.5", detail="all SAFE", root=git_repo)
     code = tc.main(["verify", "--no-proofs", "--record"])
     assert code == 2
     assert "FA-1-1" in capsys.readouterr().err
@@ -575,14 +576,14 @@ def test_a_row_whose_fix_a_new_l4_no_longer_lists_still_owes_its_proof(git_repo,
     _verdicts(git_repo, 2, [_fa("FA-2-1", "RESOLVED", resolves="FA-1-1")])
     assert fr.record(git_repo) == []
     renumbered = [_entry(9, ["app.py"], finding="F-1"), _entry(2, ["lib.py"])]
-    ps.record("L4", fixes=2, output=write_output(git_repo, renumbered), root=git_repo)
-    ps.record("L5", detail="green", root=git_repo)
+    run_record.record("L4", fixes=2, output=write_output(git_repo, renumbered), root=git_repo)
+    run_record.record("L5", detail="green", root=git_repo)
     assert any(r.startswith("FIX-1 (F-1) is named by a kept pass") for r in fr.record(git_repo))
     original = [_entry(1, ["app.py", "lib.py"]), _entry(2, ["lib.py"])]
-    ps.record("L4", fixes=2, output=write_output(git_repo, original), root=git_repo)
-    ps.record("L5", detail="green", root=git_repo)
+    run_record.record("L4", fixes=2, output=write_output(git_repo, original), root=git_repo)
+    run_record.record("L5", detail="green", root=git_repo)
     assert fr.record(git_repo) == []
-    ps.record("L5.5", detail="all SAFE", root=git_repo)
+    run_record.record("L5.5", detail="all SAFE", root=git_repo)
     code = tc.main(["verify", "--no-proofs", "--record"])
     assert code == 2
     assert "FA-1-1" in capsys.readouterr().err
@@ -613,14 +614,14 @@ def test_a_reverted_fix_dropped_from_l4_is_refused_at_l5_4_with_the_remedy(git_r
     _edit_and_test(git_repo, "app.py", "x = 1\n")  # FIX-1 reverted whole
     _verdicts(git_repo, 2, [_fa("FA-2-1", "RESOLVED", resolves="FA-1-1")])
     assert fr.record(git_repo) == []
-    ps.record("L4", fixes=1, output=write_output(git_repo, [_entry(2, ["lib.py"])]), root=git_repo)
-    ps.record("L5", detail="green", root=git_repo)
+    run_record.record("L4", fixes=1, output=write_output(git_repo, [_entry(2, ["lib.py"])]), root=git_repo)
+    run_record.record("L5", detail="green", root=git_repo)
     assert any(r.startswith("FIX-1 (F-1) is named by a kept pass") for r in fr.record(git_repo))
     both = [_entry(1, ["app.py"]), _entry(2, ["lib.py"])]
-    ps.record("L4", fixes=2, output=write_output(git_repo, both), root=git_repo)
-    ps.record("L5", detail="green", root=git_repo)
+    run_record.record("L4", fixes=2, output=write_output(git_repo, both), root=git_repo)
+    run_record.record("L5", detail="green", root=git_repo)
     assert fr.record(git_repo) == []
-    ps.record("L5.5", detail="all SAFE", root=git_repo)
+    run_record.record("L5.5", detail="all SAFE", root=git_repo)
     assert tc.main(["verify", "--no-proofs", "--record"]) == 0
 
 

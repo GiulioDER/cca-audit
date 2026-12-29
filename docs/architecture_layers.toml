@@ -24,9 +24,10 @@ modules = [
 [[layer]]
 rank = 2
 name = "Languages"
-holds = "one backend per language, and the registry that picks the backend for a file"
+holds = "one backend per language, and the settling of a claim or a repro with the right one"
 modules = [
     "languages", "languages.base", "languages.python", "languages.rust", "languages.typescript",
+    "settle",
 ]
 
 [[layer]]
@@ -46,7 +47,10 @@ modules = [
 rank = 4
 name = "Run state"
 holds = "what an audit run has recorded, and what outlives it"
-modules = ["deferred", "landing", "pipeline_state"]
+modules = [
+    "checkpoint_gate", "deferred", "deferred_offer", "false_positives", "landing", "layer_checks",
+    "pipeline_state", "run_pause",
+]
 
 [[layer]]
 rank = 5
@@ -56,7 +60,8 @@ modules = [
     "bugs.holdout", "dispatch_receipts", "fix_runs", "fixaudit", "fixaudit_record",
     "merge_check", "plugin.tools.cca_scorecard", "plugin.tools.cca_tautology_check",
     "plugin.tools.test_cca_scorecard", "plugin.tools.test_cca_tautology_check",
-    "pyright_pilot", "queue_steps", "qwen_tests",
+    "pyright_pilot", "queue_steps", "qwen_tests", "run_brief", "run_close", "run_record",
+    "run_start",
 ]
 
 [[layer]]
@@ -75,13 +80,6 @@ modules = [
     "plugin.hooks.cca_stop_guard", "plugin.opencode.cca_opencode_gate",
 ]
 
-# Upward imports that are still there. This list may only shrink: the test refuses a new line,
-# and a line whose import is gone fails until it is deleted.
+# No upward import is left. The test refuses a line here.
 [exceptions]
-imports = [
-    "pipeline_state -> __main__",
-    "pipeline_state -> bugs.holdout",
-    "pipeline_state -> dispatch_receipts",
-    "pipeline_state -> fix_runs",
-    "pipeline_state -> pyright_pilot",
-]
+imports = []

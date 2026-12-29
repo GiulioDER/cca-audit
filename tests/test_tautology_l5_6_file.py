@@ -4,21 +4,22 @@ import json
 from conftest import findings_output, plan_output, verdicts_output, write_output
 
 from cca_checks import pipeline_state as ps
+from cca_checks import run_record, run_start
 from cca_checks.plugin.tools import cca_tautology_check as tc
 
 
 def _through_l5(repo):
-    state = ps.start("STANDARD", root=repo)
-    ps.record("L1", output=write_output(repo), root=repo)
-    ps.record("L2", counts={"unique": 0}, output=findings_output(repo), root=repo)
-    ps.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0},
-              output=verdicts_output(repo), root=repo)
-    ps.record("L2.6", source="tool", root=repo)
-    ps.record("L3", counts={"to_fix": 0, "deferred": 0}, output=plan_output(repo), root=repo)
+    state = run_start.start("STANDARD", root=repo)
+    run_record.record("L1", output=write_output(repo), root=repo)
+    run_record.record("L2", counts={"unique": 0}, output=findings_output(repo), root=repo)
+    run_record.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0},
+                      output=verdicts_output(repo), root=repo)
+    run_record.record("L2.6", source="tool", root=repo)
+    run_record.record("L3", counts={"to_fix": 0, "deferred": 0}, output=plan_output(repo), root=repo)
     (repo / "app.py").write_text("x = 2\n", encoding="utf-8")
-    ps.record("L4", fixes=1, output=write_output(repo), root=repo)
-    ps.record("L5", root=repo)
-    ps.record("L5.4", source="tool", root=repo)
+    run_record.record("L4", fixes=1, output=write_output(repo), root=repo)
+    run_record.record("L5", root=repo)
+    run_record.record("L5.4", source="tool", root=repo)
     return state
 
 
@@ -54,8 +55,8 @@ def test_the_file_does_not_make_l5_6_stale(git_repo, monkeypatch):
                         [tc.ProofResult("FIX-001", "t::a", tc.RED, "")])
     monkeypatch.chdir(git_repo)
     assert tc.main(["verify", "--proof", "FIX-001=t::a", "--record"]) == 0
-    ps.record("L5.5", root=git_repo)
-    ps.record("L6", detail="APPROVED", root=git_repo)
+    run_record.record("L5.5", root=git_repo)
+    run_record.record("L6", detail="APPROVED", root=git_repo)
     assert not ps.outstanding(ps.load(git_repo), git_repo)
 
 

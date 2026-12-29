@@ -69,7 +69,7 @@ import subprocess
 
 from conftest import plan_output, write_output
 
-from cca_checks import pipeline_state as ps
+from cca_checks import run_brief, run_close, run_record, run_start
 
 RESPONSES = pathlib.Path(__file__).parent / "fixtures" / "audit_memory_responses"
 BUG_ID = "RE-call:abcdef012345:BUG-002"
@@ -92,7 +92,7 @@ def _hosted_answer(run_dir, records=None) -> None:
     answer = json.loads((RESPONSES / "bug_answer.json").read_text(encoding="utf-8"))
     answer["records"] = _fixture_records() if records is None else records
     run_dir.mkdir(parents=True, exist_ok=True)
-    (run_dir / ps.PRIOR_RECORDS).write_text(json.dumps(answer), encoding="utf-8")
+    (run_dir / run_brief.PRIOR_RECORDS).write_text(json.dumps(answer), encoding="utf-8")
 
 
 def _open_run(repo, findings, verdicts, *, hosted=True, records=None, code=None):
@@ -102,35 +102,35 @@ def _open_run(repo, findings, verdicts, *, hosted=True, records=None, code=None)
     """
     subprocess.run(["git", "-C", str(repo), "remote", "add", "origin",
                     "https://github.com/GiulioDER/RE-call.git"], check=True)
-    state = ps.start("FAST", root=repo)
+    state = run_start.start("FAST", root=repo)
     run_dir = repo / ".claude" / "audits" / "runs" / state.run_id
     if hosted:
         _hosted_answer(run_dir, records)
         if code is not None:
-            (run_dir / ps.PRIOR_CODE).write_text(json.dumps(code), encoding="utf-8")
-    ps.record("L1", output=write_output(repo), root=repo)
-    ps.record("L2", counts={"unique": len(findings)}, output=write_output(repo, findings),
-              root=repo)
+            (run_dir / run_brief.PRIOR_CODE).write_text(json.dumps(code), encoding="utf-8")
+    run_record.record("L1", output=write_output(repo), root=repo)
+    run_record.record("L2", counts={"unique": len(findings)}, output=write_output(repo, findings),
+                      root=repo)
     rows = [{"id": i, "verdict": v} for i, v in verdicts.items()]
     confirmed = sum(1 for v in verdicts.values() if v == "CONFIRMED")
     fp = sum(1 for v in verdicts.values() if v == "FALSE_POSITIVE")
-    ps.record("L2.5", counts={"confirmed": confirmed, "fp": fp, "uncertain": 0, "duplicate": 0},
-              output=write_output(repo, rows), root=repo)
+    run_record.record("L2.5", counts={"confirmed": confirmed, "fp": fp, "uncertain": 0, "duplicate": 0},
+                      output=write_output(repo, rows), root=repo)
     ids = [i for i, v in verdicts.items() if v == "CONFIRMED"]
-    ps.record("L3", counts={"to_fix": 0, "deferred": len(ids)},
-              output=plan_output(repo, deferred=len(ids), ids=ids), root=repo)
+    run_record.record("L3", counts={"to_fix": 0, "deferred": len(ids)},
+                      output=plan_output(repo, deferred=len(ids), ids=ids), root=repo)
     fps = [i for i, v in verdicts.items() if v == "FALSE_POSITIVE"]
     accepted = {"fp_acceptance": [{"id": i, "decision": "ACCEPT", "reason": "read it"}
                                   for i in fps]}
-    ps.record("L6", detail="APPROVED", output=write_output(repo, accepted) if fps else None,
-              root=repo)
+    run_record.record("L6", detail="APPROVED", output=write_output(repo, accepted) if fps else None,
+                      root=repo)
     return state
 
 
 def _run(repo, findings, verdicts, *, hosted=True, records=None, code=None) -> dict:
     """Drive a run to `pipeline close` and return its summary.json."""
     state = _open_run(repo, findings, verdicts, hosted=hosted, records=records, code=code)
-    ps.close(root=repo)
+    run_close.close(root=repo)
     run_dir = repo / ".claude" / "audits" / "runs" / state.run_id
     return json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
 
@@ -285,15 +285,15 @@ def test_no_brief_and_non_diff_runs_report_null(git_repo):
     state = _open_run(git_repo, findings, verdicts, hosted=False)
     run_dir = git_repo / ".claude" / "audits" / "runs" / state.run_id
     block = f"```text\nBUG {BUG_ID} [exact] app.py run: a race in run\n```"
-    (run_dir / ps.LOCAL_PRIOR).write_text(json.dumps({"status": "ok", "block": block}),
+    (run_dir / run_brief.LOCAL_PRIOR).write_text(json.dumps({"status": "ok", "block": block}),
                                           encoding="utf-8")
     summary_path = git_repo / ".claude" / "audits" / "runs" / state.run_id / "summary.json"
     for mode in ("HUNT", "DEFERRED"):
-        ps._write_summary(dataclasses.replace(state, mode=mode), git_repo)
+        run_close._write_summary(dataclasses.replace(state, mode=mode), git_repo)
         summary = json.loads(summary_path.read_text(encoding="utf-8"))
         assert "memory_attribution" in summary, mode
         assert summary["memory_attribution"] is None, mode
-    ps._write_summary(state, git_repo)
+    run_close._write_summary(state, git_repo)
     summary = json.loads(summary_path.read_text(encoding="utf-8"))
     assert summary["memory_attribution"] is not None
 

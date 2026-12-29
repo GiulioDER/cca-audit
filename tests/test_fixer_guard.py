@@ -8,8 +8,7 @@ import pathlib
 
 from conftest import findings_output, load_hook, plan_output, verdicts_output, write_output
 
-from cca_checks import pipeline_state as ps
-from cca_checks import plugin
+from cca_checks import plugin, run_close, run_pause, run_record, run_start
 
 guard = load_hook("cca_pipeline_guard.py")
 
@@ -25,12 +24,12 @@ def _edit(monkeypatch, repo, path, agent_type=None, tool="Edit", key="file_path"
 
 
 def _through_l3(repo, run_id=""):
-    ps.start("FAST", root=repo, run_id=run_id)
-    ps.record("L1", detail="3 auditors", output=write_output(repo), root=repo)
-    ps.record("L2", counts={"unique": 1}, output=findings_output(repo, 1), root=repo)
-    ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0},
-              output=verdicts_output(repo, confirmed=1), root=repo)
-    ps.record("L3", counts={"to_fix": 1}, output=plan_output(repo, to_fix=1), root=repo)
+    run_start.start("FAST", root=repo, run_id=run_id)
+    run_record.record("L1", detail="3 auditors", output=write_output(repo), root=repo)
+    run_record.record("L2", counts={"unique": 1}, output=findings_output(repo, 1), root=repo)
+    run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0},
+                      output=verdicts_output(repo, confirmed=1), root=repo)
+    run_record.record("L3", counts={"to_fix": 1}, output=plan_output(repo, to_fix=1), root=repo)
 
 
 def test_the_orchestrator_cannot_apply_a_fix_and_the_fixer_can(monkeypatch, capsys, git_repo):
@@ -73,7 +72,7 @@ def test_the_runs_own_files_stay_writable(monkeypatch, git_repo):
     Red 2026-12-13: mutation removing the `EXCLUDED` early return in `edit_reasons`; failed at
     `assert ... == 0`.
     """
-    ps.start("FAST", root=git_repo)
+    run_start.start("FAST", root=git_repo)
     out = git_repo / ".claude" / "audits" / "out" / "L1.json"
     assert _edit(monkeypatch, git_repo, out, tool="Write") == 0
 
@@ -86,18 +85,18 @@ def test_the_fixer_waits_for_l3_and_never_edits_a_no_fix_or_paused_run(monkeypat
     Red 2026-12-13: mutation removing the L3 check from `edit_reasons`; failed at the first
     `assert ... == 2`.
     """
-    ps.start("FAST", root=git_repo, run_id="before-l3")
+    run_start.start("FAST", root=git_repo, run_id="before-l3")
     assert _edit(monkeypatch, git_repo, git_repo / "app.py", agent_type="fixer") == 2
     assert "once L3 has planned" in capsys.readouterr().err
-    ps.abort("next case", root=git_repo)
+    run_close.abort("next case", root=git_repo)
 
-    ps.start("FAST", root=git_repo, no_fix=True, run_id="no-fix")
+    run_start.start("FAST", root=git_repo, no_fix=True, run_id="no-fix")
     assert _edit(monkeypatch, git_repo, git_repo / "app.py", agent_type="fixer") == 2
     assert "no-fix run" in capsys.readouterr().err
-    ps.abort("next case", root=git_repo)
+    run_close.abort("next case", root=git_repo)
 
     _through_l3(git_repo, run_id="paused")
-    ps.pause("machine stops", root=git_repo)
+    run_pause.pause("machine stops", root=git_repo)
     assert _edit(monkeypatch, git_repo, git_repo / "app.py", agent_type="fixer") == 2
 
 

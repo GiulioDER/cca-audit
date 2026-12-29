@@ -16,6 +16,7 @@ import sys
 import pytest
 
 from cca_checks import pipeline_state as ps
+from cca_checks import run_start
 from cca_checks.plugin import installer
 from cca_checks.plugin.cli import main as cli_main
 
@@ -60,7 +61,7 @@ def test_a_missing_part_refuses_a_commit_only_while_a_run_is_open(
     hooks = _copy(tmp_path_factory)
     (hooks / part).unlink()
     assert _run(hooks, git_repo, "git commit -m x").returncode == 0
-    ps.start("FAST", root=git_repo)
+    run_start.start("FAST", root=git_repo)
     refused = _run(hooks, git_repo, "git commit -m x")
     assert refused.returncode == 2, refused.stderr
     assert "could not be loaded" in refused.stderr and part in refused.stderr
@@ -81,7 +82,7 @@ def test_an_old_or_broken_part_refuses_a_commit_while_a_run_is_open(
     """
     hooks = _copy(tmp_path_factory)
     (hooks / "cca_guard_walk.py").write_text(text, encoding="utf-8")
-    ps.start("FAST", root=git_repo)
+    run_start.start("FAST", root=git_repo)
     refused = _run(hooks, git_repo, "git commit -m x")
     assert refused.returncode == 2, refused.stderr
     assert "could not be loaded" in refused.stderr
@@ -113,7 +114,7 @@ def test_without_its_parts_the_guard_allows_only_plain_commands(
     """
     hooks = _copy(tmp_path_factory)
     (hooks / "cca_guard_words.py").unlink()
-    ps.start("FAST", root=git_repo)
+    run_start.start("FAST", root=git_repo)
     result = _run(hooks, git_repo, command)
     assert result.returncode == code, result.stderr
 
@@ -133,7 +134,7 @@ def test_without_its_parts_the_guard_refuses_text_powershell_would_run(
     """
     hooks = _copy(tmp_path_factory)
     (hooks / "cca_guard_words.py").unlink()
-    ps.start("FAST", root=git_repo)
+    run_start.start("FAST", root=git_repo)
     assert _run(hooks, git_repo, command, "PowerShell").returncode == 2
 
 
@@ -150,7 +151,7 @@ def test_without_its_parts_the_guard_sees_a_run_in_a_directory_the_command_names
     (hooks / "cca_guard_words.py").unlink()
     session = tmp_path_factory.mktemp("session")
     monkeypatch.setenv("CCA_RUN_REGISTRY", str(session / "registry.json"))
-    ps.start("FAST", root=git_repo)
+    run_start.start("FAST", root=git_repo)
     (session / "registry.json").unlink()
     command = form.format(git_repo.as_posix())
     assert _run(hooks, session, command).returncode == 2

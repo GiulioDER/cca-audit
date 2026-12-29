@@ -4,6 +4,7 @@ import pytest
 
 from cca_checks import __main__ as cli
 from cca_checks import pyright_check as pc
+from cca_checks import settle
 from cca_checks.claim import make_verdict
 
 # The CLI dispatches a claim to the language backend that declared its extension, so
@@ -115,10 +116,11 @@ def test_symbol_lands_in_proposition_not_a_positional_slot(monkeypatch, capsys, 
 
 
 def test_repro_subcommand_still_works(capsys, monkeypatch):
-    monkeypatch.setattr(cli, "run_repro",
+    monkeypatch.setitem(settle._REPRO_RUNNERS, ".py",
                         lambda fid, test, exp: make_verdict(fid, "UNCERTAIN", "stub", "pytest"))
     out = run(capsys, ["repro", "--finding-id", "R", "--test", "t.py"])
     assert out["finding_id"] == "R"
+    assert out["evidence"] == "stub"
     assert out["source"] == "pytest"
 
 

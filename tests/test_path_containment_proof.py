@@ -8,6 +8,7 @@ from conftest import findings_output, write_output
 from test_access_control_proof import _through_l5
 
 from cca_checks import pipeline_state as ps
+from cca_checks import run_record, run_start
 from cca_checks.plugin.tools import cca_tautology_check as tc
 
 KEY = "FIX-001"
@@ -85,10 +86,10 @@ def test_the_shared_writer_refuses_a_bare_containment_red(containment_run):
 @pytest.mark.parametrize("damage", ["missing", "corrupt"])
 def test_shared_writer_refuses_an_unreadable_recorded_l2(git_repo, monkeypatch, damage):
     """Treating an unreadable L2 as unrecorded failed both refusal assertions."""
-    ps.start("STANDARD", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
+    run_start.start("STANDARD", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
     findings = findings_output(git_repo, 1, classes={"F-1": "path-containment"})
-    state = ps.record("L2", counts={"unique": 1}, output=findings, root=git_repo)
+    state = run_record.record("L2", counts={"unique": 1}, output=findings, root=git_repo)
     stored = git_repo / state.layers["L2"]["output"]
     if damage == "missing":
         stored.unlink()
@@ -232,11 +233,11 @@ def test_control_must_name_a_separate_node(containment_run):
 @pytest.mark.parametrize("tier", ["FAST", "LITE"])
 def test_incomplete_tiers_cannot_record_containment_findings(git_repo, tier):
     """Adding FAST and LITE to the supported tiers made both refusal assertions fail."""
-    ps.start(tier, root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
+    run_start.start(tier, root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
     output = findings_output(git_repo, 1, classes={"F-1": "path-containment"})
     with pytest.raises(ps.RecordRefused, match="requires STANDARD or DEEP"):
-        ps.record("L2", counts={"unique": 1}, output=output, root=git_repo)
+        run_record.record("L2", counts={"unique": 1}, output=output, root=git_repo)
 
 
 

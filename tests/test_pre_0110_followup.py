@@ -34,6 +34,7 @@ import pytest
 from conftest import batch_run, finding_id, load_hook, make_repo, tree_of, write_output
 
 from cca_checks import pipeline_state as ps
+from cca_checks import run_record, run_start
 
 guard = load_hook("cca_pipeline_guard.py")
 core = load_hook("cca_gate_core.py")
@@ -107,34 +108,34 @@ def _run_through_l3(repo, *, rows, to_fix, tier="DEEP", filed_as=None):
     (or at `filed_as[F-i]`), L2.5 gives it the row's verdict, and L3 plans the first
     `to_fix` CONFIRMED findings and defers the rest. Fixture support only.
     """
-    state = ps.start(tier, root=repo)
-    ps.record("L1", output=write_output(repo), root=repo)
+    state = run_start.start(tier, root=repo)
+    run_record.record("L1", output=write_output(repo), root=repo)
     ids = [finding_id(i) for i in range(1, len(rows) + 1)]
     filed_as = filed_as or {}
     findings = [{"id": i, "defect_class": "logic-error", "priority": filed_as.get(i, p)}
                 for i, (p, _) in zip(ids, rows, strict=True)]
-    ps.record("L2", counts={"unique": len(rows)}, output=write_output(repo, findings),
-              root=repo)
+    run_record.record("L2", counts={"unique": len(rows)}, output=write_output(repo, findings),
+                      root=repo)
     _ledger(repo, state.run_id, rows)
     tally = {"confirmed": sum(v == "CONFIRMED" for _, v in rows), "fp": 0, "uncertain": 0,
              "duplicate": 0}
     verdicts = [{"id": i, "verdict": v} for i, (_, v) in zip(ids, rows, strict=True)]
-    ps.record("L2.5", counts=tally, output=write_output(repo, verdicts), root=repo)
-    ps.record("L2.6", source="tool", root=repo)
+    run_record.record("L2.5", counts=tally, output=write_output(repo, verdicts), root=repo)
+    run_record.record("L2.6", source="tool", root=repo)
     confirmed = [i for i, (_, v) in zip(ids, rows, strict=True) if v == "CONFIRMED"]
     plan = {"to_fix": confirmed[:to_fix], "deferred": confirmed[to_fix:]}
     batch_run(repo)
-    ps.record("L3", counts={"to_fix": to_fix, "deferred": len(plan["deferred"])},
-              output=write_output(repo, plan), root=repo)
+    run_record.record("L3", counts={"to_fix": to_fix, "deferred": len(plan["deferred"])},
+                      output=write_output(repo, plan), root=repo)
     return state
 
 
 def _fix_through_l55(repo, fixes):
     (repo / "app.py").write_text("x = 2\n", encoding="utf-8")
-    ps.record("L4", fixes=fixes, output=write_output(repo), root=repo)
-    ps.record("L5", root=repo)
-    ps.record("L5.4", source="tool", root=repo)
-    ps.record("L5.5", root=repo)
+    run_record.record("L4", fixes=fixes, output=write_output(repo), root=repo)
+    run_record.record("L5", root=repo)
+    run_record.record("L5.4", source="tool", root=repo)
+    run_record.record("L5.5", root=repo)
 
 
 # --- V02 (G-01): a staged deletion with the file back on disk ---------------------------
@@ -239,9 +240,9 @@ def test_v10_l6_refused_after_a_plan_whose_l4_applied_nothing(git_repo):
     applied. Failure mode: any L4 after L3 cancelled the plan, L5 to L5.6 dropped out and
     L6 followed L4 directly (V10). Red proof: record L6 at 554c8c0 is accepted."""
     _run_through_l3(git_repo, rows=[("P1", "CONFIRMED"), ("P1", "CONFIRMED")], to_fix=2)
-    ps.record("L4", fixes=0, output=write_output(git_repo), root=git_repo)
+    run_record.record("L4", fixes=0, output=write_output(git_repo), root=git_repo)
     with pytest.raises(ps.RecordRefused):
-        ps.record("L6", detail="APPROVED", root=git_repo)
+        run_record.record("L6", detail="APPROVED", root=git_repo)
 
 
 # --- V04, V13, V15 (G-03): the zero-proof claim -----------------------------------------
@@ -341,10 +342,10 @@ def test_g03_control_parking_after_l4_records_with_parked(monkeypatch, git_repo)
     G-03 attempt) refuses it."""
     _run_through_l3(git_repo, rows=[("P1", "CONFIRMED")], to_fix=1)
     (git_repo / "app.py").write_text("x = 2\n", encoding="utf-8")
-    ps.record("L4", fixes=1, output=write_output(git_repo), root=git_repo)
+    run_record.record("L4", fixes=1, output=write_output(git_repo), root=git_repo)
     (git_repo / "app.py").write_text("x = 1\n", encoding="utf-8")  # parked: reverted
-    ps.record("L5", root=git_repo)
-    ps.record("L5.4", source="tool", root=git_repo)
-    ps.record("L5.5", root=git_repo)
+    run_record.record("L5", root=git_repo)
+    run_record.record("L5.4", source="tool", root=git_repo)
+    run_record.record("L5.5", root=git_repo)
     assert _no_proofs(monkeypatch, git_repo, "--parked", "1") == 0
     assert "1 CONFIRMED P1 parked" in ps.load(git_repo).layers["L5.6"]["detail"]
