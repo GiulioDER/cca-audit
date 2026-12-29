@@ -188,6 +188,13 @@ class FakeCompletedProcess:
 
 
 def _patch_run(monkeypatch, stdout, returncode=0):
+    """Fake the pyright process and the lookup that finds it, so no install is needed.
+
+    Red, 2026-12-29, at 97e89f4 with pyright off PATH: without the lookup,
+    `test_run_pyright_returns_empty_list_when_genuinely_clean` and
+    `test_run_pyright_still_returns_empty_list_with_valid_payload` failed on `None == []`.
+    """
+    monkeypatch.setattr(pyright_check, "resolve_tool", lambda *_: "pyright")
     monkeypatch.setattr(
         subprocess, "run", lambda *a, **k: FakeCompletedProcess(stdout, returncode)
     )
@@ -218,7 +225,6 @@ def test_windows_batch_launcher_leaves_claim_uncertain(monkeypatch, capsys, tmp_
 ], ids=["non-object", "missing-diagnostics", "tool-failure"])
 def test_invalid_pyright_response_leaves_claim_uncertain(monkeypatch, capsys, payload, code):
     """At v0.21.0 the first case raised AttributeError and the other two refuted F-1."""
-    monkeypatch.setattr("cca_checks.pyright_check.resolve_tool", lambda *a: "pyright")
     _patch_run(monkeypatch, json.dumps(payload), code)
     assert main(["check", "--file", "svc.py", "--line", "7", "--claim-type", "definedness",
                  "--finding-id", "F-1"]) == 0
