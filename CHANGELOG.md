@@ -46,6 +46,11 @@ and matching still accounts for the complete source span.
 **Pyright advisory snapshots reject reserved Windows path components.** The comparison reports
 unavailable when a Python source path contains a reserved file or directory name.
 
+**Filesystem containment fixes have their own proof in STANDARD and DEEP.** The checker requires
+an excluded request and a separate allowed control through the real entry point under two OS user
+identities. The architect verifies the test evidence. Caller-dependent permissions keep the
+existing `access-control` proof with its routed request and owner control.
+
 ## [0.21.0] - 2026-12-25
 
 **Upgrade note: reinstall every client, and expect `/audit-fix` to push.** After `pip install -U

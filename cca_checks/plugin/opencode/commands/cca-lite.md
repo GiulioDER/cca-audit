@@ -70,7 +70,11 @@ Write them as a JSON array to `.claude/audits/out/findings.json`, one object eac
 `defect_class` is one of: secret-exposure, injection, access-control, fail-open, race,
 identity-mismatch, data-integrity, numeric, logic-error, input-validation, error-handling,
 resource-leak, performance, config-drift, packaging-deploy, test-weakness, doc-drift,
-duplication, maintainability. Then record both layers (N is the number of findings):
+duplication, maintainability. Use a STANDARD or DEEP audit for identity-independent filesystem
+namespace or root policy findings. Their `path-containment` proof needs independent architect
+review. File requests governed by caller permissions are `access-control`.
+
+Then record both layers (N is the number of findings):
 
 `python -m cca_checks pipeline record L1 --detail "cca-lite" --output .claude/audits/out/findings.json`
 

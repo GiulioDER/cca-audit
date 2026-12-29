@@ -395,24 +395,25 @@ in this order.
 |---|---|---|
 | 1 | `secret-exposure` | credentials, personal data or private text reach a log, an error, a file or an outside service the user did not consent to |
 | 2 | `injection` | untrusted input is run or parsed as code, a shell command, a query or a pattern |
-| 3 | `access-control` | authorization, tenant or scope isolation, or a path or symlink that escapes its root |
-| 4 | `fail-open` | a guard, gate, budget or trust check passes when it cannot decide (an error, NaN, a missing input, an unknown key) |
-| 5 | `race` | check then act without the lock or version that made the check hold; concurrent writers; async ordering |
-| 6 | `identity-mismatch` | one entity has several spellings (path forms, case, aliases, connection strings) and a check compares only one |
-| 7 | `data-integrity` | stored data lost, corrupted, duplicated or revived; a non-atomic write; a migration; a cache serving stale data |
-| 8 | `numeric` | units, rounding, overflow, NaN or infinity propagating, a statistic or metric computed wrongly |
-| 9 | `logic-error` | a wrong result or wrong branch for valid input, not covered by a class above |
-| 10 | `input-validation` | invalid input accepted, or a crash where a clear refusal belongs (not a security gate: that is `fail-open`) |
-| 11 | `error-handling` | a failure swallowed, reported as success, given the wrong exit code, or shown as a traceback |
-| 12 | `resource-leak` | a connection, thread, process, file, lock, container or temporary file not released |
-| 13 | `performance` | avoidable work: repeated queries, quadratic loops, blocking the event loop, no bound or timeout |
-| 14 | `config-drift` | a setting, environment variable or flag ignored, undocumented, or defaulted differently in two places |
-| 15 | `packaging-deploy` | dependency pins and extras, wheel contents, migration order or grants, CI, platform-specific install |
-| 16 | `test-weakness` | a test that cannot fail, tests another layer than it claims, or overstates what it covers |
-| 17 | `doc-drift` | prose (docs, docstrings, comments, changelog, tool descriptions) states behaviour the code does not have |
-| 18 | `duplication` | one rule written in two places that can drift apart |
-| 19 | `maintainability` | dead code, magic values, complexity or naming, with no present defect |
-| 20 | `other` | none of the above; `defect_class_reason` says why in one line |
+| 3 | `access-control` | authorization, tenant or scope isolation, including file requests governed by the caller's permissions |
+| 4 | `path-containment` | a filesystem namespace or root policy that applies regardless of caller identity |
+| 5 | `fail-open` | a guard, gate, budget or trust check passes when it cannot decide (an error, NaN, a missing input, an unknown key) |
+| 6 | `race` | check then act without the lock or version that made the check hold; concurrent writers; async ordering |
+| 7 | `identity-mismatch` | one entity has several spellings (path forms, case, aliases, connection strings) and a check compares only one |
+| 8 | `data-integrity` | stored data lost, corrupted, duplicated or revived; a non-atomic write; a migration; a cache serving stale data |
+| 9 | `numeric` | units, rounding, overflow, NaN or infinity propagating, a statistic or metric computed wrongly |
+| 10 | `logic-error` | a wrong result or wrong branch for valid input, not covered by a class above |
+| 11 | `input-validation` | invalid input accepted, or a crash where a clear refusal belongs (not a security gate: that is `fail-open`) |
+| 12 | `error-handling` | a failure swallowed, reported as success, given the wrong exit code, or shown as a traceback |
+| 13 | `resource-leak` | a connection, thread, process, file, lock, container or temporary file not released |
+| 14 | `performance` | avoidable work: repeated queries, quadratic loops, blocking the event loop, no bound or timeout |
+| 15 | `config-drift` | a setting, environment variable or flag ignored, undocumented, or defaulted differently in two places |
+| 16 | `packaging-deploy` | dependency pins and extras, wheel contents, migration order or grants, CI, platform-specific install |
+| 17 | `test-weakness` | a test that cannot fail, tests another layer than it claims, or overstates what it covers |
+| 18 | `doc-drift` | prose (docs, docstrings, comments, changelog, tool descriptions) states behaviour the code does not have |
+| 19 | `duplication` | one rule written in two places that can drift apart |
+| 20 | `maintainability` | dead code, magic values, complexity or naming, with no present defect |
+| 21 | `other` | none of the above; `defect_class_reason` says why in one line |
 
 ## Step 1: Layer 1 — Parallel Auditors
 
@@ -1106,6 +1107,12 @@ When the target has no harness that can make a routed request as a chosen user, 
 a handler call: the fix stays unproven at Step 5.6, and its finding is parked or reported unproven,
 never passed.
 
+**A `path-containment` finding needs two OS user identities and two tests.** Exercise the real
+entry point with an excluded fixture and a separate allowed fixture. Use isolated, benign test
+data. If a surrogate filesystem model supplies the fixtures, state which behavior it models and
+limit the proof to that model. These fixes require STANDARD or DEEP, which both require Step 5.6
+and independent architect review. Follow the evidence and outcome requirements in Step 5.6.
+
 **The L4 file** is a JSON array with one entry per fix. Step 5.4 reads these fields from the copy
 `record` stores, so after changing the file, record L4 again with the same command:
 
@@ -1549,7 +1556,7 @@ its proof, since code cannot tell whose hunks a shared file holds.
 | `RED` | failed pre-fix on **behaviour** | genuine proof ✅ |
 | `TAUTOLOGICAL` | **passed** pre-fix | proves nothing; the finding is UNVERIFIED. Rewrite the test so it pins the defect — that is a rework cycle, so increment `attempts[FIX-id]` and journal it. |
 | `INCONCLUSIVE` | errored / never reached the code (ImportError, missing symbol, collection error), read from the test's own failure in pytest's JUnit report and never from captured output | NOT proof. A test that breaks for an unrelated reason is the same failure class as a guard that is silent for an unrelated reason — report it, never count it. |
-| `UNPROVEN` | an `access-control` proof that does not show a refusal through the real route as a second user (below) | NOT proof; the fix is unverified. Rewrite the test as Step 4 says, or park the finding when the target has no route harness. |
+| `UNPROVEN` | an `access-control` proof missing the real route or second user, or a `path-containment` proof missing required evidence (below) | The fix is unverified. Rewrite the test as Step 4 says or park the finding when the required harness is unavailable. |
 
 **An `access-control` fix declares its route proof.** The tool reads the run's stored L2 and L4:
 a proof keyed by a finding of `defect_class` `access-control`, or by a fix that answers one, is
@@ -1570,6 +1577,46 @@ worked, so the red state is the missing check) and against the fixed code (the f
 the owner too). A handler called directly names no route and reads UNPROVEN. A target with no
 route harness cannot declare the proof, so its fix reads UNPROVEN: it is never passed. The four
 values are kept with the proof in `runs/<run_id>/L5.6.json`.
+
+**A `path-containment` fix declares a separate allowed-path control.** The stored finding class
+determines the proof requirements. An existing `access-control` finding still requires its route
+proof, including the owner's success. The containment flag cannot select another proof for it.
+
+```bash
+python -m cca_checks tautology verify \
+  --proof FIX-004=tests/test_paths.py::test_excluded_fixture_is_refused \
+  --containment-control FIX-004=tests/test_paths.py::test_allowed_fixture_is_accepted --record
+```
+
+Both pytest nodes must resolve to test files inside the audited checkout and included in the
+working-tree fingerprint.
+
+Each test records one pytest JUnit property named `cca_path_containment` with a JSON object.
+Its `entry_point` and `request` are strings identifying the actual command or application entry
+point and the fixture request. Its `outcomes` maps the same two distinct observed OS principal
+IDs in every run to `accepted` or `refused`. Use two POSIX IDs such as `uid:10000` or two canonical
+Windows SIDs such as `S-1-5-21-1000-1000-1000-1000`. The following property describes an allowed
+control.
+
+```json
+{"entry_point":"fixture-cli ingest","request":"allowed-fixture","outcomes":{"uid:10000":"accepted","uid:10001":"accepted"}}
+```
+
+The excluded request must be accepted for both users before the fix and make the refusal test
+fail. It must be refused for both users after the fix and make the test pass. The distinct allowed
+request must be accepted for both users and pass its control before and after the fix. Each test
+must keep the same `request` string across both runs. The entry point and principal pair must
+agree across both tests and runs. A skip, error or missing observation cannot prove the fix. A Qwen
+RED receipt alone does not supply these observations. The `containment` field in the proof receipt
+keeps `control`, `before_exclusion`, `after_exclusion`, `before_control` and `after_control`.
+The proof also retains the pre-fix failure's assertion text from JUnit, subject to the checker's
+size limit. The JUnit properties are test-authored.
+The architect checks that the tests run the real entry point from the code under test and record
+the OS identity and outcome actually observed for each request. For a CLI, check that its
+subprocess runs the checked-out command under the recorded principal.
+Verify that the bounded failure text shows the intended refusal assertion. The snapshot manifest
+checks the integrity of stored bytes. The architect checks separately that the snapshot came from
+the intended pre-fix baseline. A modeled fixture establishes only the modeled behavior.
 
 Deliberately **not** "AssertionError only": a genuine proof can fail pre-fix with a domain exception
 (an injection test failing with `OperationalError` *is* the defect manifesting). Only symbol-resolution
@@ -1637,6 +1684,12 @@ Verdict rules:
   - An access-control fix whose proof calls a handler directly instead of requesting its route as a
     second user → REVISE, whatever its verdict.
     You are HANDED the Step 5.6 output — do not re-derive the red state by hand.
+  - For path containment, confirm from the test source that both tests use the real entry point
+    and observe the two OS principals and their outcomes. Check the Step 5.6 evidence for matching
+    identities, the separate allowed request and the intended pre-fix assertion. Verify the tests
+    belong to the fingerprinted checkout and the stored snapshot came from the pre-fix baseline.
+    A modeled filesystem proves only the modeled behavior. Return REVISE when evidence is missing
+    or substituted.
   - A sibling edit (a fix's change applied to a site matching that fix's patterns, in a file the fix
     lists) is in scope of that fix's finding: map it to that finding; it is not a phantom fix. So is
     a repair of a fix audit finding (FA-<k>-<n>), mapped to the fix it names.
