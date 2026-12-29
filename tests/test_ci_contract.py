@@ -121,6 +121,14 @@ def test_ci_runs_the_configured_type_checker():
     assert "run: python -m pyright" in _ci_text()
 
 
+def test_ci_runs_the_command_contributors_run():
+    """The `checks` job is the only place CI looks for dead code, unused dependencies and
+    workflow faults.
+
+    Red proof, 2026-12-29: that step changed to `ruff check cca_checks`; the assertion failed."""
+    assert "run: python scripts/check.py" in _ci_text()
+
+
 def test_every_broad_except_marker_gives_its_reason():
     """ruff accepts a bare BLE001 marker; the project does not.
 

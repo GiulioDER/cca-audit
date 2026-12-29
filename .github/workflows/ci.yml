@@ -5,6 +5,9 @@ on:
     branches: [master]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -17,6 +20,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -57,8 +62,7 @@ jobs:
         run: npm install -g typescript@6.0.3
 
       - name: Install the deterministic layer
-        # pyright and semgrep are what the acceptance suite exercises. semgrep has
-        # no Windows wheel, which is one reason this job is ubuntu-only.
+        # pyright and semgrep are what the acceptance suite exercises.
         run: pip install pyright semgrep
 
       - name: Lint
@@ -74,6 +78,24 @@ jobs:
       - name: Test
         run: pytest -q
 
+  checks:
+    # Every fast gate, through the command a contributor runs before a push.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install package and dev dependencies
+        run: pip install -e ".[dev]"
+
+      - name: Run the fast gates
+        run: python scripts/check.py
+
   package:
     # A wheel that imports at the repo root but not once installed is a failure
     # mode the test job cannot see: tests run against the source tree, so a module
@@ -81,6 +103,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
