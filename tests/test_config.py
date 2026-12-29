@@ -47,6 +47,33 @@ def test_malformed_value_falls_back_to_the_default(monkeypatch, bad):
     assert cfg.MAX_EXAMPLES == 200
 
 
+def test_the_compilers_have_timeouts_of_their_own(monkeypatch):
+    """Each compiler's ceiling follows its own knob, and a bad value keeps the default.
+
+    Red 2026-12-29, each a mutation of `config.py`: either timeout read from `CCA_TIMEOUT_S`
+    failed the first tuple, (7, 800) and (900, 7); `_positive_int` returning 0 as it came failed
+    the second, (600, 0).
+    """
+    cfg = _reload(monkeypatch, CCA_TIMEOUT_S="7", CCA_RUST_TIMEOUT_S="900", CCA_TS_TIMEOUT_S="800")
+    assert (cfg.RUST_TIMEOUT_S, cfg.TS_TIMEOUT_S) == (900, 800)
+    cfg = _reload(monkeypatch, CCA_RUST_TIMEOUT_S="slow", CCA_TS_TIMEOUT_S="0")
+    assert (cfg.RUST_TIMEOUT_S, cfg.TS_TIMEOUT_S) == (600, 600)
+
+
+def test_the_clock_names_are_replaced_by_their_knobs(monkeypatch):
+    """An override replaces the whole set; one that names nothing keeps the default.
+
+    An empty strong set would make a clock leak impossible to confirm, in silence.
+    Red 2026-12-29, mutations of `config.py`: the weak set read from `CCA_CLOCK_STRONG_PARAMS`
+    failed the tuple; `_name_set` returning an empty set failed `"now" in`.
+    """
+    cfg = _reload(monkeypatch, CCA_CLOCK_STRONG_PARAMS="tick, epoch,", CCA_CLOCK_WEAK_PARAMS="moment")
+    assert (cfg.CLOCK_STRONG_PARAMS, cfg.CLOCK_WEAK_PARAMS) == ({"tick", "epoch"}, {"moment"})
+    cfg = _reload(monkeypatch, CCA_CLOCK_STRONG_PARAMS=" , ", CCA_CLOCK_WEAK_PARAMS="")
+    assert "now" in cfg.CLOCK_STRONG_PARAMS
+    assert "timestamp" in cfg.CLOCK_WEAK_PARAMS
+
+
 def test_timeout_is_shared_by_every_checker():
     """The value was previously a literal repeated at four call sites, and retyped
     into the message next to one of them -- so changing it would have left the

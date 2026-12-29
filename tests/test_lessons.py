@@ -296,6 +296,20 @@ def test_the_dry_run_needs_no_key_and_calls_no_model(tmp_path, monkeypatch, caps
     assert "ANTHROPIC_API_KEY" in capsys.readouterr().err
 
 
+def test_the_draft_model_is_the_argument_then_the_knob_then_the_default(monkeypatch):
+    """`--model` wins over `CCA_DISTILL_MODEL`, which wins over the built-in default.
+
+    Red 2026-12-29, mutations of `from_env`: the knob not read failed the first assertion with
+    the built-in default; the knob placed before the argument failed the second.
+    """
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test-not-real")
+    monkeypatch.setenv("CCA_DISTILL_MODEL", "model-from-env")
+    assert ds.AnthropicClient.from_env().model == "model-from-env"
+    assert ds.AnthropicClient.from_env("model-from-argument").model == "model-from-argument"
+    monkeypatch.delenv("CCA_DISTILL_MODEL")
+    assert ds.AnthropicClient.from_env().model == ds.DEFAULT_MODEL
+
+
 def test_the_request_carries_the_key_in_a_header_and_asks_for_json():
     """Invariant: the key travels in the `x-api-key` header only, and the request asks for
     output matching the two-field schema.
