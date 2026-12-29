@@ -58,10 +58,10 @@ name = "Run steps"
 holds = "the work of one pipeline step, which reads and writes the run state"
 modules = [
     "bugs.holdout", "dispatch_receipts", "fix_runs", "fixaudit", "fixaudit_record",
-    "merge_check", "plugin.tools.cca_scorecard", "plugin.tools.cca_tautology_check",
-    "plugin.tools.test_cca_scorecard", "plugin.tools.test_cca_tautology_check",
-    "pyright_pilot", "queue_steps", "qwen_tests", "run_brief", "run_close", "run_record",
-    "run_start",
+    "merge_check", "owed_proofs", "plugin.tools.cca_scorecard",
+    "plugin.tools.cca_tautology_check", "plugin.tools.test_cca_scorecard",
+    "plugin.tools.test_cca_tautology_check", "proof_evidence", "pyright_pilot", "queue_steps",
+    "qwen_tests", "run_brief", "run_close", "run_record", "run_start",
 ]
 
 [[layer]]

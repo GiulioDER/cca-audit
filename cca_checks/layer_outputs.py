@@ -204,6 +204,37 @@ _FA_ID = re.compile(r"FA-([1-9][0-9]*)-[1-9][0-9]*")
 _FA_TEXT = ("fix_id", "finding", "file", "claim")
 
 
+def _l54_finding(n: int, row, pass_no: int, seen: set[str]) -> None:
+    """Refuse entry `n` of pass `pass_no` unless it is a well formed finding; adds its id to
+    `seen`."""
+    if not isinstance(row, dict):
+        raise ShapeError(f"L5.4 finding {n} must be an object")
+    fa_id = row.get("id")
+    match = _FA_ID.fullmatch(fa_id) if isinstance(fa_id, str) else None
+    if not match or int(match.group(1)) != pass_no:
+        raise ShapeError(f'L5.4 finding {n} needs an id of the form "FA-{pass_no}-<n>"')
+    if row["id"] in seen:
+        raise ShapeError(f"L5.4 names {row['id']} more than once")
+    seen.add(row["id"])
+    for key in _FA_TEXT:
+        if not isinstance(row.get(key), str) or not row[key]:
+            raise ShapeError(f'L5.4 {row["id"]} needs a non-empty string "{key}"')
+    if row.get("priority") not in PRIORITIES:
+        raise ShapeError(f'L5.4 {row["id"]} priority must be one of {", ".join(PRIORITIES)}')
+    if row.get("verdict") not in FA_VERDICTS:
+        raise ShapeError(f'L5.4 {row["id"]} verdict must be one of {", ".join(FA_VERDICTS)}')
+    if row["verdict"] == "RESOLVED":
+        # The re-verified finding has a new id; this names the one it clears.
+        resolves = row.get("resolves")
+        target = _FA_ID.fullmatch(resolves) if isinstance(resolves, str) else None
+        if not target or int(target.group(1)) >= pass_no:
+            raise ShapeError(f'L5.4 {row["id"]} is RESOLVED and needs "resolves", the id of '
+                             "the earlier pass's finding it re-verified")
+    line = row.get("line")
+    if not isinstance(line, int) or isinstance(line, bool) or line < 1:
+        raise ShapeError(f'L5.4 {row["id"]} needs an integer "line" of 1 or more')
+
+
 def l54_audit(data) -> dict:
     """The fix audit verdict file: its pass, the tree and hunks audited, and one entry per
     finding."""
@@ -223,30 +254,5 @@ def l54_audit(data) -> dict:
         raise ShapeError('L5.4 needs a "findings" array')
     seen: set[str] = set()
     for n, row in enumerate(findings):
-        if not isinstance(row, dict):
-            raise ShapeError(f"L5.4 finding {n} must be an object")
-        fa_id = row.get("id")
-        match = _FA_ID.fullmatch(fa_id) if isinstance(fa_id, str) else None
-        if not match or int(match.group(1)) != pass_no:
-            raise ShapeError(f'L5.4 finding {n} needs an id of the form "FA-{pass_no}-<n>"')
-        if row["id"] in seen:
-            raise ShapeError(f"L5.4 names {row['id']} more than once")
-        seen.add(row["id"])
-        for key in _FA_TEXT:
-            if not isinstance(row.get(key), str) or not row[key]:
-                raise ShapeError(f'L5.4 {row["id"]} needs a non-empty string "{key}"')
-        if row.get("priority") not in PRIORITIES:
-            raise ShapeError(f'L5.4 {row["id"]} priority must be one of {", ".join(PRIORITIES)}')
-        if row.get("verdict") not in FA_VERDICTS:
-            raise ShapeError(f'L5.4 {row["id"]} verdict must be one of {", ".join(FA_VERDICTS)}')
-        if row["verdict"] == "RESOLVED":
-            # The re-verified finding has a new id; this names the one it clears.
-            resolves = row.get("resolves")
-            target = _FA_ID.fullmatch(resolves) if isinstance(resolves, str) else None
-            if not target or int(target.group(1)) >= pass_no:
-                raise ShapeError(f'L5.4 {row["id"]} is RESOLVED and needs "resolves", the id of '
-                                 "the earlier pass's finding it re-verified")
-        line = row.get("line")
-        if not isinstance(line, int) or isinstance(line, bool) or line < 1:
-            raise ShapeError(f'L5.4 {row["id"]} needs an integer "line" of 1 or more')
+        _l54_finding(n, row, pass_no, seen)
     return data

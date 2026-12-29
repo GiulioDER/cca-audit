@@ -122,17 +122,13 @@ def _snapshot_reader(root: Path):
             os.close(descriptor)
 
 
-@contextmanager
-def _windows_snapshot_reader(root: Path):
-    """Reject reparse points and pin directories against mutation or replacement."""
-    if sys.platform != "win32":
-        raise ValueError("Windows snapshot handles are unavailable on this platform")
+def _windows_handles():
+    """The two calls the Windows reader makes: open one component without following it, and
+    close a handle."""
+    assert sys.platform == "win32"
     import ctypes
-    import msvcrt
     from ctypes import wintypes
 
-    if root.drive.startswith("\\\\"):
-        raise ValueError("safe snapshot reads require a local Windows drive")
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     create = kernel.CreateFileW
     create.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
@@ -175,6 +171,19 @@ def _windows_snapshot_reader(root: Path):
             close(handle)
             raise
 
+    return open_handle, close
+
+
+@contextmanager
+def _windows_snapshot_reader(root: Path):
+    """Reject reparse points and pin directories against mutation or replacement."""
+    if sys.platform != "win32":
+        raise ValueError("Windows snapshot handles are unavailable on this platform")
+    import msvcrt
+
+    if root.drive.startswith("\\\\"):
+        raise ValueError("safe snapshot reads require a local Windows drive")
+    open_handle, close = _windows_handles()
     held_root = []
     try:
         current = Path(root.anchor)
@@ -212,6 +221,30 @@ def _windows_snapshot_reader(root: Path):
             close(handle)
 
 
+def _pump(proc: subprocess.Popen[bytes], chunks: queue.Queue[bytes],
+          stop: threading.Event, read_failed: threading.Event) -> None:
+    """Move the process's output into `chunks` until it ends or `stop` is set; b"" marks the end."""
+
+    def offer(chunk):
+        while not stop.is_set():
+            try:
+                chunks.put(chunk, timeout=.05)
+                return
+            except queue.Full:
+                pass
+
+    assert proc.stdout is not None
+    try:
+        while not stop.is_set():
+            chunk = proc.stdout.read(8192)
+            offer(chunk)
+            if not chunk:
+                return
+    except (OSError, ValueError):
+        read_failed.set()
+        offer(b"")
+
+
 def _git_names(root: Path) -> list[str]:
     limit, maximum = 10000, 10000 * 513
     proc = subprocess.Popen(
@@ -222,28 +255,7 @@ def _git_names(root: Path) -> list[str]:
     total = count = 0
     chunks: queue.Queue[bytes] = queue.Queue(maxsize=2)
     stop, read_failed = threading.Event(), threading.Event()
-
-    def offer(chunk):
-        while not stop.is_set():
-            try:
-                chunks.put(chunk, timeout=.05)
-                return
-            except queue.Full:
-                pass
-
-    def pump():
-        assert proc.stdout is not None
-        try:
-            while not stop.is_set():
-                chunk = proc.stdout.read(8192)
-                offer(chunk)
-                if not chunk:
-                    return
-        except (OSError, ValueError):
-            read_failed.set()
-            offer(b"")
-
-    reader = threading.Thread(target=pump, daemon=True)
+    reader = threading.Thread(target=_pump, args=(proc, chunks, stop, read_failed), daemon=True)
     reader.start()
     deadline = time.monotonic() + _GIT_ENUM_TIMEOUT
     try:
@@ -426,6 +438,35 @@ class Client:
         return value
 
 
+def _check_test_roots(receipt: dict) -> None:
+    roots = receipt.get("test_roots")
+    if not isinstance(roots, list) or not 1 <= len(roots) <= 8 or any(
+            not isinstance(root, str) or not _safe_name(root) for root in roots):
+        raise ValueError("receipt has no approved test roots")
+    if any(not any(selector.split("::", 1)[0] == root or
+                   selector.split("::", 1)[0].startswith(root + "/") for root in roots)
+           for selector in receipt["selectors"]):
+        raise ValueError("receipt selector is outside approved test roots")
+
+
+def _check_report(receipt: dict) -> None:
+    report = receipt.get("report")
+    if receipt["state"] in {"passed", "failed"}:
+        if not isinstance(report, dict):
+            raise ValueError("completed test receipt has no structured report")
+        for name in ("collected", "passed", "failed", "skipped", "errors", "exit_code"):
+            if type(report.get(name)) is not int or report[name] < 0:
+                raise ValueError("invalid test counts")
+        if report["collected"] < 1 or report["passed"] + report["failed"] > report["collected"]:
+            raise ValueError("empty or inconsistent test counts")
+        if receipt["state"] == "passed" and (report["exit_code"] != 0 or report["passed"] < 1
+                                              or report["failed"] or report["errors"]):
+            raise ValueError("passing receipt contradicts its test counts")
+        if receipt["state"] == "failed" and (report["exit_code"] != 1
+                                              or report["failed"] < 1 or report["errors"]):
+            raise ValueError("failing receipt contradicts its test counts")
+
+
 def verify(envelope: dict, request: dict, public_key: Path) -> dict:
     try:
         from cryptography.hazmat.primitives import serialization
@@ -458,29 +499,8 @@ def verify(envelope: dict, request: dict, public_key: Path) -> dict:
     if receipt.get("state") not in {"passed", "failed", "inconclusive", "timed_out",
                                      "cancelled", "infrastructure_error"}:
         raise ValueError("job has not completed")
-    roots = receipt.get("test_roots")
-    if not isinstance(roots, list) or not 1 <= len(roots) <= 8 or any(
-            not isinstance(root, str) or not _safe_name(root) for root in roots):
-        raise ValueError("receipt has no approved test roots")
-    if any(not any(selector.split("::", 1)[0] == root or
-                   selector.split("::", 1)[0].startswith(root + "/") for root in roots)
-           for selector in receipt["selectors"]):
-        raise ValueError("receipt selector is outside approved test roots")
-    report = receipt.get("report")
-    if receipt["state"] in {"passed", "failed"}:
-        if not isinstance(report, dict):
-            raise ValueError("completed test receipt has no structured report")
-        for name in ("collected", "passed", "failed", "skipped", "errors", "exit_code"):
-            if type(report.get(name)) is not int or report[name] < 0:
-                raise ValueError("invalid test counts")
-        if report["collected"] < 1 or report["passed"] + report["failed"] > report["collected"]:
-            raise ValueError("empty or inconsistent test counts")
-        if receipt["state"] == "passed" and (report["exit_code"] != 0 or report["passed"] < 1
-                                              or report["failed"] or report["errors"]):
-            raise ValueError("passing receipt contradicts its test counts")
-        if receipt["state"] == "failed" and (report["exit_code"] != 1
-                                              or report["failed"] < 1 or report["errors"]):
-            raise ValueError("failing receipt contradicts its test counts")
+    _check_test_roots(receipt)
+    _check_report(receipt)
     return receipt
 
 
@@ -550,7 +570,7 @@ def _matches_live(root: Path, request: dict):
         raise ValueError("receipt snapshot does not match the current audited working tree")
 
 
-def main(argv=None) -> int:
+def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path.cwd())
     sub = parser.add_subparsers(dest="action", required=True)
@@ -572,7 +592,94 @@ def main(argv=None) -> int:
         if action == "proof":
             p.add_argument("--manifest", required=True, type=Path)
             p.add_argument("--record", action="store_true")
-    a = parser.parse_args(argv)
+    return parser
+
+
+def _accept(a: argparse.Namespace, key: Path) -> tuple[dict, int]:
+    """The `verify` action: its result and exit code."""
+    request = read_json(a.request)
+    _matches_live(a.root, request)
+    receipt = verify(read_json(a.receipt, 128 * 1024), request, key)
+    report = receipt.get("report") or {}
+    accepted = (receipt["state"] == "passed" and a.allow_skips >= 0
+                and report.get("skipped", 0) <= a.allow_skips)
+    result = {"tests_accepted": accepted, "receipt": receipt,
+              "lint": "not covered; run the separate lint gate"}
+    return result, 0 if accepted else 2
+
+
+def _judge_pairs(a: argparse.Namespace, key: Path) -> tuple[list, str | None]:
+    """The verdict of each proof pair of the manifest; with `--record`, the id of the open run."""
+    from .plugin.tools import cca_tautology_check as taut
+
+    rows = read_json(a.manifest, 128 * 1024).get("proofs")
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 32:
+        raise ValueError("proof manifest requires one to 32 proof pairs")
+    results = []
+    identities = set()
+    run_id = None
+    for row in rows:
+        if not isinstance(row, dict) or set(row) != {
+                "finding", "red_receipt", "red_request", "green_receipt", "green_request"}:
+            raise ValueError("invalid proof manifest row")
+        if (not re.fullmatch(r"[A-Za-z0-9_.-]{1,96}", row["finding"]) or
+                row["finding"] in identities):
+            raise ValueError("invalid or duplicate proof finding")
+        identities.add(row["finding"])
+        red_request, green_request = (
+            read_json(Path(row[k])) for k in ("red_request", "green_request"))
+        _matches_live(a.root, green_request)
+        if a.record:
+            from . import pipeline_state
+
+            state = pipeline_state.load(a.root)
+            if state is None or state.run_id != green_request["cca_run_id"]:
+                raise ValueError("proof does not belong to the open CCA run")
+            run_id = state.run_id
+        verdict = proof(read_json(Path(row["red_receipt"]), 128 * 1024), red_request,
+                        read_json(Path(row["green_receipt"]), 128 * 1024),
+                        green_request, key)
+        results.append(taut.ProofResult(row["finding"], green_request["selectors"][0],
+                                       verdict, "signed Qwen test worker receipt pair"))
+    return results, run_id
+
+
+def _record_proofs(root: Path, results: list, run_id: str | None) -> int:
+    """Record L5.6 from `results`; the exit code of the shared writer."""
+    from .plugin.tools import cca_tautology_check as taut
+
+    # Reuse CCA's writer and gate; never manufacture a separate L5.6.
+    if root.resolve() != Path.cwd().resolve():
+        raise ValueError("record proof from the audited root directory")
+    if run_id is None:
+        raise ValueError("proof does not belong to the open CCA run")
+    if taut._planned_p1() > len(results):
+        raise ValueError("proof manifest does not cover the open run's P1 count")
+    taut._save_proofs(results)
+    from . import deferred
+
+    saved = deferred.runs_dir(root) / run_id / "L5.6.json"
+    stored = json.loads(saved.read_bytes())
+    if any(not any(s.get("finding") == r.finding and s.get("nodeid") == r.nodeid
+                   and s.get("verdict") == r.verdict for s in stored) for r in results):
+        raise ValueError("remote proof output was not persisted")
+    status, detail = taut._l5_6_entry(results)
+    return taut._record(status, detail, results)
+
+
+def _prove(a: argparse.Namespace, key: Path) -> tuple[dict, int]:
+    """The `proof` action: its result and exit code."""
+    results, run_id = _judge_pairs(a, key)
+    result = {"proofs": [{"finding": r.finding, "nodeid": r.nodeid,
+                           "verdict": r.verdict} for r in results]}
+    code = 0 if all(r.verdict == "RED" for r in results) else 2
+    if a.record:
+        code = _record_proofs(a.root, results, run_id) or code
+    return result, code
+
+
+def main(argv=None) -> int:
+    a = _parser().parse_args(argv)
     try:
         if a.action == "prepare":
             result = prepare(a.root, a.project, a.run_id, a.selector, a.idempotency_key)
@@ -589,68 +696,9 @@ def main(argv=None) -> int:
         elif a.action in {"status", "cancel"}:
             result = Client(config).call("test_" + a.action, {"job_id": a.job_id})
         elif a.action == "verify":
-            request = read_json(a.request)
-            _matches_live(a.root, request)
-            receipt = verify(read_json(a.receipt, 128 * 1024), request, key)
-            report = receipt.get("report") or {}
-            accepted = (receipt["state"] == "passed" and a.allow_skips >= 0
-                        and report.get("skipped", 0) <= a.allow_skips)
-            result = {"tests_accepted": accepted, "receipt": receipt,
-                      "lint": "not covered; run the separate lint gate"}
-            code = 0 if accepted else 2
+            result, code = _accept(a, key)
         else:
-            from .plugin.tools import cca_tautology_check as taut
-
-            rows = read_json(a.manifest, 128 * 1024).get("proofs")
-            if not isinstance(rows, list) or not 1 <= len(rows) <= 32:
-                raise ValueError("proof manifest requires one to 32 proof pairs")
-            results = []
-            identities = set()
-            state = None
-            for row in rows:
-                if not isinstance(row, dict) or set(row) != {
-                        "finding", "red_receipt", "red_request", "green_receipt", "green_request"}:
-                    raise ValueError("invalid proof manifest row")
-                if (not re.fullmatch(r"[A-Za-z0-9_.-]{1,96}", row["finding"]) or
-                        row["finding"] in identities):
-                    raise ValueError("invalid or duplicate proof finding")
-                identities.add(row["finding"])
-                red_request, green_request = (
-                    read_json(Path(row[k])) for k in ("red_request", "green_request"))
-                _matches_live(a.root, green_request)
-                if a.record:
-                    from . import pipeline_state
-
-                    state = pipeline_state.load(a.root)
-                    if state is None or state.run_id != green_request["cca_run_id"]:
-                        raise ValueError("proof does not belong to the open CCA run")
-                verdict = proof(read_json(Path(row["red_receipt"]), 128 * 1024), red_request,
-                                read_json(Path(row["green_receipt"]), 128 * 1024),
-                                green_request, key)
-                results.append(taut.ProofResult(row["finding"], green_request["selectors"][0],
-                                               verdict, "signed Qwen test worker receipt pair"))
-            result = {"proofs": [{"finding": r.finding, "nodeid": r.nodeid,
-                                   "verdict": r.verdict} for r in results]}
-            code = 0 if all(r.verdict == "RED" for r in results) else 2
-            if a.record:
-                # Reuse CCA's writer and gate; never manufacture a separate L5.6.
-                if a.root.resolve() != Path.cwd().resolve():
-                    raise ValueError("record proof from the audited root directory")
-                if state is None:
-                    raise ValueError("proof does not belong to the open CCA run")
-                if taut._planned_p1() > len(results):
-                    raise ValueError("proof manifest does not cover the open run's P1 count")
-                taut._save_proofs(results)
-                from . import deferred
-
-                saved = deferred.runs_dir(a.root) / state.run_id / "L5.6.json"
-                stored = json.loads(saved.read_bytes())
-                if any(not any(s.get("finding") == r.finding and s.get("nodeid") == r.nodeid
-                               and s.get("verdict") == r.verdict for s in stored) for r in results):
-                    raise ValueError("remote proof output was not persisted")
-                status, detail = taut._l5_6_entry(results)
-                recorded = taut._record(status, detail, results)
-                code = recorded or code
+            result, code = _prove(a, key)
         if a.out:
             a.out.write_bytes(canonical(result) + b"\n")
         print(json.dumps(result, sort_keys=True))

@@ -8,7 +8,7 @@ from conftest import findings_output, write_output
 from test_access_control_proof import _through_l5
 
 from cca_checks import pipeline_state as ps
-from cca_checks import run_record, run_start
+from cca_checks import proof_evidence, run_record, run_start
 from cca_checks.plugin.tools import cca_tautology_check as tc
 
 KEY = "FIX-001"
@@ -188,7 +188,7 @@ def test_mismatched_observations_do_not_prove_containment(phase, change, reason)
         "after_control": _observation("sample-b", "accepted"),
     }
     data[phase] = None if change is None else {**data[phase], **change}
-    assert reason in (tc._containment_problem(data) or "")
+    assert reason in (proof_evidence.containment_problem(data) or "")
 
 
 @pytest.mark.parametrize("mark", ["skipped", "error", "duplicate-property", "multiple", "none"])
@@ -205,7 +205,7 @@ def test_observation_requires_one_completed_pytest_case(mark):
     elif mark == "duplicate-property":
         ElementTree.SubElement(props, "property", attributes)
     cases = [case, case] if mark == "multiple" else [case]
-    assert tc._containment_observation(cases, 0) is None
+    assert proof_evidence.observation(cases, 0) is None
 
 
 @pytest.mark.parametrize("defect_class", ["access-control", "logic-error"])

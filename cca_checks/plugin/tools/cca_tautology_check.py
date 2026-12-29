@@ -35,7 +35,6 @@ kill — the recovery path is printed if the hash check ever fails.
 from __future__ import annotations
 
 import argparse
-import ast
 import hashlib
 import json
 import os
@@ -58,7 +57,8 @@ UNPROVEN = "UNPROVEN"
 
 #: What an access-control proof declares, one `--<name> KEY=VALUE` flag each.
 ACCESS_FIELDS = ("route", "intruder", "owner", "control")
-_CONTAINMENT_FAILURE_CHARS = 512
+_OLD_PACKAGE = ("the installed cca_checks lacks a module this tool needs, so it is an older "
+                "version; install the version this tool came from")
 
 
 def _sha(p: Path) -> str:
@@ -119,6 +119,19 @@ def cmd_snapshot(files: list[Path], snapdir: Path) -> int:
 _UNREACHED = re.compile(r"\b(ImportError|ModuleNotFoundError|AttributeError|NameError)\b")
 
 
+def _evidence():
+    """`cca_checks.proof_evidence`; SystemExit when the installed package lacks it.
+
+    A path-containment proof calls this before the tree is reverted, so an audit of CCA itself
+    never loads the module from its pre-fix source.
+    """
+    try:
+        from cca_checks import proof_evidence
+    except ImportError as exc:
+        raise SystemExit(f"cannot judge this proof: {_OLD_PACKAGE}") from exc
+    return proof_evidence
+
+
 def _timeout_s() -> float:
     """CCA_TIMEOUT_S, the ceiling for every pytest launch; 120 s when run standalone."""
     try:
@@ -173,7 +186,9 @@ def _run_one(nodeid: str, extra: list[str], python: str, *,
         except (OSError, ElementTree.ParseError):
             return INCONCLUSIVE, tail                  # pytest stopped before its report
     if observations is not None:
-        observed = _containment_observation(cases, proc.returncode, _reported_test_name(nodeid))
+        evidence = _evidence()
+        observed = evidence.observation(cases, proc.returncode,
+                                        evidence.reported_name(nodeid))
         if observed is None:
             return INCONCLUSIVE, "expected one completed case with one containment observation"
         observations.append(observed)
@@ -182,7 +197,7 @@ def _run_one(nodeid: str, extra: list[str], python: str, *,
         failure = cases[0].find("failure")
         if failure is not None:
             message = failure.get("message") or failure.text or ""
-            tail = message.strip()[:_CONTAINMENT_FAILURE_CHARS]
+            tail = message.strip()[:evidence.FAILURE_CHARS]
     if not cases or any(c.find("error") is not None for c in cases):
         return INCONCLUSIVE, tail                      # not collected / collection or setup error
     failures = [f for c in cases if (f := c.find("failure")) is not None]
@@ -264,7 +279,8 @@ def _verify_against(snapdir: Path, manifest: dict, proofs: list[tuple[str, str]]
         sources = {Path(file).resolve() for file in manifest}
         for finding, nodeid in proofs:
             control = controls.get(finding.strip().upper())
-            if control and any(_test_node(node)[0] in sources for node in (nodeid, control)):
+            if control and any(_evidence().split_node(node)[0] in sources
+                               for node in (nodeid, control)):
                 raise ValueError(
                     "a path-containment snapshot cannot include its proof test sources"
                 )
@@ -373,31 +389,6 @@ def verify(proofs: list[tuple[str, str] | tuple[str, str, Path | None]],
 
 # ---------------------------------------------------------------- access control
 
-def _test_source(nodeid: str, *, function_only: bool = False) -> str | None:
-    """The source of the test function `nodeid` names, signature and fixtures included;
-    None when it is not a Python test this can find."""
-    path, *names = nodeid.split("::")
-    if not names or not path.endswith(".py"):
-        return None
-    names[-1] = names[-1].split("[", 1)[0]          # a parametrize id is not part of the name
-    try:
-        text = Path(path).read_text(encoding="utf-8")
-        tree = ast.parse(text)
-    except (OSError, SyntaxError, ValueError):
-        return None
-    scope: list[ast.stmt] = tree.body
-    found: ast.AST | None = None
-    for name in names:
-        found = next((n for n in scope if isinstance(
-            n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.name == name), None)
-        if found is None:
-            return None
-        scope = found.body
-    if function_only and not isinstance(found, (ast.FunctionDef, ast.AsyncFunctionDef)):
-        return None
-    return ast.get_source_segment(text, found) if found is not None else None
-
-
 def _access_problem(result: ProofResult, decl: dict[str, str]) -> str | None:
     """Why the declaration does not show a route-level refusal; None when its text does.
 
@@ -418,7 +409,7 @@ def _access_problem(result: ProofResult, decl: dict[str, str]) -> str | None:
         return "--control must be another test than the refusal itself, not its own test"
     for nodeid, user, role in ((result.nodeid, intruder, "refusal"),
                                (control, owner, "control")):
-        source = _test_source(nodeid)
+        source = _evidence().source_of(nodeid)
         if source is None:
             return f"cannot read the source of the {role} test {nodeid} to check its request"
         for needle, what in ((route, "route"), (user, "user")):
@@ -505,74 +496,7 @@ def _access_control_keys() -> set[str]:
     return _class_proof_keys("access-control")
 
 
-
 # ---------------------------------------------------------------- path containment
-
-_CONTAINMENT_PROPERTY = "cca_path_containment"
-_CONTAINMENT_PHASES = {
-    "before_exclusion": "accepted",
-    "after_exclusion": "refused",
-    "before_control": "accepted",
-    "after_control": "accepted",
-}
-_UID = re.compile(r"uid:(?:0|[1-9][0-9]{0,9})")
-_SID = re.compile(r"S-1-(?:0|[1-9][0-9]{0,14})(?:-(?:0|[1-9][0-9]{0,9})){1,15}")
-
-
-def _principal_kind(name: str) -> str:
-    if _UID.fullmatch(name) and int(name[4:]) < 2**32 - 1:
-        return "uid"
-    if _SID.fullmatch(name):
-        authority, *parts = (int(value) for value in name[4:].split("-"))
-        if authority < 2**48 and all(part < 2**32 for part in parts):
-            return "sid"
-    return ""
-
-
-def _valid_observation(data: object) -> bool:
-    if not isinstance(data, dict) or set(data) != {"entry_point", "request", "outcomes"}:
-        return False
-    if not all(isinstance(data[key], str) and data[key].strip()
-               for key in ("entry_point", "request")):
-        return False
-    outcomes = data["outcomes"]
-    if not isinstance(outcomes, dict) or len(outcomes) != 2:
-        return False
-    if not all(isinstance(key, str) and value in ("accepted", "refused")
-               for key, value in outcomes.items()):
-        return False
-    first, second = (_principal_kind(key) for key in outcomes)
-    return bool(first) and first == second
-
-
-def _unique_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    result = dict(pairs)
-    if len(result) != len(pairs):
-        raise ValueError("duplicate containment observation key")
-    return result
-
-
-def _containment_observation(cases: list[ElementTree.Element], returncode: int,
-                             test_name: str | None = None) -> dict | None:
-    if len(cases) != 1 or returncode not in (0, 1):
-        return None
-    case = cases[0]
-    if test_name is not None and case.get("name") != test_name:
-        return None
-    if case.find("skipped") is not None or case.find("error") is not None:
-        return None
-    if len(case.findall("failure")) != returncode:
-        return None
-    props = [prop for prop in case.findall("./properties/property")
-             if prop.get("name") == _CONTAINMENT_PROPERTY]
-    if len(props) != 1:
-        return None
-    try:
-        data = json.loads(props[0].get("value", ""), object_pairs_hook=_unique_pairs)
-    except (ValueError, RecursionError):
-        return None
-    return data if _valid_observation(data) else None
-
 
 def _observe_containment(nodeid: str, expected: str, python: str,
                          extra: list[str] | None = None) -> tuple[str, dict | None]:
@@ -604,52 +528,6 @@ def _containment_snapshot(snapdir: Path, manifest: dict | None = None) -> str:
     return hashlib.sha256(content).hexdigest()
 
 
-def _containment_tree() -> str:
-    from cca_checks import layer_outputs, pipeline_state
-
-    state = pipeline_state.load(".")
-    if state is None or state.tier not in layer_outputs.PATH_CONTAINMENT_TIERS:
-        raise ValueError("path-containment proofs need an open STANDARD or DEEP run")
-    tree = pipeline_state.current_tree(state, ".")
-    if tree is None:
-        raise ValueError("cannot fingerprint the current path-containment proof tree")
-    return tree
-
-
-def _test_node(nodeid: str) -> tuple[Path, str]:
-    path, sep, selector = nodeid.partition("::")
-    function = selector.partition("[")[0]
-    if not sep or not path or not all(part.isidentifier() for part in function.split("::")):
-        raise ValueError("path-containment requires a specific pytest test node")
-    return Path(path).resolve(), selector
-
-
-def _reported_test_name(nodeid: str) -> str:
-    function, bracket, parameter = nodeid.partition("::")[2].partition("[")
-    return function.rsplit("::", 1)[-1] + bracket + parameter
-
-
-def _bound_test_node(node: tuple[Path, str]) -> str:
-    from cca_checks import pipeline_state
-
-    path, selector = node
-    root = Path.cwd().resolve()
-    if not path.is_relative_to(root):
-        raise ValueError("path-containment test files must be inside the audited tree")
-    relative = path.relative_to(root)
-    if relative.is_relative_to(pipeline_state.core.EXCLUDED):
-        raise ValueError("path-containment test files must be visible to the tree fingerprint")
-    filename = relative.as_posix()
-    tracked = pipeline_state._git(root, "ls-files", "-z", "--cached", "--others",
-                                  "--exclude-standard", "--", f":(literal){filename}")
-    if tracked is None or tracked.returncode or not tracked.stdout:
-        raise ValueError("path-containment test files must be visible to the tree fingerprint")
-    definition = f"{filename}::{selector.partition('[')[0]}"
-    if _test_source(definition, function_only=True) is None:
-        raise ValueError("path-containment requires a named Python test function")
-    return f"{filename}::{selector}"
-
-
 def _containment_controls(
     specs: list[str], proofs: list, known: dict[str, set[str]],
     access_keys: set[str], decls: dict[str, dict[str, str]],
@@ -674,37 +552,14 @@ def _containment_controls(
             raise ValueError("--containment-control needs a unique finding without alias reuse")
         index = matching[0]
         finding, selector, *snapshot = proofs[index]
-        exclusion, control = _test_node(selector), _test_node(node)
+        evidence = _evidence()
+        exclusion, control = evidence.split_node(selector), evidence.split_node(node)
         if exclusion == control:
             raise ValueError("--containment-control needs a separate test node")
-        proofs[index] = (finding, _bound_test_node(exclusion), *snapshot)
-        controls[key] = _bound_test_node(control)
+        proofs[index] = (finding, evidence.bound_node(exclusion), *snapshot)
+        controls[key] = evidence.bound_node(control)
         declared.update(aliases)
     return controls
-
-
-def _containment_problem(data: dict) -> str | None:
-    for phase, outcome in _CONTAINMENT_PHASES.items():
-        observation = data.get(phase)
-        label = phase.replace("_", " ")
-        if not isinstance(observation, dict) or not _valid_observation(observation):
-            return f"path-containment proof is missing a valid {label} observation"
-        if set(observation["outcomes"].values()) != {outcome}:
-            return f"both principals must be {outcome} in the {label} observation"
-    before = data["before_exclusion"]
-    if any(entry["entry_point"] != before["entry_point"]
-           or set(entry["outcomes"]) != set(before["outcomes"])
-           for entry in (data[phase] for phase in _CONTAINMENT_PHASES)):
-        return "path-containment observations must share the same entry point and principals"
-    if (before["request"] != data["after_exclusion"]["request"]
-            or data["before_control"]["request"] != data["after_control"]["request"]):
-        return "each path-containment request must match across both trees"
-    if before["request"] == data["before_control"]["request"]:
-        return "path-containment exclusion and control need distinct requests"
-    failure = data.get("before_failure")
-    if not isinstance(failure, str) or not 0 < len(failure) <= _CONTAINMENT_FAILURE_CHARS:
-        return "path-containment proof needs the exclusion test failure message"
-    return None
 
 
 def _judge_containment(results: list[ProofResult], keys: set[str], tree: str) -> None:
@@ -720,12 +575,12 @@ def _judge_containment(results: list[ProofResult], keys: set[str], tree: str) ->
         python = _target_python()
         _, data["after_exclusion"] = _observe_containment(result.nodeid, TAUTOLOGICAL, python)
         _, data["after_control"] = _observe_containment(data["control"], TAUTOLOGICAL, python)
-        problem = _containment_problem(data)
+        problem = _evidence().containment_problem(data)
         result.verdict = UNPROVEN if problem else RED
         if problem:
             result.detail = problem
         data["tree"] = tree
-    if tree and _containment_tree() != tree:
+    if tree and _evidence().proof_tree() != tree:
         raise ValueError("the working tree changed during path-containment proof")
 
 
@@ -740,10 +595,10 @@ def _contained_reds(results: list[ProofResult]) -> tuple[list[ProofResult], str]
     for result in contained:
         if result.containment is None:
             raise ValueError(f"{result.finding}: path-containment needs both observed requests")
-        problem = _containment_problem(result.containment)
+        problem = _evidence().containment_problem(result.containment)
         if problem:
             raise ValueError(f"{result.finding}: {problem}")
-    tree = _containment_tree()
+    tree = _evidence().proof_tree()
     for result in contained:
         data = result.containment or {}
         if data.get("tree") != tree:
@@ -773,21 +628,6 @@ def _result_json(result: ProofResult) -> dict:
     if result.containment is None:
         row.pop("containment")
     return row
-
-
-def _require_saved_containment(contained: list[ProofResult]) -> None:
-    from cca_checks import deferred, pipeline_state
-
-    state = pipeline_state.load(".")
-    if state is None:
-        raise ValueError("cannot bind the saved path-containment proof to an open run")
-    path = deferred.runs_dir(".") / state.run_id / "L5.6.json"
-    try:
-        saved = json.loads(path.read_bytes())
-    except (OSError, ValueError) as exc:
-        raise ValueError("cannot read the saved path-containment proof") from exc
-    if not isinstance(saved, list) or any(_saved_proof(r) not in saved for r in contained):
-        raise ValueError("saved path-containment proof does not match the verified evidence")
 
 
 def render(results: list[ProofResult]) -> str:
@@ -830,83 +670,29 @@ def _l5_6_entry(results: list[ProofResult]) -> tuple[str, str]:
     return status, detail + (f", {unproven} unproven" if unproven else "")
 
 
-def _planned_p1() -> int:
-    """CONFIRMED P1 ledger rows of the open run that need a proof, when it fixed anything.
+def _owed_proofs():
+    """`cca_checks.owed_proofs`; None when cca_checks is not installed, which `_record` reports.
 
-    `--no-proofs` claims no P1 needs a proof. The ledger (Step 2.5b) records each
-    verdict's canonical priority, so the claim is checked rather than taken on trust,
-    whenever the run fixed anything: L3 planned fixes, L4 recorded some, or the tree
-    moved off its base. The rows are written before any fix id exists, so they cannot
-    say which P1 is still being fixed; a P1 parked at the attempt cap is declared with
-    `--parked`, bounded by this count and written into L5.6 for the architect, who
-    checks it against FIX_JOURNAL. Nothing stored names which fixes a gate parked after
-    L4, so a tighter bound waits on pinned L3/L4 output shapes (U16).
-    Raises ValueError for an unreadable run state, for a ledger (on STANDARD or DEEP)
-    holding fewer CONFIRMED rows for the run than L2.5 confirmed (missing, emptied or
-    rewritten), and for a package too old to read the ledger.
+    A package older than this file lacks the module. That stops here: read as a missing package,
+    it would say the run owes no proof.
     """
     try:
-        from cca_checks import pipeline_state
-    except ImportError:
-        return 0  # _record reports the missing package
-    state = pipeline_state.load(".")
-    if state is None:
-        return 0
-    plan = state.layers.get("L3") or {}
-    to_fix = int((plan.get("counts") or {}).get("to_fix") or 0)
-    current_tree = getattr(pipeline_state, "current_tree", None)  # absent before 0.11
-    edited = state.fixes_applied > 0 or (
-        current_tree is not None and current_tree(state, ".") != state.base_tree
-    )
-    if to_fix <= 0 and not edited:
-        return 0
-    reader = getattr(pipeline_state, "ledger_rows", None)
-    if reader is None:
-        raise ValueError("the installed cca_checks cannot read the ledger; reinstall it")
-    verified = state.layers.get("L2.5") or {}
-    confirmed = int((verified.get("counts") or {}).get("confirmed") or 0)
-    rows, _ = reader(".")
-    # A fix run whose verdict was carried over has no ledger row: its audit run holds it.
-    carried = verified.get("source") == "carried"
-    owner = state.parent if carried else state.run_id
-    mine = [row for row in rows if str(row.get("run_id")) == owner
-            and "verdict" in row and str(row.get("verdict")) == "CONFIRMED"]
-    if state.tier not in pipeline_state.core.LIGHT_TIERS and len(mine) < confirmed:
-        # L2.5 checked these rows against its counts, so fewer now means the ledger was
-        # lost, emptied or rewritten; an absence of rows is not an absence of P1s.
-        raise ValueError(
-            f"the disposition ledger {pipeline_state.LEDGER} holds {len(mine)} CONFIRMED "
-            f"row(s) for run {owner} but L2.5 confirmed {confirmed}; the zero-proof "
-            "claim cannot be checked"
-        )
-    if carried:
-        mine = [row for row in mine if row.get("finding_id") == state.finding]
-    # A queued finding is fixed, and proved, in a run of its own.
-    stored_plan = pipeline_state._stored_json(state, "L3", ".")
-    queued = stored_plan.get("queue", []) if isinstance(stored_plan, dict) else []
-    mine = [row for row in mine if row.get("finding_id") not in queued]
-    by_ledger = sum(1 for row in mine if str(row.get("priority", "")).upper() == "P1")
-    # The ledger's priority is written by hand and record L2.5 does not check it against L2,
-    # so the run's own stored L2 and L2.5 are counted too, and the larger count holds.
-    l2 = pipeline_state._stored_l2(state, ".")
-    l25 = pipeline_state._stored_l25(state, ".", [r["id"] for r in l2])
-    stored = sum(1 for r in l2 if r["priority"] == "P1" and l25.get(r["id"]) == "CONFIRMED"
-                 and r["id"] not in queued)
-    return max(by_ledger, stored)
+        from cca_checks import owed_proofs
+    except ImportError as exc:
+        if isinstance(exc, ModuleNotFoundError) and exc.name == "cca_checks":
+            return None
+        raise SystemExit(f"cannot tell which proofs this run owes: {_OLD_PACKAGE}") from exc
+    return owed_proofs
+
+
+def _planned_p1() -> int:
+    owed = _owed_proofs()
+    return owed.planned_p1() if owed else 0
 
 
 def _owed_fix_audit_proofs() -> list[str]:
-    """The open run's fix audit rows whose repair is still in the tree and needs a proof
-    (`fixaudit_record.owed_proofs`). Raises ValueError for an unreadable run state or kept pass,
-    and for a fix audit report that cannot be built."""
-    try:
-        from cca_checks import fixaudit_record, pipeline_state
-    except ImportError:
-        return []  # _record reports the missing package
-    state = pipeline_state.load(".")
-    if state is None:
-        return []
-    return fixaudit_record.owed_proofs(Path("."), state)
+    owed = _owed_proofs()
+    return owed.owed_fix_audit_proofs() if owed else []
 
 
 def _save_proofs(results: list[ProofResult]) -> None:
@@ -949,85 +735,14 @@ def _save_proofs(results: list[ProofResult]) -> None:
 
 
 def _lite_unproven(results: list[ProofResult]) -> list[str]:
-    """The findings a LITE run planned to fix that no RED proof covers, by finding or fix id.
-
-    A LITE run has no architect to find an orphan fix, so this tool refuses one: every finding
-    in L3's `to_fix`, P2 included, needs a RED proof. Empty on every other tier.
-    """
-    try:
-        from cca_checks import layer_outputs, pipeline_state
-    except ImportError:
-        return []  # _record reports the missing package
-    state = pipeline_state.load(".")
-    if state is None or state.tier != "LITE":
-        return []
-    plan = pipeline_state._stored_json(state, "L3", ".")
-    planned = plan.get("to_fix", []) if isinstance(plan, dict) else []
-    stored = pipeline_state._stored_json(state, "L4", ".")
-    fixes = layer_outputs.l4_fixes(stored) if stored is not None else []
-    proved = {r.finding.upper() for r in results if r.verdict == RED}
-    covered = proved | {str(f["finding"]).upper() for f in fixes
-                        if str(f.get("fix_id")).upper() in proved}
-    return [finding for finding in planned if str(finding).upper() not in covered]
+    owed = _owed_proofs()
+    return owed.lite_unproven(results) if owed else []
 
 
 def _code_unproven(results: list[ProofResult],
                    parked: list[str]) -> tuple[list[str], list[str]]:
-    """The fixes of a STANDARD or DEEP run that change code and that no proof in `results` names,
-    and the `parked` fixes as L5.6 names them for the architect.
-
-    A finding's priority says how bad the defect was, not whether its fix can break something:
-    in a DEEP run of 2026-12-14 every finding was P3, so no fix owed a proof, and a fix that
-    rewrote a string clip reached the architect untested and wrong. So every fix still in the
-    tree that changes more than comments, docstrings or prose (`fixaudit.code_fixes`) needs one,
-    whatever its priority. A fix that cannot fail before it lands, a refactor meant to change no
-    behaviour, is parked. A claimed proof that is not RED is left to `_l5_6_entry`, which
-    records L5.6 failed.
-
-    A parked fix stays in L4, so in a file a live fix also changed it still looks unproven. It is
-    excused only when every code file it lists that changed belongs to a fix proved RED, so no
-    changed file goes unproved; whose hunks a shared file holds is the architect's to check.
-    Raises ValueError when the run's fixes cannot be read or a parked fix is not excused.
-    """
-    try:
-        from cca_checks import fixaudit, pipeline_state
-    except ImportError:
-        return [], []  # _record reports the missing package
-    state = pipeline_state.load(".")
-    if state is None or state.tier not in ("STANDARD", "DEEP"):
-        if parked:
-            raise ValueError("--parked-fix needs an open STANDARD or DEEP run")
-        return [], []
-    tree = pipeline_state.current_tree(state, ".")
-    if tree is None:
-        raise ValueError("the working tree could not be fingerprinted, so the fixes that change "
-                         "code cannot be found")
-    if not parked and (tree == state.prefix_tree or "L4" not in state.layers):
-        return [], []
-    listed = {str(f["fix_id"]).upper(): f for f in fixaudit.stored_fixes(Path("."), state)}
-    claimed = {r.finding.upper() for r in results}
-    held = {fix_id.upper() for fix_id in parked}
-    for fix_id in sorted(held):
-        if fix_id not in listed:
-            raise ValueError(f"--parked-fix: L4 lists no fix {fix_id}")
-        if fix_id in claimed:
-            raise ValueError(f"--parked-fix: {fix_id} is both parked and proved")
-    fixes = fixaudit.code_fixes(Path("."), state, tree)
-    live = [f for f in fixes if str(f["fix_id"]).upper() not in held]
-
-    def named(fix: dict, ids: set[str]) -> bool:
-        return bool({str(fix["fix_id"]).upper(), str(fix["finding"]).upper()} & ids)
-
-    red = {r.finding.upper() for r in results if r.verdict == RED}
-    proved = {path for f in live if named(f, red) for path in f["code_files"]}
-    for f in fixes:
-        left = sorted(set(f["code_files"]) - proved)
-        if str(f["fix_id"]).upper() in held and left:
-            raise ValueError(f"--parked-fix: {f['fix_id']} is still in the tree "
-                             f"({', '.join(left)}), and no fix proved RED lists that change; "
-                             "revert it whole")
-    return ([f["fix_id"] for f in live if not named(f, claimed)],
-            [f"{listed[i]['fix_id']} ({listed[i]['finding']})" for i in sorted(held)])
+    owed = _owed_proofs()
+    return owed.code_unproven(results, parked) if owed else ([], [])
 
 
 def _record(status: str, detail: str, results: list[ProofResult],
@@ -1045,7 +760,7 @@ def _record(status: str, detail: str, results: list[ProofResult],
     try:
         contained, tree = _contained_reds(results)
         if contained:
-            _require_saved_containment(contained)
+            _evidence().require_saved([_saved_proof(r) for r in contained])
         code, excused = _code_unproven(results, parked or [])
     except ValueError as exc:
         print(f"cannot record L5.6: {exc}", file=sys.stderr)
@@ -1069,13 +784,7 @@ def _record(status: str, detail: str, results: list[ProofResult],
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
-    """Run the tool; `argv` defaults to `sys.argv[1:]`, as a standalone script reads it.
-
-    `python -m cca_checks scorecard|tautology ...` passes its remaining arguments here,
-    so the pipeline runs the copy inside the installed package, never a stale one in a
-    project's `.claude/tools/`.
-    """
+def _parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -1119,55 +828,57 @@ def main(argv: list[str] | None = None) -> int:
                    help="repeatable, with --proof: this fix was parked and reverted, so it has "
                         "no proof; refused while a code file it lists changed and no fix "
                         "proved RED lists that file")
+    return ap
 
-    a = ap.parse_args(argv)
-    if a.cmd == "snapshot":
-        return cmd_snapshot(a.files, a.snapdir)
 
-    if a.no_proofs:
-        if a.containment_control:
-            raise SystemExit("--containment-control needs a corresponding --proof")
-        if a.proof:
-            raise SystemExit("--no-proofs and --proof are mutually exclusive")
-        if a.parked_fix:
-            raise SystemExit("--parked-fix goes with --proof; with --no-proofs use --parked N")
-        if not a.record:
-            return 0
-        try:
-            planned = _planned_p1()
-            owed = _owed_fix_audit_proofs()
-        except ValueError as exc:
-            print(f"cannot record L5.6: {exc}", file=sys.stderr)
-            return 2
-        unproven = _lite_unproven([])
-        if unproven:
-            print(f"cannot record L5.6 with zero proofs: this LITE run planned to fix "
-                  f"{', '.join(unproven)}, and on LITE every fix needs a RED proof "
-                  "(verify --proof FIX-ID=NODEID --record)", file=sys.stderr)
-            return 2
-        if owed:
-            print(f"cannot record L5.6 with zero proofs: the fix audit repairs of "
-                  f"{', '.join(owed)} each need a RED proof against their pass snapshot "
-                  "(verify --proof FA-<k>-<n>=NODEID@.claude/audits/.fixaudit_snapshot/"
-                  "pass-<k> --record)", file=sys.stderr)
-            return 2
-        if a.parked < 0 or a.parked > planned:
-            print(f"cannot record L5.6: --parked {a.parked} is not a count of parked P1s; "
-                  f"the ledger holds {planned} CONFIRMED P1 finding(s) for this run",
-                  file=sys.stderr)
-            return 2
-        if planned > a.parked:
-            print(f"cannot record L5.6 with zero proofs: the disposition ledger holds "
-                  f"{planned} CONFIRMED P1 finding(s) for this run and fixes landed, and "
-                  f"{a.parked} were declared parked; each fixed P1 needs a RED proof "
-                  "(verify --proof FIX-ID=NODEID --record)", file=sys.stderr)
-            return 2
-        if a.parked:
-            return _record("done", f"0 proofs claimed; {a.parked} CONFIRMED P1 parked", [])
-        return _record("done", "0 proofs claimed (no P1 to prove)", [])
+def _verify_no_proofs(a: argparse.Namespace) -> int:
+    """`verify --no-proofs`: L5.6 with zero proofs, refused while the run still owes one."""
+    if a.containment_control:
+        raise SystemExit("--containment-control needs a corresponding --proof")
+    if a.proof:
+        raise SystemExit("--no-proofs and --proof are mutually exclusive")
+    if a.parked_fix:
+        raise SystemExit("--parked-fix goes with --proof; with --no-proofs use --parked N")
+    if not a.record:
+        return 0
+    try:
+        planned = _planned_p1()
+        owed = _owed_fix_audit_proofs()
+    except ValueError as exc:
+        print(f"cannot record L5.6: {exc}", file=sys.stderr)
+        return 2
+    unproven = _lite_unproven([])
+    if unproven:
+        print(f"cannot record L5.6 with zero proofs: this LITE run planned to fix "
+              f"{', '.join(unproven)}, and on LITE every fix needs a RED proof "
+              "(verify --proof FIX-ID=NODEID --record)", file=sys.stderr)
+        return 2
+    if owed:
+        print(f"cannot record L5.6 with zero proofs: the fix audit repairs of "
+              f"{', '.join(owed)} each need a RED proof against their pass snapshot "
+              "(verify --proof FA-<k>-<n>=NODEID@.claude/audits/.fixaudit_snapshot/"
+              "pass-<k> --record)", file=sys.stderr)
+        return 2
+    if a.parked < 0 or a.parked > planned:
+        print(f"cannot record L5.6: --parked {a.parked} is not a count of parked P1s; "
+              f"the ledger holds {planned} CONFIRMED P1 finding(s) for this run",
+              file=sys.stderr)
+        return 2
+    if planned > a.parked:
+        print(f"cannot record L5.6 with zero proofs: the disposition ledger holds "
+              f"{planned} CONFIRMED P1 finding(s) for this run and fixes landed, and "
+              f"{a.parked} were declared parked; each fixed P1 needs a RED proof "
+              "(verify --proof FIX-ID=NODEID --record)", file=sys.stderr)
+        return 2
+    if a.parked:
+        return _record("done", f"0 proofs claimed; {a.parked} CONFIRMED P1 parked", [])
+    return _record("done", "0 proofs claimed (no P1 to prove)", [])
 
+
+def _split_proofs(specs: list[str]) -> list:
+    """Each `--proof` as (finding, node id) or (finding, node id, its own snapshot)."""
     proofs = []
-    for spec in a.proof:
+    for spec in specs:
         if "=" not in spec:
             raise SystemExit(f"--proof needs FINDING=NODEID, got {spec!r}")
         f, n = spec.split("=", 1)
@@ -1177,10 +888,11 @@ def main(argv: list[str] | None = None) -> int:
             proofs.append((f, node, Path(where)))
         else:
             proofs.append((f, n))
-    if not proofs:
-        raise SystemExit("verify needs at least one --proof FINDING=NODEID")
-    if a.parked:
-        raise SystemExit("--parked N goes with --no-proofs; with --proof use --parked-fix FIX-ID")
+    return proofs
+
+
+def _access_decls(a: argparse.Namespace) -> dict[str, dict[str, str]]:
+    """What the access-control flags declare, by proof key, upper case."""
     decls: dict[str, dict[str, str]] = {}
     for name in ACCESS_FIELDS:
         for spec in getattr(a, name):
@@ -1188,6 +900,12 @@ def main(argv: list[str] | None = None) -> int:
                 raise SystemExit(f"--{name} needs FINDING=VALUE, got {spec!r}")
             key, value = spec.split("=", 1)
             decls.setdefault(key.strip().upper(), {})[name] = value
+    return decls
+
+
+def _judged(a: argparse.Namespace, proofs: list) -> list[ProofResult]:
+    """Run `proofs` and hold each to the rule of its finding's class; SystemExit on a refusal."""
+    decls = _access_decls(a)
     try:
         keys = _access_control_keys()
     except ValueError as exc:
@@ -1198,13 +916,50 @@ def main(argv: list[str] | None = None) -> int:
         containment_ids = _class_proof_aliases("path-containment")
         controls = _containment_controls(a.containment_control, proofs, containment_ids,
                                          keys, decls)
-        tree = _containment_tree() if controls else ""
+        tree = _evidence().proof_tree() if controls else ""
         results = (verify(proofs, a.snapdir, controls=controls) if controls
                    else verify(proofs, a.snapdir))
         _judge_containment(results, set(containment_ids), tree)
     except ValueError as exc:
         raise SystemExit(str(exc)) from None
-    results = judge_access(results, decls, keys, a.snapdir)
+    return judge_access(results, decls, keys, a.snapdir)
+
+
+def _record_results(results: list[ProofResult], parked: list[str]) -> int:
+    """Save the proofs and record L5.6; not zero when the run refuses them."""
+    try:
+        _save_proofs(results)
+    except ValueError as exc:
+        print(f"cannot record L5.6: {exc}", file=sys.stderr)
+        return 2
+    unproven = _lite_unproven(results)
+    if unproven:
+        print(f"cannot record L5.6: this LITE run planned to fix {', '.join(unproven)}, "
+              "and no RED proof covers it; on LITE every fix needs one", file=sys.stderr)
+        return 2
+    status, detail = _l5_6_entry(results)
+    return _record(status, detail, results, parked)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run the tool; `argv` defaults to `sys.argv[1:]`, as a standalone script reads it.
+
+    `python -m cca_checks scorecard|tautology ...` passes its remaining arguments here,
+    so the pipeline runs the copy inside the installed package, never a stale one in a
+    project's `.claude/tools/`.
+    """
+    a = _parser().parse_args(argv)
+    if a.cmd == "snapshot":
+        return cmd_snapshot(a.files, a.snapdir)
+    if a.no_proofs:
+        return _verify_no_proofs(a)
+
+    proofs = _split_proofs(a.proof)
+    if not proofs:
+        raise SystemExit("verify needs at least one --proof FINDING=NODEID")
+    if a.parked:
+        raise SystemExit("--parked N goes with --no-proofs; with --proof use --parked-fix FIX-ID")
+    results = _judged(a, proofs)
     if a.json:
         print(json.dumps([_result_json(r) for r in results], indent=2))
     else:
@@ -1212,18 +967,7 @@ def main(argv: list[str] | None = None) -> int:
     # Non-zero if any claimed proof is not a proof — this is a gate.
     exit_code = 1 if any(r.verdict != RED for r in results) else 0
     if a.record:
-        try:
-            _save_proofs(results)
-        except ValueError as exc:
-            print(f"cannot record L5.6: {exc}", file=sys.stderr)
-            return 2
-        unproven = _lite_unproven(results)
-        if unproven:
-            print(f"cannot record L5.6: this LITE run planned to fix {', '.join(unproven)}, "
-                  "and no RED proof covers it; on LITE every fix needs one", file=sys.stderr)
-            return 2
-        status, detail = _l5_6_entry(results)
-        recorded = _record(status, detail, results, a.parked_fix)
+        recorded = _record_results(results, a.parked_fix)
         if recorded:
             return recorded
     return exit_code

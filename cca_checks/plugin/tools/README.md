@@ -31,6 +31,15 @@ pipeline reported no scorecard and no red-state proof without ever saying why.
 The prompt now resolves `.claude/tools/` first and falls back to
 `$HOME/.claude/tools/`, so a project-local install and a global one both work.
 
+**Two parts of `cca_tautology_check.py` are modules of the package**, not files beside it:
+`cca_checks/owed_proofs.py` (which proofs the open run still owes) and
+`cca_checks/proof_evidence.py` (the test a node id names, and what a path-containment proof
+observed). Both are needed only where the tool already needs the package, to read the open run or
+to choose the interpreter. The tool stays one file, so an install cannot leave it beside a missing
+or older part. `snapshot` runs without the package. With a package that lacks a module it needs,
+the tool stops with exit code 1 and names the older version; it never reads that as "no proof is
+owed".
+
 **Edit here, never in `.claude/tools/`.** The deployed copy is downstream. A
 divergent pair is the drift class that left the orchestrator prompt itself
 unversioned for a day (see `docs/specs/`).
