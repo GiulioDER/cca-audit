@@ -40,7 +40,9 @@ def _run(hooks: pathlib.Path, cwd: pathlib.Path, command: str,
 
 def test_there_are_parts():
     """The parametrized tests below run over this list, so it may not be empty."""
-    assert "cca_guard_walk.py" in PARTS and len(PARTS) == 7
+    assert PARTS == ["cca_guard_bash.py", "cca_guard_paths.py", "cca_guard_powershell.py",
+                     "cca_guard_programs.py", "cca_guard_shell.py", "cca_guard_walk.py",
+                     "cca_guard_words.py"]
 
 
 @pytest.mark.parametrize("part", PARTS)

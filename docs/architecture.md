@@ -43,8 +43,9 @@ path, so the check does not see their order, which runs one way:
 | `cca_guard_walk` | the walk over the parse, which finds the directory of each commit | all of the above |
 
 A part that is missing or cannot load makes the guard refuse, while a run is open, every command
-it cannot show to be harmless. A new part is named `cca_guard_*.py`, which ships it, and added to
-`HOOK_FILES` in `cca_checks/plugin/installer.py`.
+it cannot show to be harmless. `tests/test_pipeline_guard.py` tests the parts through the entry file,
+and `tests/test_guard_parts.py` what happens without one. A new part is named `cca_guard_*.py`,
+which ships it, and added to `HOOK_FILES` in `cca_checks/plugin/installer.py`.
 
 The check reads import statements, so it does not see:
 
