@@ -23,7 +23,8 @@ on its assertion with the text quoted:
 - `claim`'s test changed to "none: untested": `test_a_module_without_a_test_has_none`, listing the
   tests that import it; changed to "later": `test_every_row_names_a_test_or_says_why_not`.
 - `CCA_TIMEOUT_S` given the module `claim`, and `CCA_CLOCK_STRONG_PARAMS` given the test
-  `tests/test_claim.py`: `test_every_knob_row_is_true`, "does not name it".
+  `tests/test_claim.py`: `test_every_knob_row_is_true`, "does not name it". The document of
+  `CCA_RUN_REGISTRY` changed to "none": the same test, "the row names no document".
 - `"L9"` added to `pipeline_state.LAYERS`, a script `scripts/check_planted.py`, the hook matcher
   `Agent` widened to `Agent|Task`, and the `CCA_TS_TIMEOUT_S` row renamed, one at a time:
   `test_every_item_has_exactly_one_row`, "no row for", naming the section and the item.
@@ -322,6 +323,9 @@ def test_every_knob_row_is_true():
         knob, modules = _key(row), _modules_of(_KNOBS, row)
         wrong += [f"{knob}: {m} does not name it" for m in modules
                   if knob not in _strings(_PATHS[m])]
+        if not _TICKED.search(row["Document"]):
+            wrong.append(f"{knob}: the row names no document; describe the knob in "
+                         "docs/configuration.md")
         wrong += [f"{knob}: {doc} does not name it" for doc in _TICKED.findall(row["Document"])
                   if knob not in (_ROOT / doc).read_text(encoding="utf-8")]
         named = {_rel(p) for p in _test_files() if _names_knob(p, knob, modules)}
