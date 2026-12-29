@@ -266,6 +266,9 @@ def test_run_pyright_returns_empty_list_when_genuinely_clean(monkeypatch):
 
 
 def test_run_pyright_returns_none_on_timeout(monkeypatch):
+    """Red, 2026-12-29: with the `TimeoutExpired` handler of `_run_pyright_with_config` returning
+    `[]` and pyright off PATH, failed on `[] is None`; without the lookup it passed."""
+    monkeypatch.setattr(pyright_check, "resolve_tool", lambda *_: "pyright")
     def raise_timeout(*a, **k):
         raise subprocess.TimeoutExpired(cmd="pyright", timeout=120)
     monkeypatch.setattr(subprocess, "run", raise_timeout)
@@ -273,6 +276,9 @@ def test_run_pyright_returns_none_on_timeout(monkeypatch):
 
 
 def test_run_pyright_returns_none_when_binary_missing(monkeypatch):
+    """Red, 2026-12-29: with the `OSError` handler of `_run_pyright_with_config` returning
+    `[]` and pyright off PATH, failed on `[] is None`; without the lookup it passed."""
+    monkeypatch.setattr(pyright_check, "resolve_tool", lambda *_: "pyright")
     def raise_fnf(*a, **k):
         raise FileNotFoundError("pyright not found")
     monkeypatch.setattr(subprocess, "run", raise_fnf)

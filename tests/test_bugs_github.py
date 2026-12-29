@@ -258,7 +258,7 @@ def test_abandoned_only_after_a_day_closed():
 def _outcome(args):
     try:
         return gh(args)
-    except Exception as exc:  # the test asserts which kind escaped
+    except Exception as exc:  # noqa: BLE001 (the test asserts which kind escaped)
         return exc
 
 

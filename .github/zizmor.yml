@@ -1,0 +1,8 @@
+# Each entry accepts one audit in one file, with the reason. Any other finding fails CI.
+rules:
+  adhoc-packages:
+    ignore:
+      - ci.yml # one compiler at an exact version; there is no package.json to lock
+  use-trusted-publishing:
+    ignore:
+      - release.yml # PyPI rejected it twice; the header of release.yml has the story

@@ -96,7 +96,10 @@ taint = ["semgrep>=1.175.0"]
 # backport nobody there imports.
 dev = ["hypothesis>=6.165.10", "pytest>=9.1.1", "ruff>=0.16.5", "mpmath>=1.3", "cryptography>=50.0.0,<52.0.0",
        "tree-sitter>=0.23", "tree-sitter-rust>=0.23", "tree-sitter-typescript>=0.23",
-       "tomli>=2.0; python_version < '3.11'"]
+       "tomli>=2.0; python_version < '3.11'",
+       # What `python scripts/check.py` and the CI jobs run.
+       "pyright>=1.1.411", "vulture>=2.16", "deptry>=0.25.1", "zizmor>=1.30.1",
+       "pytest-cov>=7.1.0", "pytest-xdist>=3.8.0"]
 
 [tool.setuptools.packages.find]
 # Glob, not a hand-maintained list: a literal `packages = ["cca_checks"]` silently
@@ -151,7 +154,9 @@ target-version = "py310"
 extend-exclude = ["tests/fixtures"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "B", "UP"]
+# BLE001: a broad `except` narrows, or its `noqa` gives the reason on the same line, which
+# tests/test_ci_contract.py checks.
+select = ["E", "F", "W", "I", "B", "UP", "BLE001"]
 
 [tool.ruff.lint.per-file-ignores]
 # E731: tests use short throwaway lambdas as stand-in callables; a def per stub
@@ -165,3 +170,21 @@ select = ["E", "F", "W", "I", "B", "UP"]
 # A tool whose product is "pyright as evidence" should pass its own check.
 include = ["cca_checks"]
 typeCheckingMode = "standard"
+
+[tool.deptry]
+optional_dependencies_dev_groups = ["dev"]
+known_first_party = ["cca_checks"]
+extend_exclude = ["cca_checks/plugin/tools/test_.*"]
+
+[tool.deptry.per_rule_ignores]
+# Used without an import statement: pyright, pytest and semgrep are spawned, the grammars
+# are loaded by name in cca_checks/treesitter.py.
+DEP002 = ["pyright", "pytest", "semgrep", "tree-sitter-rust", "tree-sitter-typescript"]
+
+[tool.coverage.run]
+branch = true
+source = ["cca_checks"]
+omit = ["*/plugin/tools/test_*.py"]
+# The command lines and the hooks run as subprocesses of the tests.
+patch = ["subprocess"]
+parallel = true
