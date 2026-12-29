@@ -76,7 +76,45 @@ jobs:
         run: python -m pyright
 
       - name: Test
-        run: pytest -q
+        run: pytest -q -n 4 --junitxml=report.xml
+
+      - name: Only the listed tests may skip
+        if: ${{ !cancelled() }}
+        run: python scripts/check_skips.py report.xml
+
+  windows:
+    # The commit guard and the Stop hook run on their users' Windows machines.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install the Rust toolchain
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+          components: clippy
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Install the package and the tools its tests drive
+        run: |
+          pip install -e ".[dev]" semgrep
+          npm install -g typescript@6.0.3
+
+      - name: Test
+        run: pytest -q -n 4 --junitxml=report.xml
+
+      - name: Only the listed tests may skip
+        if: ${{ !cancelled() }}
+        run: python scripts/check_skips.py report.xml
 
   checks:
     # Every fast gate, through the command a contributor runs before a push.
