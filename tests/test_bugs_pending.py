@@ -6,27 +6,27 @@ import subprocess
 import pytest
 from conftest import findings_output, plan_output, verdicts_output, write_output
 
-from cca_checks import pipeline_state as ps
+from cca_checks import run_close, run_record, run_start
 from cca_checks.bugs import pending
 
 
 def _finish_run_with_a_fix(repo):
     """A STANDARD run that fixed one finding, recorded through L6, its files on disk."""
-    state = ps.start("STANDARD", root=repo)
-    ps.record("L1", output=write_output(repo), root=repo)
-    ps.record("L2", counts={"unique": 0}, output=findings_output(repo), root=repo)
-    ps.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0},
-              output=verdicts_output(repo), root=repo)
-    ps.record("L2.6", source="tool", root=repo)
-    ps.record("L3", counts={"to_fix": 0, "deferred": 0}, output=plan_output(repo), root=repo)
+    state = run_start.start("STANDARD", root=repo)
+    run_record.record("L1", output=write_output(repo), root=repo)
+    run_record.record("L2", counts={"unique": 0}, output=findings_output(repo), root=repo)
+    run_record.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0},
+                      output=verdicts_output(repo), root=repo)
+    run_record.record("L2.6", source="tool", root=repo)
+    run_record.record("L3", counts={"to_fix": 0, "deferred": 0}, output=plan_output(repo), root=repo)
     (repo / "app.py").write_text("x = 2\n", encoding="utf-8")
     l4 = write_output(repo, [{"fix_id": "FIX-001", "finding": "BUG-001", "files": ["app.py"]}])
-    ps.record("L4", fixes=1, output=l4, root=repo)
-    ps.record("L5", root=repo)
-    ps.record("L5.4", source="tool", root=repo)
-    ps.record("L5.5", root=repo)
-    ps.record("L5.6", source="tool", root=repo)
-    ps.record("L6", detail="APPROVED", root=repo)
+    run_record.record("L4", fixes=1, output=l4, root=repo)
+    run_record.record("L5", root=repo)
+    run_record.record("L5.4", source="tool", root=repo)
+    run_record.record("L5.5", root=repo)
+    run_record.record("L5.6", source="tool", root=repo)
+    run_record.record("L6", detail="APPROVED", root=repo)
     ledger = repo / ".claude" / "audits" / "AUDITOR_SCORECARD.jsonl"
     with ledger.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps({"run_id": state.run_id, "fix_id": "FIX-001",
@@ -46,7 +46,7 @@ def test_close_captures_the_run_with_its_own_rows_only(git_repo, _private_bugs_d
     `assert len(rows) == 1`.
     """
     state = _finish_run_with_a_fix(git_repo)
-    assert ps.close(root=git_repo) is not None
+    assert run_close.close(root=git_repo) is not None
     folders = list((_private_bugs_dir / "pending").iterdir())
     assert len(folders) == 1
     record = folders[0]
@@ -66,15 +66,15 @@ def test_a_run_that_fixed_nothing_leaves_no_record(git_repo, _private_bugs_dir):
     """Red 2026-10-13: mutation removing the `if not fixes: return None` guard; failed at
     `assert not (_private_bugs_dir / "pending").exists()`.
     """
-    state = ps.start("FAST", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
-    ps.record("L2", counts={"unique": 0}, output=findings_output(git_repo), root=git_repo)
-    ps.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0},
-              output=verdicts_output(git_repo), root=git_repo)
-    ps.record("L3", counts={"to_fix": 0, "deferred": 0}, output=plan_output(git_repo),
-              root=git_repo)
-    ps.record("L6", detail="APPROVED", root=git_repo)
-    ps.close(root=git_repo)
+    state = run_start.start("FAST", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
+    run_record.record("L2", counts={"unique": 0}, output=findings_output(git_repo), root=git_repo)
+    run_record.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0},
+                      output=verdicts_output(git_repo), root=git_repo)
+    run_record.record("L3", counts={"to_fix": 0, "deferred": 0}, output=plan_output(git_repo),
+                      root=git_repo)
+    run_record.record("L6", detail="APPROVED", root=git_repo)
+    run_close.close(root=git_repo)
     assert state.run_id
     assert not (_private_bugs_dir / "pending").exists()
 
@@ -91,7 +91,7 @@ def test_a_capture_failure_never_refuses_close(git_repo, monkeypatch, capsys):
         raise OSError("disk full")
 
     monkeypatch.setattr(pending, "capture", boom)
-    assert ps.close(root=git_repo) is not None
+    assert run_close.close(root=git_repo) is not None
     assert "could not save this run for the bug ledger" in capsys.readouterr().err
 
 

@@ -15,6 +15,7 @@ import pytest
 from conftest import write_output
 
 from cca_checks import pipeline_state as ps
+from cca_checks import run_record, run_start
 from cca_checks.bugs import match_fp
 from cca_checks.bugs.__main__ import main
 from cca_checks.bugs.query_anchors import at
@@ -279,12 +280,12 @@ def _gated_run(repo):
     app.py as it is now, category x."""
     subprocess.run(["git", "-C", str(repo), "remote", "add", "origin",
                     "https://github.com/acme/widgets.git"], check=True)
-    state = ps.start("FAST", root=repo)
+    state = run_start.start("FAST", root=repo)
     place = at(repo, ["app.py:1"])[0]["anchor"]
     l2 = [{"id": f"F-{i}", "category": c, "defect_class": "logic-error", "priority": "P2", "high_stakes": False,
            "file": "app.py", "line": 1, "claim": "c"} for i, c in ((1, "x"), (2, "y"))]
-    ps.record("L1", output=write_output(repo), root=repo)
-    ps.record("L2", counts={"unique": 2}, output=write_output(repo, l2), root=repo)
+    run_record.record("L1", output=write_output(repo), root=repo)
+    run_record.record("L2", counts={"unique": 2}, output=write_output(repo, l2), root=repo)
     rec = {**RECORD, "repo": "acme/widgets", "category": "x", "anchors": [place],
            "id": "widgets:fp:r0:F-9"}
     answer = {"tenant_id": "cca", "generation_id": "g", "truncated": False, "records": [
@@ -297,9 +298,9 @@ def _gated_run(repo):
 
 
 def _l25(repo, rows, prior_fp, confirmed):
-    ps.record("L2.5", counts={"confirmed": confirmed, "fp": 0, "uncertain": 0, "duplicate": 0,
-                              "prior_fp": prior_fp},
-              output=write_output(repo, rows), root=repo)
+    run_record.record("L2.5", counts={"confirmed": confirmed, "fp": 0, "uncertain": 0, "duplicate": 0,
+                                      "prior_fp": prior_fp},
+                      output=write_output(repo, rows), root=repo)
 
 
 def test_l25_refuses_a_prior_fp_the_matcher_did_not_suppress(git_repo):
@@ -468,13 +469,13 @@ def test_prior_fp_is_refused_outside_diff_mode(git_repo):
     """
     subprocess.run(["git", "-C", str(git_repo), "remote", "add", "origin",
                     "https://github.com/acme/widgets.git"], check=True)
-    state = ps.start("FAST", "HUNT", root=git_repo)
-    ps.record("L0.4", detail="PASS", root=git_repo)
+    state = run_start.start("FAST", "HUNT", root=git_repo)
+    run_record.record("L0.4", detail="PASS", root=git_repo)
     place = at(git_repo, ["app.py:1"])[0]["anchor"]
     l2 = [{"id": "F-1", "category": "x", "defect_class": "logic-error", "priority": "P2", "high_stakes": False,
            "file": "app.py", "line": 1, "claim": "c"}]
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
-    ps.record("L2", counts={"unique": 1}, output=write_output(git_repo, l2), root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
+    run_record.record("L2", counts={"unique": 1}, output=write_output(git_repo, l2), root=git_repo)
     rec = {**RECORD, "repo": "acme/widgets", "category": "x", "anchors": [place],
            "id": "widgets:fp:r0:F-9"}
     answer = {"tenant_id": "cca", "generation_id": "g", "truncated": False, "records": [

@@ -316,6 +316,7 @@ def test_no_proofs_record_needs_no_snapshot(git_repo, monkeypatch):
     Red 2026-10-10: _record with source="cli"; failed at `assert tc.main() == 0` (2 == 0)
     """
     from cca_checks import pipeline_state as ps
+    from cca_checks import run_brief, run_record, run_start
     # Layer outputs live under .claude/audits/, which the fingerprint ignores.
     out = git_repo / ".claude" / "audits" / "layer-output.json"
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -323,22 +324,22 @@ def test_no_proofs_record_needs_no_snapshot(git_repo, monkeypatch):
     # L3's file is an object of two id lists, not an array: record checks its shape.
     plan = git_repo / ".claude" / "audits" / "plan-output.json"
     plan.write_text('{"to_fix": [], "deferred": []}', encoding="utf-8")
-    state = ps.start("STANDARD", root=git_repo)
+    state = run_start.start("STANDARD", root=git_repo)
     # Step 1's receipt: `pipeline record L1` refuses a DIFF run without it.
     run = git_repo / ".claude" / "audits" / "runs" / state.run_id
     run.mkdir(parents=True, exist_ok=True)
-    (run / ps.LOCAL_PRIOR).write_text('{"status": "unavailable", "block": ""}\n',
+    (run / run_brief.LOCAL_PRIOR).write_text('{"status": "unavailable", "block": ""}\n',
                                       encoding="utf-8")
     for layer, counts in (("L1", None), ("L2", {"unique": 0})):
-        ps.record(layer, counts=counts, output=out, root=git_repo)
-    ps.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0},
-              output=out, root=git_repo)
-    ps.record("L2.6", source="tool", root=git_repo)
-    ps.record("L3", counts={"to_fix": 0}, output=plan, root=git_repo)
+        run_record.record(layer, counts=counts, output=out, root=git_repo)
+    run_record.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0},
+                      output=out, root=git_repo)
+    run_record.record("L2.6", source="tool", root=git_repo)
+    run_record.record("L3", counts={"to_fix": 0}, output=plan, root=git_repo)
     (git_repo / "app.py").write_text("x = 2\n", encoding="utf-8")
-    ps.record("L4", fixes=1, output=out, root=git_repo)
-    ps.record("L5", root=git_repo)
-    ps.record("L5.4", source="tool", root=git_repo)
+    run_record.record("L4", fixes=1, output=out, root=git_repo)
+    run_record.record("L5", root=git_repo)
+    run_record.record("L5.4", source="tool", root=git_repo)
     monkeypatch.chdir(git_repo)
     monkeypatch.setattr(
         "sys.argv", ["cca_tautology_check.py", "verify", "--no-proofs", "--record"])

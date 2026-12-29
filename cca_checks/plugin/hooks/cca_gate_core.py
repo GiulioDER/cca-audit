@@ -656,7 +656,7 @@ BRIEF_MARKS = (
     "PRIOR BUGS AT THE CHANGED CODE",
 )
 #: One BUG or LESSON line of a reader block: (kind, record id, match label). The one definition
-#: of the line, read here by the launch guard and by `pipeline_state` for the run summary.
+#: of the line, read here by the launch guard and by `run_brief` for the run summary.
 BRIEF_LINE = re.compile(r"^(BUG|LESSON) (\S+) \[([^\]\n]*)", re.MULTILINE)
 
 

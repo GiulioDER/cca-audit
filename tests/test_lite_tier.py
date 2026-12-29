@@ -16,6 +16,7 @@ import sys
 import pytest
 from conftest import plan_output, write_output
 
+from cca_checks import layer_checks, run_close, run_record, run_start
 from cca_checks import pipeline_state as ps
 from cca_checks.__main__ import main as cca_main
 from cca_checks.toolpath import tool_unavailable_reason
@@ -41,16 +42,16 @@ def _through_l2(repo, monkeypatch, priority="P1",
     defines."""
     _commit(repo, "lite.py", source)
     monkeypatch.chdir(repo)
-    state = ps.start("LITE", root=repo)
-    ps.record("L1", detail="cca-lite", output=write_output(repo, [_finding(priority)]), root=repo)
-    ps.record("L2", counts={"unique": 1}, output=write_output(repo, [_finding(priority)]),
-              root=repo)
+    state = run_start.start("LITE", root=repo)
+    run_record.record("L1", detail="cca-lite", output=write_output(repo, [_finding(priority)]), root=repo)
+    run_record.record("L2", counts={"unique": 1}, output=write_output(repo, [_finding(priority)]),
+                      root=repo)
     return state
 
 
 def _l25(repo, row, **counts):
     full = {"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0, **counts}
-    return ps.record("L2.5", counts=full, output=write_output(repo, [row]), root=repo)
+    return run_record.record("L2.5", counts=full, output=write_output(repo, [row]), root=repo)
 
 
 def test_lite_owes_the_tool_layers_and_never_l6():
@@ -75,10 +76,10 @@ def test_lite_starts_only_in_diff_mode_and_dispatches_no_auditor(git_repo):
     `dispatch_receipts.scope` became `if False:`; the second `pytest.raises` failed, the regex
     did not match "Codex --auditor list must include every core auditor for its tier"."""
     with pytest.raises(ps.RecordRefused, match="LITE run audits a diff only"):
-        ps.start("LITE", mode="HUNT", root=git_repo)
+        run_start.start("LITE", mode="HUNT", root=git_repo)
     with pytest.raises(ps.RecordRefused, match="dispatches no auditors"):
-        ps.start("LITE", client="codex", auditors=["bug-auditor"], root=git_repo)
-    assert ps.start("LITE", client="codex", root=git_repo).tier == "LITE"
+        run_start.start("LITE", client="codex", auditors=["bug-auditor"], root=git_repo)
+    assert run_start.start("LITE", client="codex", root=git_repo).tier == "LITE"
 
 
 def test_lite_l25_is_refused_unless_the_tool_gives_the_same_verdict(git_repo, monkeypatch):
@@ -135,20 +136,20 @@ def test_a_lite_fix_records_l54_by_its_checks_and_closes_without_l6(git_repo, mo
     settled = {"repro": ".claude/audits/repro/test_f1.py", "expect_error": "AssertionError"}
     _through_l2(git_repo, monkeypatch, priority="P2", source="def value():\n    return 0\n")
     _l25(git_repo, {"id": "F-1", "verdict": "CONFIRMED", "settled_by": settled}, confirmed=1)
-    ps.record("L3", counts={"to_fix": 1}, output=plan_output(git_repo, to_fix=1), root=git_repo)
+    run_record.record("L3", counts={"to_fix": 1}, output=plan_output(git_repo, to_fix=1), root=git_repo)
     assert cca_main(["tautology", "snapshot", "lite.py"]) == 0
     (git_repo / "lite.py").write_text("def value():\n    return 1\n", encoding="utf-8")
     (git_repo / "test_lite.py").write_text(test, encoding="utf-8")
     fix = {"fix_id": "FIX-1", "finding": "F-1", "files": ["lite.py", "test_lite.py"],
            "sibling_patterns": [], "sibling_reason": "one module"}
-    ps.record("L4", fixes=1, output=write_output(git_repo, [fix]), root=git_repo)
-    ps.record("L5", detail="green", root=git_repo)
+    run_record.record("L4", fixes=1, output=write_output(git_repo, [fix]), root=git_repo)
+    run_record.record("L5", detail="green", root=git_repo)
     assert cca_main(["fixaudit", "check", "--root", str(git_repo)]) == 0
     assert cca_main(["fixaudit", "record", "--root", str(git_repo)]) == 0
     capsys.readouterr()
     assert ps.load(git_repo).layers["L5.4"]["detail"].startswith("LITE checks:")
     with pytest.raises(ps.RecordRefused, match="L5.6 has no recorded verdict"):
-        ps.close(git_repo)
+        run_close.close(git_repo)
     assert cca_main(["tautology", "verify", "--no-proofs", "--record"]) == 2
     assert "every fix needs a RED proof" in capsys.readouterr().err
     assert cca_main(["tautology", "verify", "--proof", "FIX-9=test_lite.py::test_value",
@@ -157,7 +158,7 @@ def test_a_lite_fix_records_l54_by_its_checks_and_closes_without_l6(git_repo, mo
     assert cca_main(["tautology", "verify", "--proof", "FIX-1=test_lite.py::test_value",
                      "--record"]) == 0
     assert ps.load(git_repo).layers["L5.6"]["detail"].startswith("1 RED")
-    assert ps.close(git_repo) is not None
+    assert run_close.close(git_repo) is not None
 
 
 def test_the_red_proof_tool_reads_no_ledger_on_lite(git_repo, monkeypatch):
@@ -167,10 +168,10 @@ def test_the_red_proof_tool_reads_no_ledger_on_lite(git_repo, monkeypatch):
     `if state.tier not in pipeline_state.core.LIGHT_TIERS and len(mine) < confirmed:` in
     `_planned_p1` became `if state.tier != "FAST" and ...`; failed with ValueError, the
     ledger holds 0 CONFIRMED row(s)."""
-    monkeypatch.setattr(ps, "_settle_again", lambda *_: None)
+    monkeypatch.setattr(layer_checks, "_settle_again", lambda *_: None)
     _through_l2(git_repo, monkeypatch, priority="P2")
     _l25(git_repo, {"id": "F-1", "verdict": "CONFIRMED"}, confirmed=1)
-    ps.record("L3", counts={"to_fix": 1}, output=plan_output(git_repo, to_fix=1), root=git_repo)
+    run_record.record("L3", counts={"to_fix": 1}, output=plan_output(git_repo, to_fix=1), root=git_repo)
     path = pathlib.Path(ps.__file__).parent / "plugin" / "tools" / "cca_tautology_check.py"
     spec = importlib.util.spec_from_file_location("cca_tautology_check_lite", path)
     assert spec is not None and spec.loader is not None

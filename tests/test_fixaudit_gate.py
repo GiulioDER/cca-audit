@@ -15,7 +15,7 @@ from conftest import (
     write_output,
 )
 
-from cca_checks import fixaudit
+from cca_checks import fixaudit, run_close, run_record, run_start
 from cca_checks import pipeline_state as ps
 
 core = load_hook("cca_gate_core.py")
@@ -58,20 +58,20 @@ def test_an_old_run_owes_exactly_what_it_owed_before(tier):
 
 
 def _through_l3(repo, tier="STANDARD", before_l3=lambda: None):
-    state = ps.start(tier, root=repo)
-    ps.record("L1", detail="6 auditors", output=write_output(repo), root=repo)
-    ps.record("L2", counts={"unique": 1}, output=findings_output(repo, 1), root=repo)
+    state = run_start.start(tier, root=repo)
+    run_record.record("L1", detail="6 auditors", output=write_output(repo), root=repo)
+    run_record.record("L2", counts={"unique": 1}, output=findings_output(repo, 1), root=repo)
     append_ledger(repo, state.run_id, 1)
-    ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0},
-              output=verdicts_output(repo, confirmed=1), root=repo)
-    ps.record("L2.6", detail="0 cells", source="tool", root=repo)
+    run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0},
+                      output=verdicts_output(repo, confirmed=1), root=repo)
+    run_record.record("L2.6", detail="0 cells", source="tool", root=repo)
     before_l3()
     _record_l3(repo)
     return state
 
 
 def _record_l3(repo):
-    ps.record("L3", counts={"to_fix": 1}, output=plan_output(repo, to_fix=1), root=repo)
+    run_record.record("L3", counts={"to_fix": 1}, output=plan_output(repo, to_fix=1), root=repo)
 
 
 def _put(repo, text):
@@ -116,7 +116,7 @@ def test_recording_l3_again_keeps_the_first_prefix_tree(git_repo):
     _record_l3(git_repo)
     state = ps.load(git_repo)
     assert state.prefix_tree == first
-    ps.record("L4", fixes=1, output=write_output(git_repo), root=git_repo)
+    run_record.record("L4", fixes=1, output=write_output(git_repo), root=git_repo)
     with pytest.raises(ValueError, match="after L4 at a different tree"):
         _record_l3(git_repo)
     state = ps.load(git_repo)
@@ -139,7 +139,7 @@ def test_the_prefix_tree_survives_gc_and_abort_removes_its_ref(git_repo):
     _run(git_repo, "gc", "--prune=now", "--quiet")
     assert _run(git_repo, "cat-file", "-t", tree) == (0, "tree")
     assert _run(git_repo, "rev-parse", f"refs/cca/{state.run_id}/prefix") == (0, tree)
-    ps.abort("done with the test", root=git_repo)
+    run_close.abort("done with the test", root=git_repo)
     assert _run(git_repo, "for-each-ref", "refs/cca/") == (0, "")
 
 
@@ -153,7 +153,7 @@ def test_close_removes_the_runs_refs(git_repo, monkeypatch):
     _through_l3(git_repo)
     # close's completeness rules are tested elsewhere; this test is about its cleanup only
     monkeypatch.setattr(ps, "outstanding", lambda *a, **k: [])
-    ps.close(root=git_repo)
+    run_close.close(root=git_repo)
     assert _run(git_repo, "for-each-ref", "refs/cca/") == (0, "")
 
 
@@ -168,7 +168,7 @@ def test_abort_with_a_broken_git_still_retires_the_run_and_says_the_refs_stayed(
     """
     state = _through_l3(git_repo)
     monkeypatch.setattr(ps, "_git", lambda *a, **k: None)  # git can no longer run
-    log = ps.abort("git is broken", root=git_repo)
+    log = run_close.abort("git is broken", root=git_repo)
     assert not ps.state_path(git_repo).exists()
     assert f"(refs/cca/{state.run_id}/ left in place)" in log.read_text(encoding="utf-8")
 
@@ -183,9 +183,9 @@ def test_a_git_failure_in_fixaudit_is_a_refusal_not_a_traceback(git_repo):
     """
     state = _through_l3(git_repo, before_l3=lambda: _put(git_repo, "x = 'only here'\n"))
     _put(git_repo, "x = 3\n")
-    ps.record("L4", fixes=1, output=write_output(git_repo, [{
-        "fix_id": "FIX-1", "finding": "F-1", "files": ["app.py"], "sibling_patterns": [],
-        "sibling_reason": "r"}]), root=git_repo)
+    run_record.record("L4", fixes=1, output=write_output(git_repo, [{
+                "fix_id": "FIX-1", "finding": "F-1", "files": ["app.py"], "sibling_patterns": [],
+                "sibling_reason": "r"}]), root=git_repo)
     _run(git_repo, "update-ref", "-d", f"refs/cca/{state.run_id}/prefix")
     _run(git_repo, "gc", "--prune=now", "--quiet")
     proc = subprocess.run([sys.executable, "-m", "cca_checks", "fixaudit", "check", "--root",
@@ -202,7 +202,7 @@ def test_l55_cannot_be_recorded_before_l54_in_a_new_run(git_repo):
     """
     _through_l3(git_repo)
     (git_repo / "app.py").write_text("x = 2\n", encoding="utf-8")
-    ps.record("L4", fixes=1, output=write_output(git_repo), root=git_repo)
-    ps.record("L5", detail="green", root=git_repo)
+    run_record.record("L4", fixes=1, output=write_output(git_repo), root=git_repo)
+    run_record.record("L5", detail="green", root=git_repo)
     with pytest.raises(ValueError, match=r"L5\.4"):
-        ps.record("L5.5", detail="all SAFE", root=git_repo)
+        run_record.record("L5.5", detail="all SAFE", root=git_repo)

@@ -45,9 +45,9 @@ The deterministic layer and the pipeline's recorder. `__main__` parses every com
 
 | Command | What it does | Module | Document | Test |
 |---|---|---|---|---|
-| `check` | settles one claim with the checker for its claim type and prints the verdict as JSON | `__main__` | `cca_checks/plugin/agents/cca-fp-check.md` | `tests/test_cli.py` |
+| `check` | settles one claim with the checker for its claim type and prints the verdict as JSON | `__main__`, `settle` | `cca_checks/plugin/agents/cca-fp-check.md` | `tests/test_cli.py` |
 | `definedness` | the same as `check --claim-type definedness`; kept because a copied `cca-fp-check.md` can be older than the installed package | `__main__` | this page | `tests/test_cli.py` |
-| `repro` | runs a generated reproduction test for a finding, Python or Rust | `__main__`, `repro_runner`, `cargo_repro` | `cca_checks/plugin/agents/cca-fp-check.md` | `tests/test_cli.py`, `tests/test_repro_runner.py`, `tests/test_cargo_repro.py` |
+| `repro` | runs a generated reproduction test for a finding, Python or Rust | `__main__`, `settle`, `repro_runner`, `cargo_repro` | `cca_checks/plugin/agents/cca-fp-check.md` | `tests/test_cli.py`, `tests/test_repro_runner.py`, `tests/test_cargo_repro.py` |
 | `numeric` | settles a numeric claim by running the properties the auditor declared | `__main__`, `property_check` | `docs/v3-design.md` | `tests/test_cli.py`, `tests/test_property_check.py` |
 | `capabilities` | says which claim types can be settled about a file on this machine | `__main__`, `languages` | `docs/configuration.md` | `tests/test_capabilities.py` |
 | `domains` | computes the Step 0.5 domain flags, with the hit behind each | `domains` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_domains.py` |
@@ -100,24 +100,24 @@ The agent prompts under `cca_checks/plugin/agents/`, one file each, named as in 
 ## Pipeline layers
 
 The layers of a run, in order. Agents do most of the work; the module is the code that checks or
-records it. `pipeline_state` records every layer, and `plugin.hooks.cca_gate_core` decides which
+records it. `run_record` records every layer, and `plugin.hooks.cca_gate_core` decides which
 layers a run owes. Their contract table is at the top of `cca_checks/plugin/commands/audit-fix.md`,
 and [opencode.md](opencode.md) says what the LITE tier owes.
 
 | Layer | What it does | Module | Document | Test |
 |---|---|---|---|---|
 | `L0.4` | target viability, hunt mode only | `plugin.hooks.cca_gate_core` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_gate_core.py` |
-| `L1` | the parallel auditors | `pipeline_state`, `dispatch_receipts` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_l1_prior_brief_gate.py`, `tests/test_codex_dispatch_receipts.py` |
-| `L2` | consolidate and deduplicate | `pipeline_state`, `layer_outputs` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py`, `tests/test_layer_outputs.py` |
-| `L2.5` | verify findings | `pipeline_state`, `layer_outputs` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py`, `tests/test_layer_outputs.py` |
+| `L1` | the parallel auditors | `run_record`, `run_brief`, `dispatch_receipts` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_l1_prior_brief_gate.py`, `tests/test_codex_dispatch_receipts.py` |
+| `L2` | consolidate and deduplicate | `run_record`, `layer_checks`, `layer_outputs` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py`, `tests/test_lite_tier.py`, `tests/test_layer_outputs.py` |
+| `L2.5` | verify findings | `run_record`, `layer_checks`, `false_positives`, `checkpoint_gate`, `layer_outputs` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py`, `tests/test_fp_pipeline.py` via `run_record`, `tests/test_layer_outputs.py` |
 | `L2.6` | the auditor scorecard, STANDARD and DEEP | `plugin.tools.cca_scorecard`, `plugin.hooks.cca_gate_core` | `cca_checks/plugin/commands/audit-fix.md` | `cca_checks/plugin/tools/test_cca_scorecard.py`, `tests/test_gate_core.py` |
-| `L3` | the fix plan: P1 and P2 queued for a fix run each, P3 deferred | `pipeline_state`, `fix_queue`, `deferred` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py`, `tests/test_fix_queue.py`, `tests/test_deferred.py` |
-| `L4` | implement the fix: one finding in a fix run, the P3 findings together in a deferred run | `pipeline_state`, `fix_runs` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py`, `tests/test_fix_runs.py` |
-| `L5` | re-verify | `pipeline_state`, `plugin.hooks.cca_gate_core` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py`, `tests/test_gate_core.py` |
+| `L3` | the fix plan: P1 and P2 queued for a fix run each, P3 deferred | `run_record`, `layer_checks`, `fix_queue`, `deferred` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py`, `tests/test_lite_tier.py`, `tests/test_fix_queue.py`, `tests/test_deferred.py` |
+| `L4` | implement the fix: one finding in a fix run, the P3 findings together in a deferred run | `run_record`, `fix_runs` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py`, `tests/test_fix_runs.py` |
+| `L5` | re-verify | `run_record`, `plugin.hooks.cca_gate_core` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py`, `tests/test_gate_core.py` |
 | `L5.4` | the fix audit | `fixaudit`, `fixaudit_record` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_fixaudit_checks.py`, `tests/test_fixaudit_record.py` |
 | `L5.5` | the regression diff, STANDARD and DEEP | `plugin.hooks.cca_pipeline_guard`, `plugin.hooks.cca_gate_core` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_guard.py` |
-| `L5.6` | the red-state proof, STANDARD, DEEP and LITE | `plugin.tools.cca_tautology_check`, `pipeline_state` | `cca_checks/plugin/commands/audit-fix.md` | `cca_checks/plugin/tools/test_cca_tautology_check.py`, `tests/test_path_containment_proof.py`, `tests/test_pipeline_state.py` |
-| `L6` | the architect gate; not owed on LITE | `pipeline_state`, `plugin.hooks.cca_pipeline_guard` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py`, `tests/test_pipeline_guard.py` |
+| `L5.6` | the red-state proof, STANDARD, DEEP and LITE | `plugin.tools.cca_tautology_check`, `run_record` | `cca_checks/plugin/commands/audit-fix.md` | `cca_checks/plugin/tools/test_cca_tautology_check.py`, `tests/test_path_containment_proof.py`, `tests/test_pipeline_state.py` |
+| `L6` | the architect gate; not owed on LITE | `run_record`, `false_positives`, `plugin.hooks.cca_pipeline_guard` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py`, `tests/test_fp_pipeline.py` via `run_record`, `tests/test_pipeline_guard.py` |
 
 ## Hooks
 
@@ -183,7 +183,7 @@ Every module of `cca_checks`, in alphabetical order. The layer is the one
 
 | Module | Layer | What it does | Test |
 |---|---|---|---|
-| `__main__` | Command lines | the `python -m cca_checks` commands, and the choice of checker for a claim | `tests/test_cli.py` |
+| `__main__` | Command lines | the `python -m cca_checks` commands | `tests/test_cli.py` |
 | `bugs` | Foundation | the package of the bug ledger | none: it holds a docstring only |
 | `bugs.__main__` | Command lines | the `bugs` commands | `tests/test_bugs_prior_cli.py` |
 | `bugs.anchor_log` | Bug ledger | recovered anchors, stored beside the ledger | `tests/test_anchor_recovery.py` |
@@ -220,13 +220,16 @@ Every module of `cca_checks`, in alphabetical order. The layer is the one
 | `bugs.unlinked` | Bug ledger | records a pending run's fixes when no pull request is found | `tests/test_bugs_unlinked.py` |
 | `cargo_repro` | Checkers | confirms a Rust claim by running a generated test | `tests/test_cargo_repro.py` |
 | `cca_checks` | Foundation | the package itself | none: the file is empty |
+| `checkpoint_gate` | Run state | the finding checks saved between L2 and L2.5, and their gate | `tests/test_pipeline_cli.py` via `run_record` |
 | `claim` | Foundation | the claim and verdict types | `tests/test_claim.py` |
 | `clippy_check` | Checkers | settles Rust claims from clippy | `tests/test_clippy_check.py` |
 | `clock_check` | Checkers | settles `clock_leak` for Python | `tests/test_clock_check.py` |
 | `config` | Foundation | the checkers' environment knobs, with their defaults | `tests/test_config.py` |
 | `deferred` | Run state | which findings a closed run deferred, and whether a second pass is worth it | `tests/test_deferred.py` |
+| `deferred_offer` | Run state | what a closed run deferred, and whether a second pass is offered | `tests/test_pipeline_state.py` |
 | `dispatch_receipts` | Run steps | receipts that bind an L1 dispatch in Codex to its checked prompt | `tests/test_codex_dispatch_receipts.py` |
 | `domains` | Foundation | the Step 0.5 domain flags | `tests/test_domains.py` |
+| `false_positives` | Run state | what a run may say about a false positive, at L2.5 and at L6 | `tests/test_fp_pipeline.py` via `run_record` |
 | `fix_queue` | Foundation | the fix queue file and its rules | `tests/test_fix_queue.py` |
 | `fix_runs` | Run steps | the run of one queued finding, `--mode FIX` | `tests/test_fix_runs.py` |
 | `fixaudit` | Run steps | the checks of L5.4 over the code the fixes changed | `tests/test_fixaudit_checks.py` |
@@ -239,6 +242,7 @@ Every module of `cca_checks`, in alphabetical order. The layer is the one
 | `languages.python` | Languages | the Python backend | `tests/test_language_guard.py` |
 | `languages.rust` | Languages | the Rust backend, and `clock_leak` for Rust | `tests/test_clock_check_rust.py` |
 | `languages.typescript` | Languages | the TypeScript backend and its function spans | `tests/test_typescript_backend.py` |
+| `layer_checks` | Run state | what a layer's counts and its work file must agree with | `tests/test_lite_tier.py` |
 | `layer_outputs` | Foundation | the shape of the work files the layers store | `tests/test_layer_outputs.py` |
 | `merge_check` | Run steps | tests a fix merged with the other open ones | `tests/test_merge_check.py` |
 | `pipeline_cli` | Command lines | the `pipeline` commands | `tests/test_pipeline_cli.py` via `__main__` |
@@ -270,8 +274,14 @@ Every module of `cca_checks`, in alphabetical order. The layer is the one
 | `remote` | Checkers | runs semgrep on a configured remote host | `tests/test_remote_client.py` |
 | `remote.runner` | Foundation | the program that host runs | `tests/test_remote_runner.py` |
 | `repro_runner` | Checkers | confirms a Python claim by running a generated test | `tests/test_repro_runner.py` |
+| `run_brief` | Run steps | the prior bugs brief of a run: its gate at L1 and what it listed | `tests/test_l1_prior_brief_gate.py` |
+| `run_close` | Run steps | closes or aborts a run, and writes its summary and fix queue | `tests/test_pipeline_state.py` |
+| `run_pause` | Run state | pauses a run and resumes it | `tests/test_pipeline_state.py` |
+| `run_record` | Run steps | records a layer: the order of its checks and writes | `tests/test_pipeline_state.py` |
+| `run_start` | Run steps | opens a run | `tests/test_pipeline_state.py` |
 | `scope` | Checkers | a file's language, and the lines that enclose a claim | `tests/test_scope.py` |
 | `semgrep_check` | Checkers | settles `taint` from semgrep | `tests/test_semgrep_check.py` |
+| `settle` | Languages | picks the checker for a claim, or the runner for a repro test | `tests/test_cli.py` |
 | `substrate` | Checkers | compares a numeric result with a high precision reference | `tests/test_substrate.py` |
 | `toolpath` | Foundation | finds an analyzer outside the audited tree | `tests/test_toolpath.py` |
 | `treesitter` | Foundation | loads the grammars, parses, and finds enclosing spans | `tests/test_treesitter.py` |

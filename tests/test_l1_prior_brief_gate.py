@@ -16,6 +16,7 @@ import pytest
 from conftest import closed_parent, pool_output, write_output
 
 from cca_checks import pipeline_state as ps
+from cca_checks import run_brief, run_record, run_start
 from cca_checks.__main__ import main
 from cca_checks.bugs import local_brief
 from cca_checks.bugs.__main__ import main as bugs_main
@@ -30,7 +31,7 @@ def _run_dir(repo, state) -> pathlib.Path:
 
 def _without_brief(repo, state) -> pathlib.Path:
     run = _run_dir(repo, state)
-    (run / ps.LOCAL_PRIOR).unlink()
+    (run / run_brief.LOCAL_PRIOR).unlink()
     return run
 
 
@@ -42,12 +43,12 @@ def test_l1_is_refused_without_a_brief_and_names_the_command(git_repo, mode):
     Red 2026-10-27, both modes: mutation deleting the call `_check_prior_brief(state, root)`
     in `pipeline_state.record`; failed at `pytest.raises(ps.RecordRefused)` (DID NOT RAISE).
     """
-    state = ps.start("DEEP", mode=mode, root=git_repo)
+    state = run_start.start("DEEP", mode=mode, root=git_repo)
     _without_brief(git_repo, state)
     if mode == "HUNT":
-        ps.record("L0.4", detail="PASS", root=git_repo)
+        run_record.record("L0.4", detail="PASS", root=git_repo)
     with pytest.raises(ps.RecordRefused) as refused:
-        ps.record("L1", output=write_output(git_repo), root=git_repo)
+        run_record.record("L1", output=write_output(git_repo), root=git_repo)
     reason = str(refused.value)
     assert "python -P -m cca_checks bugs brief" in reason
     assert f".claude/audits/runs/{state.run_id}/local-prior.json" in reason
@@ -61,11 +62,11 @@ def test_the_local_receipt_lets_l1_record(git_repo):
     `(run / PRIOR_RECORDS).is_file()`; failed with RecordRefused "L1 needs the prior-bugs
     brief first" raised from `ps.record("L1", ...)`.
     """
-    state = ps.start("STANDARD", root=git_repo)
+    state = run_start.start("STANDARD", root=git_repo)
     run = _without_brief(git_repo, state)
-    (run / ps.LOCAL_PRIOR).write_text(
+    (run / run_brief.LOCAL_PRIOR).write_text(
         json.dumps({"status": "empty", "block": ""}) + "\n", encoding="utf-8")
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
     assert "L1" in ps.load(git_repo).layers
 
 
@@ -76,10 +77,10 @@ def test_the_hosted_answer_lets_l1_record(git_repo):
     `(run / LOCAL_PRIOR).is_file()`; failed with RecordRefused "L1 needs the prior-bugs
     brief first" raised from `ps.record("L1", ...)`.
     """
-    state = ps.start("STANDARD", root=git_repo)
+    state = run_start.start("STANDARD", root=git_repo)
     run = _without_brief(git_repo, state)
-    (run / ps.PRIOR_RECORDS).write_text("{}\n", encoding="utf-8")
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
+    (run / run_brief.PRIOR_RECORDS).write_text("{}\n", encoding="utf-8")
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
     assert "L1" in ps.load(git_repo).layers
 
 
@@ -91,11 +92,11 @@ def test_a_deferred_pass_records_l1_without_a_brief(git_repo):
     "L1 needs the prior-bugs brief first" raised from `ps.record("L1", ...)`.
     """
     closed_parent(git_repo)
-    child = ps.start("STANDARD", mode="DEFERRED", parent="parent", run_id="child",
-                     root=git_repo)
+    child = run_start.start("STANDARD", mode="DEFERRED", parent="parent", run_id="child",
+                            root=git_repo)
     _without_brief(git_repo, child)
     l2, _ = pool_output(git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
     assert "L1" in ps.load(git_repo).layers
     assert l2  # the parent's pool exists, so this is a real deferred pass, not an empty one
 
@@ -133,7 +134,7 @@ def test_skipped_brief_reads_no_memory_and_prints_the_empty_form(tmp_path, monke
         return {"status": "unavailable", "block": "", "reason": "OSError"}
 
     monkeypatch.setattr(local_brief, "build", build)
-    receipt = tmp_path / "run" / ps.LOCAL_PRIOR
+    receipt = tmp_path / "run" / run_brief.LOCAL_PRIOR
     assert bugs_main(["brief", "--skipped", "own-checkout", "--out", str(receipt)]) == 0
     out = capsys.readouterr().out.strip()
     assert calls == []
@@ -150,11 +151,11 @@ def test_a_hunt_that_reads_no_memory_still_reaches_l1(git_repo, capsys):
     `if a.out is not None and a.skipped is None:`; failed with RecordRefused "L1 needs the
     prior-bugs brief first" raised from `ps.record("L1", ...)`.
     """
-    state = ps.start("DEEP", mode="HUNT", root=git_repo)
+    state = run_start.start("DEEP", mode="HUNT", root=git_repo)
     run = _without_brief(git_repo, state)
     assert bugs_main(["brief", "--skipped", "unresolved-root",
-                      "--out", str(run / ps.LOCAL_PRIOR)]) == 0
+                      "--out", str(run / run_brief.LOCAL_PRIOR)]) == 0
     capsys.readouterr()
-    ps.record("L0.4", detail="PASS", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
+    run_record.record("L0.4", detail="PASS", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
     assert "L1" in ps.load(git_repo).layers

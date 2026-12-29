@@ -281,13 +281,13 @@ def main(argv: list[str] | None = None) -> int:
         print(render(rep))
     if a.record:
         try:
-            from cca_checks import pipeline_state
+            from cca_checks import run_record
         except ImportError:
             print("cannot record L2.6: cca_checks is not importable here "
                   "(pip install cca-audit)", file=sys.stderr)
             return 3
         try:
-            pipeline_state.record(
+            run_record.record(
                 "L2.6", detail=f"{len(rep.cells)} cells scored, {rep.rows_scored} rows",
                 source="tool",
             )

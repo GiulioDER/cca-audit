@@ -2,7 +2,7 @@
 
 Pure rules over files already on disk: the summary `pipeline close` writes for every
 completed run, and the L2 and L4 files that run stored. No git and no run state here: the caller
-(`pipeline_state`) supplies what needs them, so these rules test without a repository.
+(`deferred_offer`) supplies what needs them, so these rules test without a repository.
 """
 
 from __future__ import annotations

@@ -10,6 +10,15 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**The run state is now ten modules.** Starting, recording, pausing and closing a run moved out
+of `cca_checks.pipeline_state` into modules of their own, which `docs/architecture.md` lists. The
+`pipeline` commands, their messages and the files they write are the same, so a run opened by an
+older version can be finished by this one, and the reverse. Python code that imported `start`,
+`record`, `close`, `abort`, `pause` or `resume` from `pipeline_state` imports them from
+`run_start`, `run_record`, `run_close` and `run_pause`. Install again with `cca-audit install` if
+your project runs its own copies under `.claude/tools/`: an older copy of the scorecard or the
+tautology check cannot record its layer with this version.
+
 **The commit guard is now eight files.** `cca-audit install` and `install-opencode` copy seven
 `cca_guard_*.py` files beside `cca_pipeline_guard.py`, so that each can be read, tested and audited
 on its own. What the guard allows and refuses is the same, and `settings.json` needs no change:

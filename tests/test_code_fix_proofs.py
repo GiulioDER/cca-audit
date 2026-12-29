@@ -9,6 +9,7 @@ import pytest
 from conftest import append_ledger, findings_output, plan_output, verdicts_output, write_output
 
 from cca_checks import pipeline_state as ps
+from cca_checks import run_record, run_start
 from cca_checks.plugin.tools import cca_tautology_check as tc
 
 BEFORE = 'def clip(s):\n    """Clip to 63."""\n    return s[:63]\n'
@@ -21,15 +22,15 @@ def _through_l5(repo: Path, after: str, tier: str = "DEEP",
     """A run whose only finding is P3, recorded through L5.4 with clip.py changed to `after`;
     `fixes` gives each L4 fix and the file it lists, all of them answering F-1."""
     (repo / "clip.py").write_text(BEFORE, encoding="utf-8")
-    state = ps.start(tier, root=repo)
-    ps.record("L1", detail="6 auditors", output=write_output(repo), root=repo)
-    ps.record("L2", counts={"unique": 1},
-              output=findings_output(repo, 1, priorities={"F-1": "P3"}), root=repo)
+    state = run_start.start(tier, root=repo)
+    run_record.record("L1", detail="6 auditors", output=write_output(repo), root=repo)
+    run_record.record("L2", counts={"unique": 1},
+                      output=findings_output(repo, 1, priorities={"F-1": "P3"}), root=repo)
     append_ledger(repo, state.run_id, 1)
-    ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0},
-              output=verdicts_output(repo, confirmed=1), root=repo)
-    ps.record("L2.6", detail="0 cells", source="tool", root=repo)
-    ps.record("L3", counts={"to_fix": 1}, output=plan_output(repo, to_fix=1), root=repo)
+    run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0},
+                      output=verdicts_output(repo, confirmed=1), root=repo)
+    run_record.record("L2.6", detail="0 cells", source="tool", root=repo)
+    run_record.record("L3", counts={"to_fix": 1}, output=plan_output(repo, to_fix=1), root=repo)
     tc.cmd_snapshot([Path("clip.py")], tc.DEFAULT_SNAPDIR)
     (repo / "clip.py").write_text(after, encoding="utf-8")
     l4 = repo / ".claude" / "audits" / "out" / "L4.json"
@@ -37,9 +38,9 @@ def _through_l5(repo: Path, after: str, tier: str = "DEEP",
     l4.write_text(json.dumps([{"fix_id": fix, "finding": "F-1", "files": [file],
                                "sibling_patterns": [], "sibling_reason": "one site"}
                               for fix, file in fixes]), encoding="utf-8")
-    ps.record("L4", counts={"fixes": len(fixes)}, output=str(l4), root=repo)
-    ps.record("L5", detail="green", root=repo)
-    ps.record("L5.4", source="tool", root=repo)
+    run_record.record("L4", counts={"fixes": len(fixes)}, output=str(l4), root=repo)
+    run_record.record("L5", detail="green", root=repo)
+    run_record.record("L5.4", source="tool", root=repo)
 
 
 def _layers(repo: Path) -> dict:

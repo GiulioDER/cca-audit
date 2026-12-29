@@ -151,7 +151,8 @@ def test_the_cli_routes_a_rs_test_to_cargo(monkeypatch, capsys):
     import json
 
     from cca_checks import __main__ as cli
-    monkeypatch.setitem(cli._REPRO_RUNNERS, ".rs",
+    from cca_checks import settle
+    monkeypatch.setitem(settle._REPRO_RUNNERS, ".rs",
                         lambda fid, test, exp: cr.make_verdict(
                             fid, "UNCERTAIN", "routed to cargo", "cargo"))
     assert cli.main(["repro", "--finding-id", "R", "--test", "t.rs"]) == 0
@@ -162,7 +163,8 @@ def test_the_cli_still_routes_a_py_test_to_pytest(monkeypatch, capsys):
     import json
 
     from cca_checks import __main__ as cli
-    monkeypatch.setitem(cli._REPRO_RUNNERS, ".py",
+    from cca_checks import settle
+    monkeypatch.setitem(settle._REPRO_RUNNERS, ".py",
                         lambda fid, test, exp: cr.make_verdict(
                             fid, "UNCERTAIN", "routed to pytest", "pytest"))
     assert cli.main(["repro", "--finding-id", "R", "--test", "t.py"]) == 0

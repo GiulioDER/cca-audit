@@ -13,7 +13,7 @@ import pytest
 from conftest import findings_output, plan_output, verdicts_output, write_output
 from test_bugs_forward import MERGE, make_record
 
-from cca_checks import layer_outputs
+from cca_checks import layer_outputs, run_record, run_start
 from cca_checks import pipeline_state as ps
 from cca_checks.bugs.forward import rows_for
 
@@ -53,16 +53,16 @@ def test_record_l4_refuses_a_file_the_ledger_cannot_read(git_repo):
     Red 2026-10-28: mutation deleting the `elif layer == "L4":` branch of
     `pipeline_state._check_shape`; failed at `pytest.raises(ps.RecordRefused)` (DID NOT RAISE).
     """
-    ps.start("FAST", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
-    ps.record("L2", counts={"unique": 1}, output=findings_output(git_repo, 1), root=git_repo)
-    ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0},
-              output=verdicts_output(git_repo, confirmed=1), root=git_repo)
-    ps.record("L3", counts={"to_fix": 1}, output=plan_output(git_repo, to_fix=1), root=git_repo)
+    run_start.start("FAST", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
+    run_record.record("L2", counts={"unique": 1}, output=findings_output(git_repo, 1), root=git_repo)
+    run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0},
+                      output=verdicts_output(git_repo, confirmed=1), root=git_repo)
+    run_record.record("L3", counts={"to_fix": 1}, output=plan_output(git_repo, to_fix=1), root=git_repo)
     (git_repo / "app.py").write_text("x = 2\n", encoding="utf-8")
     with pytest.raises(ps.RecordRefused) as refused:
-        ps.record("L4", fixes=1, output=write_output(git_repo, {"applied": [{"id": "FIX-1"}]}),
-                  root=git_repo)
+        run_record.record("L4", fixes=1, output=write_output(git_repo, {"applied": [{"id": "FIX-1"}]}),
+                          root=git_repo)
     assert "L4" in str(refused.value)
     assert "L4" not in ps.load(git_repo).layers
 

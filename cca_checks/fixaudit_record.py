@@ -17,7 +17,7 @@ import os
 import pathlib
 import sys
 
-from . import fixaudit, layer_outputs, pipeline_state
+from . import fixaudit, layer_outputs, pipeline_state, run_record
 from .bugs.gitread import GitError
 
 JOURNAL = "fixaudit-journal.jsonl"
@@ -447,7 +447,7 @@ def record(root: pathlib.Path, audit: pathlib.Path | None = None) -> list[str]:
     light = state.tier in pipeline_state.core.LIGHT_TIERS
     detail = f"{state.tier} checks: {checks}" if light else \
         f"pass {max(passes)}: {checks}, {sum(len(p['findings']) for p in passes.values())} findings"
-    pipeline_state.record("L5.4", detail=detail, source="tool", root=root, tree=report["tree"])
+    run_record.record("L5.4", detail=detail, source="tool", root=root, tree=report["tree"])
     pipeline_state._store_run_file(
         state, BACKLOG, backlog(root, state.run_id)
         + sibling_backlog(report, fixaudit.stored_fixes(root, state)), root)

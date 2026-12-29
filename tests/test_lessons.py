@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 from conftest import findings_output, plan_output, verdicts_output, write_output
 
-from cca_checks import pipeline_state as ps
+from cca_checks import run_close, run_record, run_start
 from cca_checks.bugs import distill as ds
 from cca_checks.bugs import envelope, lessons, prior
 from cca_checks.bugs.__main__ import main
@@ -722,18 +722,18 @@ def test_the_lessons_count_lands_in_the_run_summary(git_repo):
     """
     subprocess.run(["git", "-C", str(git_repo), "remote", "add", "origin",
                     "https://github.com/GiulioDER/RE-call.git"], check=True)
-    state = ps.start("FAST", root=git_repo)
+    state = run_start.start("FAST", root=git_repo)
     run_dir = git_repo / ".claude" / "audits" / "runs" / state.run_id
     run_dir.mkdir(parents=True, exist_ok=True)
     (run_dir / "prior-records.json").write_bytes((RESPONSES / "bug_answer.json").read_bytes())
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
-    ps.record("L2", counts={"unique": 0}, output=findings_output(git_repo), root=git_repo)
-    ps.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0},
-              output=verdicts_output(git_repo), root=git_repo)
-    ps.record("L3", counts={"to_fix": 0, "deferred": 0}, output=plan_output(git_repo),
-              root=git_repo)
-    ps.record("L6", detail="APPROVED", root=git_repo)
-    ps.close(root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
+    run_record.record("L2", counts={"unique": 0}, output=findings_output(git_repo), root=git_repo)
+    run_record.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0},
+                      output=verdicts_output(git_repo), root=git_repo)
+    run_record.record("L3", counts={"to_fix": 0, "deferred": 0}, output=plan_output(git_repo),
+                      root=git_repo)
+    run_record.record("L6", detail="APPROVED", root=git_repo)
+    run_close.close(root=git_repo)
     summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
     assert summary["lessons_block"] == 1
     assert summary["prior_block"] == {"exact": 3, "symbol_changed": 0, "file_only": 1}

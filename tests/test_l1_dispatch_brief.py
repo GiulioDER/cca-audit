@@ -20,7 +20,7 @@ import pathlib
 import pytest
 from conftest import findings_output, plan_output, verdicts_output, write_output
 
-from cca_checks import pipeline_state as ps
+from cca_checks import run_brief, run_close, run_record, run_start
 
 _GUARD_PATH = (
     pathlib.Path(__file__).resolve().parents[1]
@@ -52,7 +52,7 @@ def _launch(monkeypatch, cwd, agent_type, prompt) -> int:
 def _receipt(repo, state, status="ok", block=BLOCK) -> pathlib.Path:
     run = pathlib.Path(repo) / ".claude" / "audits" / "runs" / state.run_id
     run.mkdir(parents=True, exist_ok=True)
-    (run / ps.LOCAL_PRIOR).write_text(json.dumps({"status": status, "block": block}) + "\n",
+    (run / run_brief.LOCAL_PRIOR).write_text(json.dumps({"status": status, "block": block}) + "\n",
                                       encoding="utf-8")
     return run
 
@@ -66,9 +66,9 @@ def test_an_l1_auditor_without_a_receipt_is_refused(monkeypatch, capsys, git_rep
     `if not any((run / name).is_file() for name in BRIEF_FILES):` became `if False:`; failed at
     `assert code == 2` (0 == 2).
     """
-    state = ps.start("STANDARD", mode=mode, root=git_repo)
+    state = run_start.start("STANDARD", mode=mode, root=git_repo)
     (pathlib.Path(git_repo) / ".claude" / "audits" / "runs" / state.run_id
-     / ps.LOCAL_PRIOR).unlink()
+     / run_brief.LOCAL_PRIOR).unlink()
     code = _launch(monkeypatch, git_repo, "bug-auditor", f"Audit app.py.\n{BLOCK}")
     assert code == 2
     assert "cca_checks bugs brief" in capsys.readouterr().err
@@ -83,7 +83,7 @@ def test_a_prompt_without_the_brief_is_refused(monkeypatch, capsys, git_repo):
     `assert code == 2` (0 == 2): the id check alone does not catch it, because an `empty`
     receipt lists no ids, which the second launch here uses.
     """
-    state = ps.start("STANDARD", root=git_repo)
+    state = run_start.start("STANDARD", root=git_repo)
     _receipt(git_repo, state, status="empty", block="")
     code = _launch(monkeypatch, git_repo, "cca-audit:doc-auditor", "Audit app.py.")
     assert code == 2
@@ -96,7 +96,7 @@ def test_a_prompt_that_drops_a_listed_record_is_refused(monkeypatch, capsys, git
     Red 2026-10-28: mutation in `cca_gate_core.dispatch_reasons`, `if missing:` became
     `if False:`; failed at `assert code == 2` (0 == 2).
     """
-    state = ps.start("STANDARD", root=git_repo)
+    state = run_start.start("STANDARD", root=git_repo)
     _receipt(git_repo, state)
     partial = BLOCK.replace("BUG RE-call:bbb:DOC-002 [symbol_changed] app.py load: stale docstring\n",
                             "")
@@ -113,11 +113,11 @@ def test_a_briefed_launch_and_launches_outside_the_rule_are_allowed(monkeypatch,
     `if agent_type.rsplit(":", 1)[-1] not in L1_AUDITOR_TYPES:` became `if False:`; failed at
     the `fp-check` assert (2 == 0).
     """
-    state = ps.start("STANDARD", root=git_repo)
+    state = run_start.start("STANDARD", root=git_repo)
     _receipt(git_repo, state)
     assert _launch(monkeypatch, git_repo, "bug-auditor", f"Audit app.py.\n{BLOCK}") == 0
     assert _launch(monkeypatch, git_repo, "fp-check", "Verify BUG-001.") == 0
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
     assert _launch(monkeypatch, git_repo, "bug-auditor", "Re-audit the fix.") == 0
 
 
@@ -128,12 +128,12 @@ def test_no_open_run_allows_every_launch(monkeypatch, git_repo):
 
 
 def _close(repo) -> None:
-    ps.record("L2", counts={"unique": 0}, output=findings_output(repo), root=repo)
-    ps.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0},
-              output=verdicts_output(repo), root=repo)
-    ps.record("L3", counts={"to_fix": 0, "deferred": 0}, output=plan_output(repo), root=repo)
-    ps.record("L6", detail="APPROVED", root=repo)
-    ps.close(root=repo)
+    run_record.record("L2", counts={"unique": 0}, output=findings_output(repo), root=repo)
+    run_record.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0},
+                      output=verdicts_output(repo), root=repo)
+    run_record.record("L3", counts={"to_fix": 0, "deferred": 0}, output=plan_output(repo), root=repo)
+    run_record.record("L6", detail="APPROVED", root=repo)
+    run_close.close(root=repo)
 
 
 def test_the_summary_counts_the_local_brief(git_repo):
@@ -146,9 +146,9 @@ def test_the_summary_counts_the_local_brief(git_repo):
     `"prior_brief": prior_brief(state, root),` became `"prior_brief": None,`; failed at
     `assert summary["prior_brief"] == ...`.
     """
-    state = ps.start("FAST", root=git_repo)
+    state = run_start.start("FAST", root=git_repo)
     run = _receipt(git_repo, state)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
     _close(git_repo)
     summary = json.loads((run / "summary.json").read_text(encoding="utf-8"))
     assert summary["prior_block"] == {"exact": 1, "symbol_changed": 1, "file_only": 0}

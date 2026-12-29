@@ -13,7 +13,7 @@ import json
 import pytest
 from conftest import load_hook, tree_of
 
-from cca_checks import pipeline_state as ps
+from cca_checks import run_close
 
 guard = load_hook("cca_pipeline_guard.py")
 
@@ -132,5 +132,5 @@ def test_hole7_close_refuses_an_incomplete_run(git_repo):
     """
     _write(git_repo, _run(git_repo, {"L1": _d(1)}))
     with pytest.raises(ValueError):
-        ps.close(root=git_repo)
+        run_close.close(root=git_repo)
     assert (git_repo / ".claude" / "audits" / "run-state.json").exists()

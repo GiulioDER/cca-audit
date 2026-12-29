@@ -10,7 +10,7 @@ agent, about to change it.
 
 | Path | What it holds |
 |---|---|
-| `cca_checks/` | the package: one module per checker (`pyright_check.py`, `semgrep_check.py`, `clippy_check.py`, `clock_check.py`, `tsc_check.py`), the claim schema (`claim.py`), the environment knobs (`config.py`), the pipeline gate (`pipeline_state.py`, `pipeline_cli.py`) and the fix audit (`fixaudit.py`, `fixaudit_record.py`) |
+| `cca_checks/` | the package: one module per checker (`pyright_check.py`, `semgrep_check.py`, `clippy_check.py`, `clock_check.py`, `tsc_check.py`), the claim schema (`claim.py`), the environment knobs (`config.py`), the pipeline gate (`pipeline_state.py`, the `run_*.py` steps that change it and `pipeline_cli.py`) and the fix audit (`fixaudit.py`, `fixaudit_record.py`) |
 | `cca_checks/languages/` | one backend per language; a backend declares its file extensions and the claim types it settles |
 | `cca_checks/bugs/` | the cross-project ledger of the bugs CCA fixed, and the prior bugs brief for the auditors |
 | `cca_checks/plugin/` | what the installer copies: the agent prompts (`agents/`), the `/audit-fix` command (`commands/`), the hooks, the tools and the Codex skills |
@@ -27,7 +27,7 @@ changing.
 
 Every module of `cca_checks` has a rank in `docs/architecture_layers.toml`. A module imports its own
 rank or a lower one, never a higher one, and no imports form a cycle. An import inside a function
-counts. A new module needs a rank, and the exceptions listed there may only shrink. The hooks import
+counts. A new module needs a rank, and no exception may be added there. The hooks import
 the standard library only. Check with `python scripts/check_layers.py`;
 [`docs/architecture.md`](docs/architecture.md) says how to place a module and what to do when the
 check refuses an import.

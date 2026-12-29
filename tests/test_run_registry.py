@@ -14,6 +14,7 @@ import pathlib
 from conftest import findings_output, plan_output, verdicts_output, write_output
 
 from cca_checks import pipeline_state as ps
+from cca_checks import run_close, run_record, run_start
 
 core = ps.core
 
@@ -26,12 +27,12 @@ def _entries(registry) -> dict:
 
 
 def _finish_fast_run(root) -> None:
-    ps.record("L1", output=write_output(root), root=root)
-    ps.record("L2", counts={"unique": 0}, output=findings_output(root), root=root)
-    ps.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0},
-              output=verdicts_output(root), root=root)
-    ps.record("L3", counts={"to_fix": 0, "deferred": 0}, output=plan_output(root), root=root)
-    ps.record("L6", detail="APPROVED", root=root)
+    run_record.record("L1", output=write_output(root), root=root)
+    run_record.record("L2", counts={"unique": 0}, output=findings_output(root), root=root)
+    run_record.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0},
+                      output=verdicts_output(root), root=root)
+    run_record.record("L3", counts={"to_fix": 0, "deferred": 0}, output=plan_output(root), root=root)
+    run_record.record("L6", detail="APPROVED", root=root)
 
 
 def test_start_registers_the_realpath_and_close_unregisters(git_repo, _private_run_registry):
@@ -43,12 +44,12 @@ def test_start_registers_the_realpath_and_close_unregisters(git_repo, _private_r
     `assert _entries(registry) == {}`.
     """
     registry = _private_run_registry
-    state = ps.start("FAST", root=git_repo)
+    state = run_start.start("FAST", root=git_repo)
     assert list(_entries(registry)) == [os.path.realpath(git_repo)]
     assert _entries(registry)[os.path.realpath(git_repo)]["run_id"] == state.run_id
     assert core.registered_roots() == [pathlib.Path(os.path.realpath(git_repo))]
     _finish_fast_run(git_repo)
-    ps.close(root=git_repo)
+    run_close.close(root=git_repo)
     assert _entries(registry) == {}
 
 
@@ -57,8 +58,8 @@ def test_abort_unregisters(git_repo, _private_run_registry):
     `assert _entries(registry) == {}`.
     """
     registry = _private_run_registry
-    ps.start("DEEP", root=git_repo)
-    ps.abort("unrelated work", root=git_repo)
+    run_start.start("DEEP", root=git_repo)
+    run_close.abort("unrelated work", root=git_repo)
     assert _entries(registry) == {}
 
 
@@ -70,9 +71,9 @@ def test_abort_of_an_unparseable_state_unregisters(git_repo, _private_run_regist
     `assert _entries(registry) == {}`.
     """
     registry = _private_run_registry
-    ps.start("DEEP", root=git_repo)
+    run_start.start("DEEP", root=git_repo)
     ps.state_path(git_repo).write_text("{oops", encoding="utf-8")
-    ps.abort("the state is corrupt", root=git_repo)
+    run_close.abort("the state is corrupt", root=git_repo)
     assert _entries(registry) == {}
 
 
@@ -90,7 +91,7 @@ def test_cca_run_registry_is_honoured(git_repo, tmp_path_factory, monkeypatch):
     chosen = tmp_path_factory.mktemp("elsewhere") / "nested" / "runs.json"
     monkeypatch.setenv("CCA_RUN_REGISTRY", str(chosen))
     assert core.registry_path() == chosen
-    ps.start("FAST", root=git_repo)
+    run_start.start("FAST", root=git_repo)
     assert chosen.is_file()
     assert os.path.realpath(git_repo) in _entries(chosen)
     assert not (home / ".claude" / "cca" / "open-runs.json").exists()
@@ -103,7 +104,7 @@ def test_registered_roots_skips_an_entry_whose_state_is_gone(
     `registered_roots`; failed at `assert core.registered_roots() == [...]`.
     """
     gone = tmp_path_factory.mktemp("gone")
-    ps.start("FAST", root=git_repo)
+    run_start.start("FAST", root=git_repo)
     core.register(gone, "ghost")
     assert len(_entries(_private_run_registry)) == 2
     assert core.registered_roots() == [pathlib.Path(os.path.realpath(git_repo))]
@@ -120,8 +121,8 @@ def test_a_registry_that_cannot_be_written_is_a_warning_not_a_refusal(
     blocker = tmp_path_factory.mktemp("blocked") / "a-file"
     blocker.write_text("not a directory", encoding="utf-8")
     monkeypatch.setenv("CCA_RUN_REGISTRY", str(blocker / "open-runs.json"))
-    state = ps.start("FAST", root=git_repo)
+    state = run_start.start("FAST", root=git_repo)
     assert state.run_id and ps.state_path(git_repo).exists()
     assert "run registry" in capsys.readouterr().err
-    assert ps.abort("done with it", root=git_repo) is not None
+    assert run_close.abort("done with it", root=git_repo) is not None
     assert not ps.state_path(git_repo).exists()

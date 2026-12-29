@@ -289,7 +289,7 @@ def line_bounds(diagnostic: dict, file: str) -> tuple[int, int] | None:
 
     The file is checked because clippy analyses a whole CRATE, not one file. Without
     it, a diagnostic in `lib.rs` would happily confirm a claim about `main.rs` at the
-    same line number -- the same reason `__main__._validate_coordinate` refuses a
+    same line number -- the same reason `settle._validate_coordinate` refuses a
     directory for pyright.
     """
     target = os.path.abspath(file)

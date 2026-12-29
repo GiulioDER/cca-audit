@@ -9,6 +9,7 @@ import sys
 from conftest import make_repo
 
 from cca_checks import pipeline_state as ps
+from cca_checks import run_start
 from cca_checks.__main__ import main
 from cca_checks.plugin import installer
 
@@ -79,7 +80,7 @@ def test_a_commit_is_refused_while_the_run_owes_a_layer(tmp_path, git_repo):
     """
     config = _installed(tmp_path)
     assert _shell(config, git_repo, "git commit -m x").returncode == 0
-    ps.start("FAST", root=git_repo)
+    run_start.start("FAST", root=git_repo)
     refused = _shell(config, git_repo, "git commit -m x")
     assert refused.returncode == 2
     assert "this commit is blocked" in refused.stderr and "L1" in refused.stderr
@@ -99,7 +100,7 @@ def test_a_commit_only_powershell_would_move_to_the_run_is_refused(tmp_path):
     for repo in (a, b):
         repo.mkdir()
         make_repo(repo, ".claude/\n")
-    ps.start("FAST", root=b)
+    run_start.start("FAST", root=b)
     assert _shell(config, a, "Set-Location ../b; git commit -m x").returncode == 2
 
 
@@ -112,7 +113,7 @@ def test_an_l1_auditor_launched_without_the_brief_is_refused(tmp_path, git_repo)
     failed at `assert refused.returncode == 2`.
     """
     config = _installed(tmp_path)
-    ps.start("FAST", root=git_repo)
+    run_start.start("FAST", root=git_repo)
 
     def launch(agent):
         return _gate(config, {"event": "tool", "tool": "subagent", "cwd": str(git_repo),
@@ -133,7 +134,7 @@ def test_the_end_of_a_turn_with_the_run_open_sends_back_what_is_owed(tmp_path, g
     config = _installed(tmp_path)
     event = {"event": "stop", "session_id": "ses_1", "cwd": str(git_repo)}
     assert _gate(config, event).stdout.strip() == ""
-    ps.start("FAST", root=git_repo)
+    run_start.start("FAST", root=git_repo)
     held = _gate(config, event)
     assert held.returncode == 0 and "L1" in held.stdout and "not finished" in held.stdout
 
@@ -153,7 +154,7 @@ def test_the_stop_event_says_it_comes_from_opencode(tmp_path, monkeypatch):
     child = session / ".claude" / "worktrees" / "x"
     child.mkdir(parents=True)
     make_repo(child, ".claude/\n")
-    ps.start("FAST", root=child)
+    run_start.start("FAST", root=child)
     event = {"event": "stop", "session_id": "ses_1", "cwd": str(session)}
     assert _gate(config, event).stdout.strip() == ""
 

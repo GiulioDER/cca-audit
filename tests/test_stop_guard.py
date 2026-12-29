@@ -17,6 +17,7 @@ from conftest import (
 )
 
 from cca_checks import pipeline_state as ps
+from cca_checks import run_pause, run_record, run_start
 
 stop = load_hook("cca_stop_guard.py")
 
@@ -43,8 +44,8 @@ def test_an_incomplete_run_blocks_with_the_next_owed_layer(monkeypatch, capsys, 
     Red 2026-10-10: `return 0` inserted before `find_root` in `_decide`; failed at
     `assert out is not None and out["decision"] == "block" ...`.
     """
-    ps.start("FAST", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
+    run_start.start("FAST", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
     out = _stop(monkeypatch, capsys, git_repo)
     assert out is not None and out["decision"] == "block" and "L2" in out["reason"]
 
@@ -55,7 +56,7 @@ def test_three_refusals_then_it_lets_go_and_logs_once(monkeypatch, capsys, git_r
     Red 2026-10-10: `refusals >= core.STOP_REFUSAL_CAP` mutated to `refusals >= 0`; failed at
     `assert [b is not None ...] == [True, True, True, False, False]`.
     """
-    ps.start("FAST", root=git_repo)
+    run_start.start("FAST", root=git_repo)
     blocks = [_stop(monkeypatch, capsys, git_repo) for _ in range(5)]
     assert [b is not None for b in blocks] == [True, True, True, False, False]
     log = (git_repo / ".claude" / "audits" / "EXECUTION_LOG.md").read_text(encoding="utf-8")
@@ -68,7 +69,7 @@ def test_stop_guard_allows_while_background_tasks_run(monkeypatch, capsys, git_r
     Red 2026-10-10: the `payload.get("background_tasks")` early return removed;
     failed at `assert _stop(...) is None`.
     """
-    ps.start("FAST", root=git_repo)
+    run_start.start("FAST", root=git_repo)
     assert _stop(monkeypatch, capsys, git_repo, background_tasks=[{"id": "a1"}]) is None
     assert ps.load(git_repo).stop_refusals == 0
 
@@ -79,13 +80,13 @@ def test_an_architect_block_lets_the_turn_end(monkeypatch, capsys, git_repo):
     Red 2026-10-10: the `== "BLOCKED"` early return removed; failed at
     `assert _stop(...) is None`.
     """
-    ps.start("FAST", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
-    ps.record("L2", counts={"unique": 0}, output=findings_output(git_repo), root=git_repo)
-    ps.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0},
-              output=verdicts_output(git_repo), root=git_repo)
-    ps.record("L3", counts={"to_fix": 0}, output=plan_output(git_repo), root=git_repo)
-    ps.record("L6", detail="BLOCKED", root=git_repo)
+    run_start.start("FAST", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
+    run_record.record("L2", counts={"unique": 0}, output=findings_output(git_repo), root=git_repo)
+    run_record.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0},
+                      output=verdicts_output(git_repo), root=git_repo)
+    run_record.record("L3", counts={"to_fix": 0}, output=plan_output(git_repo), root=git_repo)
+    run_record.record("L6", detail="BLOCKED", root=git_repo)
     assert _stop(monkeypatch, capsys, git_repo) is None
 
 
@@ -95,13 +96,13 @@ def test_a_complete_run_that_is_still_open_asks_for_close(monkeypatch, capsys, g
     Red 2026-10-10: `return 0` inserted before the final `_block("... still open ...")`;
     failed at `assert out is not None and "pipeline close" in out["reason"]`.
     """
-    ps.start("FAST", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
-    ps.record("L2", counts={"unique": 0}, output=findings_output(git_repo), root=git_repo)
-    ps.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0},
-              output=verdicts_output(git_repo), root=git_repo)
-    ps.record("L3", counts={"to_fix": 0}, output=plan_output(git_repo), root=git_repo)
-    ps.record("L6", detail="APPROVED", root=git_repo)
+    run_start.start("FAST", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
+    run_record.record("L2", counts={"unique": 0}, output=findings_output(git_repo), root=git_repo)
+    run_record.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0},
+                      output=verdicts_output(git_repo), root=git_repo)
+    run_record.record("L3", counts={"to_fix": 0}, output=plan_output(git_repo), root=git_repo)
+    run_record.record("L6", detail="APPROVED", root=git_repo)
     out = _stop(monkeypatch, capsys, git_repo)
     assert out is not None and "pipeline close" in out["reason"]
 
@@ -126,7 +127,7 @@ def test_any_failure_inside_the_guard_allows_the_stop(monkeypatch, capsys, git_r
     Red 2026-10-10: `main`'s `except Exception` changed to `return _block("internal
     error")`; failed at `assert out is None` (a block was printed).
     """
-    ps.start("FAST", root=git_repo)
+    run_start.start("FAST", root=git_repo)
     real_core = stop._load_core()
 
     def broken_outstanding(state, tree):
@@ -145,7 +146,7 @@ def test_a_core_that_cannot_load_allows_the_stop(monkeypatch, capsys, git_repo):
     Red 2026-10-10: the `except Exception` around `_load_core()` changed to
     `return _block("no core")`; failed at `assert _stop(...) is None`.
     """
-    ps.start("FAST", root=git_repo)
+    run_start.start("FAST", root=git_repo)
 
     def no_core():
         raise PermissionError("cannot read the rules")
@@ -179,9 +180,9 @@ def test_a_paused_run_lets_the_turn_end_without_spending_a_refusal(monkeypatch, 
     `_decide`; failed at `assert _stop(monkeypatch, capsys, git_repo) is None` (a block was
     printed and a refusal spent).
     """
-    ps.start("FAST", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
-    ps.pause("machine restart", root=git_repo)
+    run_start.start("FAST", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
+    run_pause.pause("machine restart", root=git_repo)
     for _ in range(4):
         assert _stop(monkeypatch, capsys, git_repo) is None
     state = ps.load(git_repo)
@@ -208,8 +209,8 @@ def test_a_run_in_a_worktree_below_the_session_blocks_and_names_it(monkeypatch, 
     `assert out is not None and out["decision"] == "block"`.
     """
     session, child = _session_with_a_worktree_below(tmp_path)
-    ps.start("FAST", root=child)
-    ps.record("L1", output=write_output(child), root=child)
+    run_start.start("FAST", root=child)
+    run_record.record("L1", output=write_output(child), root=child)
     out = _stop(monkeypatch, capsys, session)
     assert out is not None and out["decision"] == "block"
     assert os.path.realpath(child) in out["reason"] and "L2" in out["reason"]
@@ -228,7 +229,7 @@ def test_a_registered_run_outside_the_session_does_not_block(monkeypatch, capsys
     there.mkdir()
     make_repo(here, ".claude/\n")
     make_repo(there, ".claude/\n")
-    ps.start("FAST", root=there)
+    run_start.start("FAST", root=there)
     assert _stop(monkeypatch, capsys, here) is None
     assert ps.load(there).stop_refusals == 0
 
@@ -263,8 +264,8 @@ def test_another_sessions_run_below_never_blocks_nor_spends(monkeypatch, capsys,
     """
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-A")
     session, child = _session_with_a_worktree_below(tmp_path)
-    ps.start("FAST", root=child)
-    ps.record("L1", output=write_output(child), root=child)
+    run_start.start("FAST", root=child)
+    run_record.record("L1", output=write_output(child), root=child)
     for _ in range(4):
         assert _stop(monkeypatch, capsys, session, session_id="session-B") is None
     assert ps.load(child).stop_refusals == 0
@@ -279,8 +280,8 @@ def test_the_owning_session_is_still_held(monkeypatch, capsys, tmp_path):
     """
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-A")
     session, child = _session_with_a_worktree_below(tmp_path)
-    ps.start("FAST", root=child)
-    ps.record("L1", output=write_output(child), root=child)
+    run_start.start("FAST", root=child)
+    run_record.record("L1", output=write_output(child), root=child)
     out = _stop(monkeypatch, capsys, session, session_id="session-A")
     assert out is not None and out["decision"] == "block" and "L2" in out["reason"]
     assert ps.load(child).stop_refusals == 1
@@ -294,11 +295,11 @@ def test_start_records_the_owner_and_resume_hands_the_run_over(monkeypatch, git_
     `assert ps.load(git_repo).owner_session == "session-A"`.
     """
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-A")
-    ps.start("FAST", root=git_repo)
+    run_start.start("FAST", root=git_repo)
     assert ps.load(git_repo).owner_session == "session-A"
-    ps.pause("machine restart", root=git_repo)
+    run_pause.pause("machine restart", root=git_repo)
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-B")
-    ps.resume(root=git_repo)
+    run_pause.resume(root=git_repo)
     assert ps.load(git_repo).owner_session == "session-B"
 
 
@@ -314,8 +315,8 @@ def test_the_run_in_the_sessions_own_checkout_holds_it_whatever_the_owner(
     in `_judge`; failed at `assert out is not None and out["decision"] == "block"`.
     """
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "someone-else")
-    ps.start("FAST", root=git_repo)
-    ps.record("L1", output=write_output(git_repo), root=git_repo)
+    run_start.start("FAST", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
     out = _stop(monkeypatch, capsys, git_repo, session_id="session-A")
     assert out is not None and out["decision"] == "block" and "L2" in out["reason"]
 
@@ -332,8 +333,8 @@ def test_an_unowned_run_below_falls_back_to_the_worktree_claim(monkeypatch, caps
     """
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
     session, child = _session_with_a_worktree_below(tmp_path)
-    ps.start("FAST", root=child)
-    ps.record("L1", output=write_output(child), root=child)
+    run_start.start("FAST", root=child)
+    run_record.record("L1", output=write_output(child), root=child)
     assert ps.load(child).owner_session is None
     (child / ".git" / "claude-session-claim").write_text(
         "session=session-A\npid=1\n", encoding="utf-8"
@@ -359,7 +360,7 @@ def test_a_codex_run_below_never_blocks_nor_spends(monkeypatch, capsys, tmp_path
     """
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
     session, child = _session_with_a_worktree_below(tmp_path)
-    ps.start("FAST", root=child, client="codex", auditors=CODEX_FAST)
+    run_start.start("FAST", root=child, client="codex", auditors=CODEX_FAST)
     assert ps.load(child).owner_session is None
     for _ in range(4):
         assert _stop(monkeypatch, capsys, session, session_id="session-B") is None
@@ -375,7 +376,7 @@ def test_a_codex_run_in_the_sessions_own_checkout_still_holds_it(monkeypatch, ca
     `if state.get("client") == "codex":`; failed at `assert out is not None`.
     """
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
-    ps.start("FAST", root=git_repo, client="codex", auditors=CODEX_FAST)
+    run_start.start("FAST", root=git_repo, client="codex", auditors=CODEX_FAST)
     out = _stop(monkeypatch, capsys, git_repo, session_id="session-A")
     assert out is not None and out["decision"] == "block" and "L1" in out["reason"]
 
@@ -395,7 +396,7 @@ def test_a_claude_session_cannot_free_its_own_run_by_calling_it_codex(monkeypatc
     else:
         monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
     session, child = _session_with_a_worktree_below(tmp_path)
-    ps.start("FAST", root=child, client="codex", auditors=CODEX_FAST)
+    run_start.start("FAST", root=child, client="codex", auditors=CODEX_FAST)
     if how == "worktree_claim":
         (child / ".git" / "claude-session-claim").write_text(
             "session=session-A\npid=1\n", encoding="utf-8")
@@ -414,7 +415,7 @@ def test_an_opencode_run_below_a_claude_session_never_blocks_nor_spends(monkeypa
     """
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
     session, child = _session_with_a_worktree_below(tmp_path)
-    ps.start("FAST", root=child, client="opencode")
+    run_start.start("FAST", root=child, client="opencode")
     for _ in range(4):
         assert _stop(monkeypatch, capsys, session, session_id="session-B") is None
     assert ps.load(child).stop_refusals == 0
@@ -428,7 +429,7 @@ def test_an_opencode_session_is_held_by_its_own_clients_run_below(monkeypatch, c
     """
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
     session, child = _session_with_a_worktree_below(tmp_path)
-    ps.start("FAST", root=child, client="opencode")
+    run_start.start("FAST", root=child, client="opencode")
     out = _stop(monkeypatch, capsys, session, session_id="ses_1", client="opencode")
     assert out is not None and out["decision"] == "block" and "L1" in out["reason"]
 
@@ -442,7 +443,7 @@ def test_an_unowned_claude_run_below_an_opencode_session_never_blocks(monkeypatc
     """
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
     session, child = _session_with_a_worktree_below(tmp_path)
-    ps.start("FAST", root=child)
+    run_start.start("FAST", root=child)
     assert _stop(monkeypatch, capsys, session, session_id="ses_1", client="opencode") is None
     assert ps.load(child).stop_refusals == 0
 
@@ -454,6 +455,6 @@ def test_an_opencode_run_in_the_sessions_own_checkout_holds_it(monkeypatch, caps
     `assert out is not None`.
     """
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
-    ps.start("FAST", root=git_repo, client="opencode")
+    run_start.start("FAST", root=git_repo, client="opencode")
     out = _stop(monkeypatch, capsys, git_repo, session_id="session-A")
     assert out is not None and out["decision"] == "block" and "L1" in out["reason"]

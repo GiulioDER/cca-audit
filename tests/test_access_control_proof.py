@@ -28,6 +28,7 @@ from conftest import (
 )
 
 from cca_checks import pipeline_state as ps
+from cca_checks import run_record, run_start
 from cca_checks.plugin.tools import cca_tautology_check as tc
 
 ROUTER = '''\
@@ -210,23 +211,23 @@ def test_a_proof_of_another_class_is_judged_as_before(proj):
 
 
 def _through_l5(repo: Path, defect_class: str):
-    state = ps.start("STANDARD", root=repo)
-    ps.record("L1", output=write_output(repo), root=repo)
-    ps.record("L2", counts={"unique": 1},
-              output=findings_output(repo, 1, priorities={"F-1": "P1"},
-                                     classes={"F-1": defect_class}), root=repo)
+    state = run_start.start("STANDARD", root=repo)
+    run_record.record("L1", output=write_output(repo), root=repo)
+    run_record.record("L2", counts={"unique": 1},
+                      output=findings_output(repo, 1, priorities={"F-1": "P1"},
+                                             classes={"F-1": defect_class}), root=repo)
     append_ledger(repo, state.run_id, 1)
-    ps.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0},
-              output=verdicts_output(repo, confirmed=1), root=repo)
-    ps.record("L2.6", source="tool", root=repo)
-    ps.record("L3", counts={"to_fix": 1, "deferred": 0}, output=plan_output(repo, to_fix=1),
-              root=repo)
+    run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0},
+                      output=verdicts_output(repo, confirmed=1), root=repo)
+    run_record.record("L2.6", source="tool", root=repo)
+    run_record.record("L3", counts={"to_fix": 1, "deferred": 0}, output=plan_output(repo, to_fix=1),
+                      root=repo)
     (repo / "app.py").write_text("x = 2\n", encoding="utf-8")
-    ps.record("L4", fixes=1, output=write_output(repo, [
-        {"fix_id": "FIX-001", "finding": "F-1", "files": ["app.py"],
-         "sibling_patterns": [], "sibling_reason": "one route"}]), root=repo)
-    ps.record("L5", root=repo)
-    ps.record("L5.4", source="tool", root=repo)
+    run_record.record("L4", fixes=1, output=write_output(repo, [
+                {"fix_id": "FIX-001", "finding": "F-1", "files": ["app.py"],
+                 "sibling_patterns": [], "sibling_reason": "one route"}]), root=repo)
+    run_record.record("L5", root=repo)
+    run_record.record("L5.4", source="tool", root=repo)
     return state
 
 

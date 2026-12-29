@@ -9,7 +9,7 @@ higher one, and no imports form a cycle.** `scripts/check_layers.py` enforces th
 |---|---|---|
 | 0 | Foundation | settings, the claim schema, tool lookup, the installer and pure parsers |
 | 1 | Checkers | the modules that settle a claim with a real tool, and what they share |
-| 2 | Languages | one backend per language, and the registry that picks the backend for a file |
+| 2 | Languages | one backend per language, and the settling of a claim or a repro with the right one |
 | 3 | Bug ledger | the ledger of the bugs CCA fixed: its rows, its files, and what is derived from them |
 | 4 | Run state | what an audit run has recorded, and what outlives it |
 | 5 | Run steps | the work of one pipeline step, which reads and writes the run state |
@@ -57,6 +57,27 @@ The check reads import statements, so it does not see:
 
 Do not use any of them to get around the rule: import the module you need by its own name.
 
+## The modules of a run
+
+`pipeline_state` holds the state of a run and what the run keeps on disk. The modules above it change
+a run through it, one per thing a run does:
+
+| Module | Holds | Rank |
+|---|---|---|
+| `pipeline_state` | the state file, the work files, the ledger rows, the pinned trees, and what is owed | 4 |
+| `run_pause` | pause and resume | 4 |
+| `checkpoint_gate` | the finding checks saved between L2 and L2.5 | 4 |
+| `false_positives` | what a run may say about a false positive, at L2.5 and at L6 | 4 |
+| `layer_checks` | what a layer's counts and its work file must agree with | 4 |
+| `deferred_offer` | what a closed run deferred, and whether a second pass is offered | 4 |
+| `run_brief` | the prior bugs brief: its gate at L1 and what the auditors were given | 5 |
+| `run_start` | opening a run | 5 |
+| `run_record` | recording a layer: the order of its checks and writes | 5 |
+| `run_close` | close and abort | 5 |
+
+The order of the checks and writes in `run_start.start`, `run_record.record` and `run_close.close` is
+behaviour: it decides which refusal a caller reads, and what is on disk after one.
+
 ## Why
 
 A module that imports only downward can be read, tested and audited with the layers below it and
@@ -74,6 +95,4 @@ nothing else. A cycle removes that: its modules are one unit, however many files
 
 ## Exceptions
 
-Five imports in `pipeline_state` still point up, and they close the one remaining cycle. They are
-listed under `[exceptions]` in the TOML file. The list may only shrink: the test refuses a new entry,
-and an entry whose import is gone fails until it is deleted.
+There are none. `[exceptions]` in the TOML file is empty, and the test refuses an entry there.

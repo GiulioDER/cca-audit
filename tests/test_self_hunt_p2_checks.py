@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from cca_checks import pipeline_state as ps
+from cca_checks import run_start
 from cca_checks.plugin.tools import cca_scorecard as sc
 from cca_checks.plugin.tools import cca_tautology_check as tc
 from cca_checks.properties import PropertyViolation, assert_bounded
@@ -79,7 +79,7 @@ def test_verify_refuses_a_snapshot_older_than_the_open_run(git_repo, monkeypatch
     tc.cmd_snapshot([Path("app.py")], snapdir)
     earlier = time.time() - 120
     os.utime(snapdir / tc.MANIFEST, (earlier, earlier))
-    ps.start("STANDARD", root=git_repo)
+    run_start.start("STANDARD", root=git_repo)
     with pytest.raises(SystemExit, match="before run"):
         tc.verify([("FIX-1", "tests/test_nothing.py::test_x")], snapdir)
 

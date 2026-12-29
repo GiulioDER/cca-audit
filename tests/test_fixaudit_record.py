@@ -17,7 +17,7 @@ from conftest import (
     write_output,
 )
 
-from cca_checks import fixaudit, pipeline_state
+from cca_checks import fixaudit, pipeline_state, run_close, run_record, run_start
 from cca_checks import fixaudit_record as fr
 from cca_checks import layer_outputs as lo
 from cca_checks import pipeline_state as ps
@@ -73,7 +73,7 @@ def test_a_finding_parked_in_the_first_run_parks_after_one_deferred_cycle(git_re
     against 3577bb4 (`parked` held a finding only at `n >= CAP`); failed
     `assert set() == {'F-1'}`."""
     closed_parent(git_repo, parked=1)
-    ps.start("STANDARD", mode="DEFERRED", parent="parent", run_id="child", root=git_repo)
+    run_start.start("STANDARD", mode="DEFERRED", parent="parent", run_id="child", root=git_repo)
     fr.journal(git_repo, "child", finding="F-1", fix_id="FIX-1", pass_no=1,
                verdict="CONFIRMED", reason="r")
     fr.journal(git_repo, "child", finding="F-3", fix_id="FIX-2", pass_no=1,
@@ -180,18 +180,18 @@ def _entry(n, files, **extra):
 def _to_l5(repo, tier, fixes, edit, run_id=""):
     """A run of `tier` through L5: L3 recorded, `edit` applied, L4 storing `fixes`, L5 green."""
     n = len(fixes)
-    state = ps.start(tier, run_id=run_id, root=repo)
-    ps.record("L1", detail="auditors", output=write_output(repo), root=repo)
-    ps.record("L2", counts={"unique": n}, output=findings_output(repo, n), root=repo)
+    state = run_start.start(tier, run_id=run_id, root=repo)
+    run_record.record("L1", detail="auditors", output=write_output(repo), root=repo)
+    run_record.record("L2", counts={"unique": n}, output=findings_output(repo, n), root=repo)
     append_ledger(repo, state.run_id, n)
-    ps.record("L2.5", counts={"confirmed": n, "fp": 0, "uncertain": 0, "duplicate": 0},
-              output=verdicts_output(repo, confirmed=n), root=repo)
+    run_record.record("L2.5", counts={"confirmed": n, "fp": 0, "uncertain": 0, "duplicate": 0},
+                      output=verdicts_output(repo, confirmed=n), root=repo)
     if tier != "FAST":
-        ps.record("L2.6", detail="0 cells", source="tool", root=repo)
-    ps.record("L3", counts={"to_fix": n}, output=plan_output(repo, to_fix=n), root=repo)
+        run_record.record("L2.6", detail="0 cells", source="tool", root=repo)
+    run_record.record("L3", counts={"to_fix": n}, output=plan_output(repo, to_fix=n), root=repo)
     edit()
-    ps.record("L4", fixes=n, output=write_output(repo, fixes), root=repo)
-    ps.record("L5", detail="green", root=repo)
+    run_record.record("L4", fixes=n, output=write_output(repo, fixes), root=repo)
+    run_record.record("L5", detail="green", root=repo)
     return state.run_id
 
 
@@ -216,7 +216,7 @@ def _verdicts(repo, pass_no, findings, hunks=None):
 
 def _edit_and_test(repo, name, text):
     _put(repo, name, text)
-    ps.record("L5", detail="green", root=repo)
+    run_record.record("L5", detail="green", root=repo)
 
 
 def _app_run(repo, tier):
@@ -843,7 +843,7 @@ def test_the_seven_case_fixture_blocks_until_each_is_resolved(git_repo):
         assert _blockers(fr.record(git_repo)) == remaining
     for case, n, test in (("BUG-002", 4, "test_timeout_fires"), ("BUG-003", 5, "test_malformed_rows")):
         fixes[n - 1]["failure_test"] = f"tests/test_mech.py::{test}"
-        ps.record("L4", fixes=7, output=write_output(git_repo, fixes), root=git_repo)
+        run_record.record("L4", fixes=7, output=write_output(git_repo, fixes), root=git_repo)
         remaining.discard(case)
         assert _blockers(fr.record(git_repo)) == remaining
     assert sorted(fixaudit.kept_passes(git_repo, run)) == [1]
@@ -920,7 +920,7 @@ def test_an_earlier_runs_dispositions_do_not_clear_a_later_runs_hit(git_repo):
     run_a, hit = _sibling_run(git_repo)
     _dispose(git_repo, run_a, [hit["hit_id"]])
     assert fr.record(git_repo) == []
-    ps.abort("next run", root=git_repo)
+    run_close.abort("next run", root=git_repo)
     _put(git_repo, "store.py", _STORE)
     run_b = _to_l5(git_repo, "FAST", [_entry(1, ["store.py"])],
                    lambda: _put(git_repo, "store.py", _STORE_FIXED), run_id=f"{run_a}b")
@@ -1144,8 +1144,8 @@ def test_a_confirmed_finding_at_a_listed_sibling_site_stays_in_the_loop(git_repo
 
 def _relist(repo, files):
     """L4 again with FIX-1 listing `files` (a sibling fix joins its fix), then L5 again."""
-    ps.record("L4", fixes=1, output=write_output(repo, [_entry(1, files)]), root=repo)
-    ps.record("L5", detail="green", root=repo)
+    run_record.record("L4", fixes=1, output=write_output(repo, [_entry(1, files)]), root=repo)
+    run_record.record("L5", detail="green", root=repo)
 
 
 def test_a_sibling_fix_starts_no_sweep_of_its_own(git_repo):
