@@ -18,9 +18,10 @@ agent, about to change it.
 | `docs/` | the documents, in three kinds (below) |
 | `benchmarks/` | the benchmark harness and its results |
 
-[`docs/feature-map.md`](docs/feature-map.md) names the document and the test for every command,
-claim type, auditor and pipeline layer. Start there to find what describes and what tests the
-thing you are changing.
+[`docs/feature-map.md`](docs/feature-map.md) names the module, the document and the test for
+every command, claim type, pipeline layer, hook and environment knob, and lists every module with
+its layer and its test. Start there to find what implements, describes and tests the thing you are
+changing.
 
 ## Imports point down
 
@@ -65,7 +66,8 @@ A change is ready for a pull request when it does all of these.
    below it do.
 3. **The live document that describes the behaviour is updated in the same change.** A new
    environment knob gets a row in the table under "Environment knobs" in `docs/configuration.md`.
-   A new command, claim type, auditor or pipeline layer gets a row in `docs/feature-map.md`.
+   A new module, command, claim type, auditor, pipeline layer, hook, environment knob or gate
+   script gets a row in `docs/feature-map.md`; for a module, the failing test prints the row.
 4. **No note that excuses or defers:** no `TODO`, `FIXME`, `XXX`, `HACK` or "for now". Do the
    work, or leave it out and say so in the pull request.
 5. **A suppression marker names its code and its reason** on the same line, as in

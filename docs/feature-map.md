@@ -1,58 +1,79 @@
 # Feature map
 
-One row for every command, claim type, auditor and pipeline layer the code defines, with the
-document that describes it and the test that exercises it. `tests/test_feature_map.py` reads the
-inventory from the code and fails when an item has no row, when a row names an item the code no
-longer has, or when a row names a file that does not exist. Where a checker is blind is in
-[limits.md](limits.md); why it is built this way is in [v3-design.md](v3-design.md).
+From a feature to the module that implements it, the document that describes it and the test that
+exercises it. Find the feature in the first tables, then its module under [Modules](#modules).
+`tests/test_feature_map.py` reads the inventory from the code and fails when an item has no row or a
+row is no longer true. Where a checker is blind is in [limits.md](limits.md); why it is built this
+way is in [v3-design.md](v3-design.md).
 
-When you add one of these, add its row in the same change.
+When you add an item, add its row in the same change. For a module the failing test prints the row to
+write.
+
+Module names are relative to `cca_checks`, as in [architecture_layers.toml](architecture_layers.toml):
+`bugs.store` is `cca_checks/bugs/store.py`, and a package such as `languages` is its `__init__.py`.
+
+## When a test uses a module
+
+A test file uses a module when its code, docstrings and comments apart, does one of these:
+
+- imports the module, or a name from it, anywhere in the file;
+- starts it in a subprocess, with `-m` and its name side by side in an argument list; `-m cca_checks`
+  starts `__main__`;
+- names its file in a string, for the modules that run by path: the standalone ones and those under
+  `plugin/tools/`.
+
+A test that reaches the module through one other module is written `test` via `module`: the test must
+use that module, and that module must use the one in the row. In a row with several modules or tests,
+each test uses one of the modules and each module is used by one of the tests. A module that no test
+uses says `none:` and why.
+
+The rule shows that a test reaches the module, not that it tests it well.
 
 ## Commands of `cca-audit`
 
 The installer on PATH after `pip install cca-audit` (`cca_checks/plugin/cli.py`).
 
-| Command | What it does | Document | Test |
-|---|---|---|---|
-| `install` | copies the agents and the `/audit-fix` command into `<target>/.claude/`; `--print-hook` prints the settings fragment that arms the guards | `README.md` | `tests/test_plugin_install.py` |
-| `install-codex` | installs the audit+fix skill, the auditor prompts and the helpers into the Codex skills directory | `README.md` | `tests/test_plugin_cli.py` |
-| `install-opencode` | installs into an opencode config directory `/audit-fix` (the full pipeline, its agents as subagents, and the `cca-gate` plugin that runs the Claude Code guards) and `/cca-lite`, the single agent command that runs the LITE tier | `docs/opencode.md` | `tests/test_opencode_gate.py` |
+| Command | What it does | Module | Document | Test |
+|---|---|---|---|---|
+| `install` | copies the agents, commands, tools and hooks into `<target>/.claude/`; `--print-hook` prints the settings fragment that arms the hooks | `plugin.installer` | `README.md` | `tests/test_plugin_install.py` via `plugin` |
+| `install-codex` | installs the audit+fix skill, the auditor prompts and the helpers for Codex | `plugin.installer` | `README.md` | `tests/test_plugin_cli.py` via `plugin.cli` |
+| `install-opencode` | installs `/audit-fix`, `/cca-lite` and the gate plugin for opencode | `plugin.installer` | `docs/opencode.md` | `tests/test_opencode_gate.py` |
 
 ## Commands of `python -m cca_checks`
 
-The deterministic layer and the pipeline's recorder (`cca_checks/__main__.py`).
+The deterministic layer and the pipeline's recorder. `__main__` parses every command.
 
-| Command | What it does | Document | Test |
-|---|---|---|---|
-| `check` | settles one claim with the checker for its claim type and prints the verdict as JSON | `cca_checks/plugin/agents/cca-fp-check.md` | `tests/test_cli.py` |
-| `definedness` | the same as `check --claim-type definedness`; kept because a copied `cca-fp-check.md` can be older than the installed package | this page | `tests/test_cli.py` |
-| `repro` | runs a generated reproduction test for a finding | `cca_checks/plugin/agents/cca-fp-check.md` | `tests/test_cli.py` |
-| `numeric` | settles a numeric claim by running the properties the auditor declared | `docs/v3-design.md` | `tests/test_cli.py` |
-| `capabilities` | says which claim types can be settled about a file on this machine | `docs/configuration.md` | `tests/test_capabilities.py` |
-| `domains` | computes the Step 0.5 domain flags (`RUN_STAKES`, `RUN_NUM`, `RUN_DAT`, `RUN_DEP`, `RUN_DEPLOY`) from path lists and content patterns, with the hit behind each | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_domains.py` |
-| `bugs` | the ledger of bugs CCA fixed across projects, and the prior bugs brief for L1 | `docs/local-auditor-memory.md` | `tests/test_bugs_prior_cli.py` |
-| `pipeline` | records and enforces layer progress, including finding checkpoints with `pipeline checkpoint`, the fix run of one queued finding with `pipeline start --mode FIX` and `pipeline end-fix` (`tests/test_fix_runs.py`), and the fix queue with `pipeline queue` (`tests/test_queue_steps.py`) | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_cli.py` |
-| `qwen-tests` | bounded remote test runs and signed proof receipts | `docs/qwen-tests.md` | `tests/test_qwen_tests.py` |
-| `fixaudit` | the fix audit layer L5.4: `check`, `journal`, `record` | `docs/configuration.md` | `tests/test_fixaudit_record.py` |
-| `scorecard` | runs the packaged `cca_scorecard.py`, the Step 2.6 precision scorecard | `cca_checks/plugin/tools/README.md` | `cca_checks/plugin/tools/test_cca_scorecard.py` |
-| `tautology` | runs the packaged `cca_tautology_check.py`, the Step 5.6 red-state proof | `cca_checks/plugin/tools/README.md` | `cca_checks/plugin/tools/test_cca_tautology_check.py` |
+| Command | What it does | Module | Document | Test |
+|---|---|---|---|---|
+| `check` | settles one claim with the checker for its claim type and prints the verdict as JSON | `__main__` | `cca_checks/plugin/agents/cca-fp-check.md` | `tests/test_cli.py` |
+| `definedness` | the same as `check --claim-type definedness`; kept because a copied `cca-fp-check.md` can be older than the installed package | `__main__` | this page | `tests/test_cli.py` |
+| `repro` | runs a generated reproduction test for a finding, Python or Rust | `__main__`, `repro_runner`, `cargo_repro` | `cca_checks/plugin/agents/cca-fp-check.md` | `tests/test_cli.py`, `tests/test_repro_runner.py`, `tests/test_cargo_repro.py` |
+| `numeric` | settles a numeric claim by running the properties the auditor declared | `__main__`, `property_check` | `docs/v3-design.md` | `tests/test_cli.py`, `tests/test_property_check.py` |
+| `capabilities` | says which claim types can be settled about a file on this machine | `__main__`, `languages` | `docs/configuration.md` | `tests/test_capabilities.py` |
+| `domains` | computes the Step 0.5 domain flags, with the hit behind each | `domains` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_domains.py` |
+| `bugs` | the ledger of bugs CCA fixed across projects, and the prior bugs brief for L1 | `bugs.__main__` | `docs/local-auditor-memory.md` | `tests/test_bugs_prior_cli.py` |
+| `pipeline` | opens, records and closes a run, and works its fix queue | `pipeline_cli` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_cli.py` via `__main__` |
+| `qwen-tests` | bounded remote test runs and signed proof receipts | `qwen_tests` | `docs/qwen-tests.md` | `tests/test_qwen_tests.py` |
+| `fixaudit` | the fix audit layer L5.4: `check`, `journal`, `record` | `fixaudit_record` | `docs/configuration.md` | `tests/test_fixaudit_record.py` |
+| `scorecard` | the Step 2.6 precision scorecard | `plugin.tools.cca_scorecard` | `cca_checks/plugin/tools/README.md` | `cca_checks/plugin/tools/test_cca_scorecard.py` |
+| `tautology` | the Step 5.6 red-state proof | `plugin.tools.cca_tautology_check` | `cca_checks/plugin/tools/README.md` | `cca_checks/plugin/tools/test_cca_tautology_check.py` |
 
 ## Claim types
 
 What `check --claim-type` accepts. Each language backend under `cca_checks/languages/` declares
 which of these it settles; any other pair returns `UNCERTAIN`.
 
-| Claim type | What it settles | Document | Test |
-|---|---|---|---|
-| `definedness` | a name used where it is not defined (pyright, tsc) | `docs/v3-design.md` | `tests/test_pyright_check.py` |
-| `type` | a value of the wrong type (pyright, tsc) | `docs/v3-design.md` | `tests/test_pyright_check.py` |
-| `nullability` | a possibly None or undefined value used as if present (pyright, tsc) | `docs/v3-design.md` | `tests/test_pyright_check.py` |
-| `taint` | untrusted input reaching a sink (semgrep) | `docs/v3-design.md` | `tests/test_semgrep_check.py` |
-| `clock_leak` | a wall-clock read beside an injected time parameter left unused (`ast`, tree-sitter) | `docs/v3-design.md` | `tests/test_clock_check.py` |
-| `panic_path` | a Rust path that can panic (clippy) | `docs/v3-design.md` | `tests/test_clippy_check.py` |
-| `overflow` | Rust arithmetic that can overflow (clippy) | `docs/v3-design.md` | `tests/test_clippy_check.py` |
-| `error_swallow` | a Rust error discarded without handling (clippy) | `docs/v3-design.md` | `tests/test_clippy_check.py` |
-| `unsafe_op` | a Rust `unsafe` operation (clippy) | `docs/v3-design.md` | `tests/test_clippy_check.py` |
+| Claim type | What it settles | Module | Document | Test |
+|---|---|---|---|---|
+| `definedness` | a name used where it is not defined (pyright, tsc) | `pyright_check`, `tsc_check` | `docs/v3-design.md` | `tests/test_pyright_check.py`, `tests/test_tsc_verdict.py` |
+| `type` | a value of the wrong type (pyright, tsc) | `pyright_check`, `tsc_check` | `docs/v3-design.md` | `tests/test_pyright_check.py`, `tests/test_tsc_verdict.py` |
+| `nullability` | a possibly None or undefined value used as if present (pyright, tsc) | `pyright_check`, `tsc_check` | `docs/v3-design.md` | `tests/test_pyright_check.py`, `tests/test_tsc_verdict.py` |
+| `taint` | untrusted input reaching a sink (semgrep) | `semgrep_check` | `docs/v3-design.md` | `tests/test_semgrep_check.py` |
+| `clock_leak` | a wall-clock read beside an injected time parameter left unused (`ast` for Python, tree-sitter for Rust) | `clock_check`, `languages.rust` | `docs/v3-design.md` | `tests/test_clock_check.py`, `tests/test_clock_check_rust.py` |
+| `panic_path` | a Rust path that can panic (clippy) | `clippy_check` | `docs/v3-design.md` | `tests/test_clippy_check.py` |
+| `overflow` | Rust arithmetic that can overflow (clippy) | `clippy_check` | `docs/v3-design.md` | `tests/test_clippy_check.py` |
+| `error_swallow` | a Rust error discarded without handling (clippy) | `clippy_check` | `docs/v3-design.md` | `tests/test_clippy_check.py` |
+| `unsafe_op` | a Rust `unsafe` operation (clippy) | `clippy_check` | `docs/v3-design.md` | `tests/test_clippy_check.py` |
 
 ## Auditors
 
@@ -78,24 +99,172 @@ The agent prompts under `cca_checks/plugin/agents/`, one file each, named as in 
 
 ## Pipeline layers
 
-The layers `python -m cca_checks pipeline` records, in order (`cca_checks/pipeline_state.py`). Their
-contract table is at the top of `cca_checks/plugin/commands/audit-fix.md`.
+The layers of a run, in order. Agents do most of the work; the module is the code that checks or
+records it. `pipeline_state` records every layer, and `plugin.hooks.cca_gate_core` decides which
+layers a run owes. Their contract table is at the top of `cca_checks/plugin/commands/audit-fix.md`,
+and [opencode.md](opencode.md) says what the LITE tier owes.
 
-| Layer | What it does | Document | Test |
+| Layer | What it does | Module | Document | Test |
+|---|---|---|---|---|
+| `L0.4` | target viability, hunt mode only | `plugin.hooks.cca_gate_core` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_gate_core.py` |
+| `L1` | the parallel auditors | `pipeline_state`, `dispatch_receipts` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_l1_prior_brief_gate.py`, `tests/test_codex_dispatch_receipts.py` |
+| `L2` | consolidate and deduplicate | `pipeline_state`, `layer_outputs` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py`, `tests/test_layer_outputs.py` |
+| `L2.5` | verify findings | `pipeline_state`, `layer_outputs` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py`, `tests/test_layer_outputs.py` |
+| `L2.6` | the auditor scorecard, STANDARD and DEEP | `plugin.tools.cca_scorecard`, `plugin.hooks.cca_gate_core` | `cca_checks/plugin/commands/audit-fix.md` | `cca_checks/plugin/tools/test_cca_scorecard.py`, `tests/test_gate_core.py` |
+| `L3` | the fix plan: P1 and P2 queued for a fix run each, P3 deferred | `pipeline_state`, `fix_queue`, `deferred` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py`, `tests/test_fix_queue.py`, `tests/test_deferred.py` |
+| `L4` | implement the fix: one finding in a fix run, the P3 findings together in a deferred run | `pipeline_state`, `fix_runs` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py`, `tests/test_fix_runs.py` |
+| `L5` | re-verify | `pipeline_state`, `plugin.hooks.cca_gate_core` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py`, `tests/test_gate_core.py` |
+| `L5.4` | the fix audit | `fixaudit`, `fixaudit_record` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_fixaudit_checks.py`, `tests/test_fixaudit_record.py` |
+| `L5.5` | the regression diff, STANDARD and DEEP | `plugin.hooks.cca_pipeline_guard`, `plugin.hooks.cca_gate_core` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_guard.py` |
+| `L5.6` | the red-state proof, STANDARD, DEEP and LITE | `plugin.tools.cca_tautology_check`, `pipeline_state` | `cca_checks/plugin/commands/audit-fix.md` | `cca_checks/plugin/tools/test_cca_tautology_check.py`, `tests/test_path_containment_proof.py`, `tests/test_pipeline_state.py` |
+| `L6` | the architect gate; not owed on LITE | `pipeline_state`, `plugin.hooks.cca_pipeline_guard` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py`, `tests/test_pipeline_guard.py` |
+
+## Hooks
+
+What `cca-audit install --print-hook` prints, by event and tool. The scripts are under
+`cca_checks/plugin/hooks/` and take their rules from `plugin.hooks.cca_gate_core`. In opencode,
+`plugin.opencode.cca_opencode_gate` hands the same events to the same scripts, the `Skill` check
+apart ([opencode.md](opencode.md)).
+
+| Hook | What it refuses | Module | Document | Test |
+|---|---|---|---|---|
+| `PreToolUse Bash, PowerShell` | a `git commit` while the run owes a layer | `plugin.hooks.cca_pipeline_guard` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_guard.py` |
+| `PreToolUse Edit, Write, MultiEdit, NotebookEdit` | an edit of the code under an open run by any agent but the fixer | `plugin.hooks.cca_pipeline_guard` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_fixer_guard.py` |
+| `PreToolUse Agent` | an L1 auditor launched without the brief | `plugin.hooks.cca_pipeline_guard` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_l1_dispatch_brief.py` |
+| `PreToolUse Skill` | `/audit-fix` started with other arguments than the prompt's | `plugin.hooks.cca_pipeline_guard` | `README.md` | `tests/test_audit_fix_args_guard.py` |
+| `Stop` | ending the turn with a run open or its fix queue unfinished, three times at most | `plugin.hooks.cca_stop_guard` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_stop_guard.py` |
+
+## Environment knobs
+
+What each knob bounds, and its default, is in the table under
+["Environment knobs" in configuration.md](configuration.md#environment-knobs). This table says which
+module reads it. The test is one that names the knob. `none` as the document means that no live
+document describes the knob; the comments in its module do.
+
+| Knob | Module | Document | Test |
 |---|---|---|---|
-| `L0.4` | target viability, hunt mode only | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_gate_core.py` |
-| `L1` | the parallel auditors | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_l1_prior_brief_gate.py` |
-| `L2` | consolidate and deduplicate | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py` |
-| `L2.5` | verify findings | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py` |
-| `L2.6` | the auditor scorecard, STANDARD and DEEP | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_gate_core.py` |
-| `L3` | the fix plan: P1 and P2 queued for a fix run each, P3 deferred | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py` |
-| `L4` | implement the fix: one finding in a fix run, the P3 findings together in a deferred run | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py` |
-| `L5` | re-verify | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_gate_core.py` |
-| `L5.4` | the fix audit | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_fixaudit_record.py` |
-| `L5.5` | the regression diff, STANDARD and DEEP | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_guard.py` |
-| `L5.6` | the red-state proof, STANDARD, DEEP and LITE: every fix that changes code needs a RED proof whatever its priority (on LITE every fix) | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py` |
-| `L6` | the architect gate; not owed on LITE, whose L2.5 verdicts the gate settles again with the tools | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_guard.py` |
+| `CCA_BUGS_DIR` | `bugs.store` | `docs/local-auditor-memory.md` | `tests/test_bugs_store.py` |
+| `CCA_BUGS_OWNERS` | `bugs.github` | none | `tests/test_bugs_github.py` |
+| `CCA_CLOCK_STRONG_PARAMS` | `config` | `docs/configuration.md` | none: no test sets it |
+| `CCA_CLOCK_WEAK_PARAMS` | `config` | `docs/configuration.md` | none: no test sets it |
+| `CCA_DISTILL_MODEL` | `bugs.distill` | none | none: no test sets it |
+| `CCA_MAX_EXAMPLES` | `config` | `docs/configuration.md` | `tests/test_config.py` |
+| `CCA_MEMORY_HOLDOUT` | `bugs.holdout` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_memory_holdout.py` |
+| `CCA_PRIOR_FP` | `bugs.match_fp` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_match_fp.py` |
+| `CCA_RECALL_ROOT` | `bugs.local_brief`, `bugs.recover_git_anchors` | `docs/local-auditor-memory.md` | `tests/test_local_auditor_brief.py` |
+| `CCA_REMOTE_SEMGREP` | `remote` | `docs/configuration.md` | `tests/test_remote_client.py` |
+| `CCA_RUN_REGISTRY` | `plugin.hooks.cca_gate_core` | none | `tests/test_run_registry.py` |
+| `CCA_RUST_TIMEOUT_S` | `config` | `docs/configuration.md` | none: no test sets it |
+| `CCA_SUBSTRATE_DPS` | `config` | `docs/configuration.md` | `tests/test_config.py` |
+| `CCA_SUBSTRATE_TOL` | `config` | `docs/configuration.md` | `tests/test_config.py` |
+| `CCA_TARGET_PYTHON` | `interpreter` | `docs/configuration.md` | `tests/test_target_interpreter.py` |
+| `CCA_TIMEOUT_S` | `config` | `docs/configuration.md` | `tests/test_config.py` |
+| `CCA_TS_TIMEOUT_S` | `config` | `docs/configuration.md` | none: no test sets it |
 
-At `L5.6`, STANDARD and DEEP runs can prove identity-independent filesystem validation with a
-separate allowed control and independent review. `tests/test_path_containment_proof.py` covers
-this proof mode.
+## Repository gates
+
+The checks of this repository itself. Ruff, pyright and pytest run beside them; `AGENTS.md` lists
+every command.
+
+| Gate | What it refuses | Document | Test |
+|---|---|---|---|
+| `scripts/check_docs.py` | a broken link, a path not in the tree, a record without its banner, a new dash | `AGENTS.md` | `tests/test_check_docs.py` |
+| `scripts/check_layers.py` | an import that points up, a cycle, a module without a rank | `docs/architecture.md` | `tests/test_architecture_layers.py` |
+| `scripts/check_size.py` | a module, function or complexity over its limit | `AGENTS.md` | `tests/test_code_size.py` |
+
+The map itself is checked by `tests/test_feature_map.py`.
+
+## Modules
+
+Every module of `cca_checks`, in alphabetical order. The layer is the one
+[architecture_layers.toml](architecture_layers.toml) gives it, or `Standalone`.
+
+| Module | Layer | What it does | Test |
+|---|---|---|---|
+| `__main__` | Command lines | the `python -m cca_checks` commands, and the choice of checker for a claim | `tests/test_cli.py` |
+| `bugs` | Foundation | the package of the bug ledger | none: it holds a docstring only |
+| `bugs.__main__` | Command lines | the `bugs` commands | `tests/test_bugs_prior_cli.py` |
+| `bugs.anchor_log` | Bug ledger | recovered anchors, stored beside the ledger | `tests/test_anchor_recovery.py` |
+| `bugs.anchors` | Bug ledger | code anchors: the key that joins a ledger row to the code it describes | `tests/test_bug_anchors.py` |
+| `bugs.archive_io` | Foundation | bounded reads of local archives, links refused | `tests/test_archive_io_refusals.py` |
+| `bugs.backfill` | Bug ledger | rebuilds the historical rows from landed fix commits | `tests/test_bugs_backfill.py` |
+| `bugs.caused_by` | Bug ledger | which earlier CCA fix introduced the lines a fix changed | `tests/test_caused_by.py` |
+| `bugs.class_log` | Bug ledger | back-filled defect classes, stored beside the ledger | `tests/test_class_log.py` |
+| `bugs.distill` | Bug ledger | lesson proposals from groups of related bugs | `tests/test_lessons.py` |
+| `bugs.envelope` | Foundation | reads a saved `recall_records` answer | `tests/test_prior_records.py` |
+| `bugs.forward` | Bug ledger | ledger rows for a captured run whose pull request merged | `tests/test_bugs_forward.py` |
+| `bugs.fp_records` | Bug ledger | false positive records, written at `pipeline close` | `tests/test_fp_pipeline.py` |
+| `bugs.github` | Bug ledger | whether the pull request holding a run's commit merged | `tests/test_bugs_github.py` |
+| `bugs.gitread` | Bug ledger | finds the landed fix commits in a set of clones | `tests/test_bugs_gitread.py` |
+| `bugs.holdout` | Run steps | the memory holdout: runs audited without the prior bugs brief | `tests/test_memory_holdout.py` |
+| `bugs.ledgers` | Bug ledger | reads the scorecard ledgers and proof files, and matches a run to a commit | `tests/test_bugs_ledgers.py` |
+| `bugs.lessons` | Bug ledger | accepts and retracts lessons | `tests/test_lessons.py` |
+| `bugs.local_brief` | Bug ledger | the local auditor brief, through the installed RE-call reader | `tests/test_local_auditor_brief.py` |
+| `bugs.match_fp` | Bug ledger | matches new findings to earlier false positives, between L2 and L2.5 | `tests/test_match_fp.py` |
+| `bugs.model` | Bug ledger | the ledger row, its tier and its memo | `tests/test_bugs_model.py` |
+| `bugs.parse` | Foundation | reads a fix commit message into one bullet per finding | `tests/test_bugs_parse.py` |
+| `bugs.pending` | Bug ledger | keeps a closed run until its pull request merges | `tests/test_bugs_pending.py` |
+| `bugs.prior` | Bug ledger | selects, ranks and renders the bugs already fixed in a set of files | `tests/test_bugs_prior.py` |
+| `bugs.query_anchors` | Bug ledger | the anchors a `recall_records` query sends | `tests/test_match_fp.py` |
+| `bugs.records` | Bug ledger | the record format CCA writes and RE-call returns | `tests/test_bug_records_roundtrip.py` |
+| `bugs.recover_anchors` | Bug ledger | recovers anchors from archived runs and git objects | `tests/test_anchor_recovery.py` |
+| `bugs.recover_git_anchors` | Bug ledger | recovers a finding's file from its own commit bullet | `tests/test_git_anchor_recovery.py` |
+| `bugs.relink` | Bug ledger | links a run to the squash merge that carries its commit's message | `tests/test_bugs_relink.py` |
+| `bugs.resolve` | Bug ledger | writes a pending run's bugs once its pull request merged | `tests/test_bugs_resolve.py` |
+| `bugs.roundtrip` | Bug ledger | checks every ledger row against what RE-call serves | `tests/test_roundtrip_check.py` via `bugs.__main__` |
+| `bugs.run_facts` | Bug ledger | the anchors and causes computed from the checkout when a run is captured | `tests/test_caused_by.py` |
+| `bugs.stats` | Bug ledger | counts over the ledger | `tests/test_bugs_stats.py` |
+| `bugs.store` | Bug ledger | appends rows to the ledger and writes one memo per row | `tests/test_bugs_store.py` |
+| `bugs.unlinked` | Bug ledger | records a pending run's fixes when no pull request is found | `tests/test_bugs_unlinked.py` |
+| `cargo_repro` | Checkers | confirms a Rust claim by running a generated test | `tests/test_cargo_repro.py` |
+| `cca_checks` | Foundation | the package itself | none: the file is empty |
+| `claim` | Foundation | the claim and verdict types | `tests/test_claim.py` |
+| `clippy_check` | Checkers | settles Rust claims from clippy | `tests/test_clippy_check.py` |
+| `clock_check` | Checkers | settles `clock_leak` for Python | `tests/test_clock_check.py` |
+| `config` | Foundation | the checkers' environment knobs, with their defaults | `tests/test_config.py` |
+| `deferred` | Run state | which findings a closed run deferred, and whether a second pass is worth it | `tests/test_deferred.py` |
+| `dispatch_receipts` | Run steps | receipts that bind an L1 dispatch in Codex to its checked prompt | `tests/test_codex_dispatch_receipts.py` |
+| `domains` | Foundation | the Step 0.5 domain flags | `tests/test_domains.py` |
+| `fix_queue` | Foundation | the fix queue file and its rules | `tests/test_fix_queue.py` |
+| `fix_runs` | Run steps | the run of one queued finding, `--mode FIX` | `tests/test_fix_runs.py` |
+| `fixaudit` | Run steps | the checks of L5.4 over the code the fixes changed | `tests/test_fixaudit_checks.py` |
+| `fixaudit_record` | Run steps | the `fixaudit` commands, the repair journal and the verdict ledger | `tests/test_fixaudit_record.py` |
+| `hypo` | Checkers | the fixed Hypothesis settings of generated property files | none: only generated property files import it; `tests/acceptance/test_numeric_suite.py` runs some |
+| `interpreter` | Foundation | which Python runs the audited project's tests | `tests/test_target_interpreter.py` via `repro_runner` |
+| `landing` | Run state | where a fix lands: its own branch and pull request, or the audited branch | `tests/test_landing.py` |
+| `languages` | Languages | picks the backend for a file | `tests/test_language_registry.py` |
+| `languages.base` | Languages | what a backend must supply | `tests/test_language_registry.py` via `languages` |
+| `languages.python` | Languages | the Python backend | `tests/test_language_guard.py` |
+| `languages.rust` | Languages | the Rust backend, and `clock_leak` for Rust | `tests/test_clock_check_rust.py` |
+| `languages.typescript` | Languages | the TypeScript backend and its function spans | `tests/test_typescript_backend.py` |
+| `layer_outputs` | Foundation | the shape of the work files the layers store | `tests/test_layer_outputs.py` |
+| `merge_check` | Run steps | tests a fix merged with the other open ones | `tests/test_merge_check.py` |
+| `pipeline_cli` | Command lines | the `pipeline` commands | `tests/test_pipeline_cli.py` via `__main__` |
+| `pipeline_state` | Run state | the state of a run: what is recorded, owed and stale | `tests/test_pipeline_state.py` |
+| `plugin` | Command lines | the installers' public names | `tests/test_plugin_install.py` |
+| `plugin.cli` | Command lines | the `cca-audit` commands | `tests/test_plugin_cli.py` |
+| `plugin.hooks.cca_gate_core` | Standalone | the rules both hooks and `pipeline_state` share | `tests/test_gate_core.py` |
+| `plugin.hooks.cca_pipeline_guard` | Standalone | the PreToolUse hook: commits, edits, launches and Skill calls | `tests/test_pipeline_guard.py` |
+| `plugin.hooks.cca_stop_guard` | Standalone | the Stop hook | `tests/test_stop_guard.py` |
+| `plugin.installer` | Foundation | installs CCA for Claude Code, Codex and opencode | `tests/test_plugin_install.py` via `plugin` |
+| `plugin.opencode.cca_opencode_gate` | Standalone | hands opencode's events to the hooks | `tests/test_opencode_gate.py` |
+| `plugin.tools.cca_scorecard` | Run steps | the precision of each auditor, L2.6 | `cca_checks/plugin/tools/test_cca_scorecard.py` |
+| `plugin.tools.cca_tautology_check` | Run steps | the red-state proof, L5.6 | `cca_checks/plugin/tools/test_cca_tautology_check.py` |
+| `plugin.tools.test_cca_scorecard` | Run steps | the scorecard's tests | `cca_checks/plugin/tools/test_cca_scorecard.py` |
+| `plugin.tools.test_cca_tautology_check` | Run steps | the red-state proof's tests | `cca_checks/plugin/tools/test_cca_tautology_check.py` |
+| `properties` | Checkers | the property assertions a numeric claim declares | `tests/test_properties.py` |
+| `property_check` | Checkers | settles a numeric claim by running its properties | `tests/test_property_check.py` |
+| `pyright_check` | Checkers | settles Python claims from pyright | `tests/test_pyright_check.py` |
+| `pyright_pilot` | Run steps | the advisory pyright comparison of two trees | `tests/test_pyright_pilot.py` |
+| `queue_steps` | Run steps | the `pipeline queue` commands: land a fix, continue a queue | `tests/test_queue_steps.py` |
+| `qwen_tests` | Run steps | remote test runs and their signed receipts | `tests/test_qwen_tests.py` |
+| `remote` | Checkers | runs semgrep on a configured remote host | `tests/test_remote_client.py` |
+| `remote.runner` | Foundation | the program that host runs | `tests/test_remote_runner.py` |
+| `repro_runner` | Checkers | confirms a Python claim by running a generated test | `tests/test_repro_runner.py` |
+| `scope` | Checkers | a file's language, and the lines that enclose a claim | `tests/test_scope.py` |
+| `semgrep_check` | Checkers | settles `taint` from semgrep | `tests/test_semgrep_check.py` |
+| `substrate` | Checkers | compares a numeric result with a high precision reference | `tests/test_substrate.py` |
+| `toolpath` | Foundation | finds an analyzer outside the audited tree | `tests/test_toolpath.py` |
+| `treesitter` | Foundation | loads the grammars, parses, and finds enclosing spans | `tests/test_treesitter.py` |
+| `tsc_check` | Checkers | settles TypeScript claims from the compiler | `tests/test_tsc_verdict.py` |
+| `violation` | Foundation | the exception a violated property raises | `tests/test_properties.py` via `properties` |
