@@ -1,16 +1,54 @@
-"""Enclosing-scope resolution, dispatched to the backend that owns the file's language.
+"""Which language a file is written in, and which lines enclose a claim in it.
 
-`pyright_check` and `semgrep_check` both ask for the enclosing span before deciding
-whether a tool's silence covers the claim's neighbourhood. Neither should know which
-parser answered -- Python's `ast`, Rust's tree-sitter grammar, or a future one -- so
-this module keeps the name they import and routes on extension.
-
-The Python implementation lives here rather than in the backend because moving it
-would have made the language layer and the parser change in the same commit, and the
-existing suite is the only proof that introducing the layer changed no behaviour.
+`pyright_check` and `semgrep_check` ask for the enclosing span before deciding whether a
+tool's silence covers the claim's neighbourhood, and the language backends answer the same
+question for their own files. Both sit above this module, so the extensions and the span
+functions live here and each side imports them.
 """
 
 import ast
+
+from . import treesitter as ts
+
+#: Every extension a language backend covers. A backend takes its `extensions` from here, so
+#: `language_of` and `languages.resolve` cannot disagree about a file.
+EXTENSIONS: dict[str, frozenset[str]] = {
+    "python": frozenset({".py"}),
+    "rust": frozenset({".rs"}),
+    "typescript": frozenset({".ts", ".tsx", ".mts", ".cts"}),
+}
+
+#: Node types that own a parameter list and a body. `closure_expression` is included
+#: because an async block or a spawned closure is exactly where an injected clock
+#: gets dropped, and omitting it would widen every span inside one to the whole
+#: enclosing function -- see `treesitter.enclosing_span` on why a wide span
+#: over-refutes.
+RUST_FUNCTION_TYPES = frozenset({"function_item", "closure_expression"})
+
+#: Node types that open a function scope. Arrow functions and methods are included
+#: because most TypeScript is written with them, and a missing type would fall back
+#: to the whole file, which is the wide answer.
+TYPESCRIPT_FUNCTION_TYPES = frozenset({
+    "function_declaration", "function_expression", "arrow_function",
+    "method_definition", "generator_function_declaration", "generator_function",
+})
+
+
+def extension_of(path: str) -> str:
+    """Lower-cased extension including the dot, or "" when there is none.
+
+    Deliberately not `os.path.splitext` at each call site: the lower-casing has to
+    match `languages._index`'s validation exactly, and a call site that forgot it would fail to
+    resolve `Handler.PY` and escalate a Python claim for no reason.
+    """
+    _, _, ext = path.rpartition(".")
+    return f".{ext.lower()}" if ext and ext != path else ""
+
+
+def language_of(path: str) -> str | None:
+    """The language of `path` by its extension, or None when no backend covers it."""
+    extension = extension_of(path)
+    return next((name for name, known in EXTENSIONS.items() if extension in known), None)
 
 
 def enclosing_span(path: str, line_1based: int) -> tuple[int, int]:
@@ -21,19 +59,29 @@ def enclosing_span(path: str, line_1based: int) -> tuple[int, int]:
     compute must NOT silently widen to the whole file, because a whole-file span
     makes a refutation rest on silence across code the claim never referred to.
     """
-    # Imported inside the function, not at module scope, to keep the dependency
-    # one-directional -- the same reason `substrate.py` defers its `properties`
-    # import. `languages.python` imports THIS module at its module scope, so a
-    # top-level `from . import languages` here closes the cycle and every import of
-    # `cca_checks.scope` fails with a partially-initialised module.
-    from . import languages
+    language = language_of(path)
+    if language == "python":
+        return python_enclosing_span(path, line_1based)
+    if language == "rust":
+        return rust_enclosing_span(path, line_1based)
+    if language == "typescript":
+        return typescript_enclosing_span(path, line_1based)
+    raise LookupError(
+        f"no deterministic backend covers {path!r}; its enclosing scope cannot "
+        f"be determined")
 
-    backend = languages.resolve(path)
-    if backend is None:
-        raise LookupError(
-            f"no deterministic backend covers {path!r}; its enclosing scope cannot "
-            f"be determined")
-    return backend.enclosing_span(path, line_1based)
+
+def rust_enclosing_span(path: str, line_1based: int) -> tuple[int, int]:
+    return ts.enclosing_span(path, line_1based, "rust", RUST_FUNCTION_TYPES)
+
+
+def grammar_for(path: str) -> str:
+    """`.tsx` needs the tsx grammar: plain TypeScript parses `<div>` as a cast."""
+    return "tsx" if path.lower().endswith(".tsx") else "typescript"
+
+
+def typescript_enclosing_span(path: str, line_1based: int) -> tuple[int, int]:
+    return ts.enclosing_span(path, line_1based, grammar_for(path), TYPESCRIPT_FUNCTION_TYPES)
 
 
 def python_enclosing_span(path: str, line_1based: int) -> tuple[int, int]:

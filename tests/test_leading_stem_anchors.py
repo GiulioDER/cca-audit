@@ -19,7 +19,7 @@ from bugs_testkit import isolated_git_environment as isolated_git_environment
 from test_anchor_recovery import row
 from test_git_anchor_recovery import _reader
 
-from cca_checks.bugs import anchor_log, records, store
+from cca_checks.bugs import anchor_log, store
 
 
 def _stem_history(tmp_path, *, summary="crypto_payment TOCTOU race (FOR UPDATE SKIP LOCKED)",
@@ -186,7 +186,7 @@ def test_the_write_is_gated_on_the_ranking_reader(tmp_path, monkeypatch, capsys)
         tmp_path, "new", "FILE_LEVEL_RANKS_AS_FILE_ONLY = True\n")))
     assert main(["--repo", str(repo), "--leading-stem", "--write"]) == 0
     capsys.readouterr()
-    anchored = records.read_ledger(ledger)[0][r.id].anchors
+    anchored = store.read_ledger(ledger)[0][r.id].anchors
     assert anchored and anchored[0].file == "pkg/sales/crypto_payment.py"
 
 

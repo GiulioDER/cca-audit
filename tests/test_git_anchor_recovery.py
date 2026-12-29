@@ -37,10 +37,10 @@ def test_null_run_annotation_reaches_all_readers_without_ledger_edits(tmp_path):
     except ValueError:
         accepted = False
     assert accepted, "legacy findings need real null run identities, never invented run IDs"
-    assert records.read_ledger(tmp_path)[0][r.id].anchors
+    assert store.read_ledger(tmp_path)[0][r.id].anchors
     assert store.bug_rows(tmp_path / store.LEDGER)[0].anchors
     assert prior.load_rows(tmp_path / store.LEDGER)[0]["anchors"] == note["anchors"]
-    records.rerender_all(tmp_path, "stamp")
+    store.rerender_all(tmp_path, "stamp")
     parsed = records.parse_memo((tmp_path / store.MEMOS / memo_filename(r.id)).read_text())
     assert parsed.run_id is None
     assert parsed.evidence == r.evidence
@@ -141,7 +141,7 @@ def test_git_plan_is_idempotent_and_preserves_evidence(tmp_path):
     anchor_log.append(ledger, first.annotations)
     second = plan(ledger, [repo])
     assert not second.annotations and second.already_anchored == 1
-    assert records.read_ledger(ledger)[0][r.id].evidence == r.evidence
+    assert store.read_ledger(ledger)[0][r.id].evidence == r.evidence
     assert (ledger / store.LEDGER).read_bytes() == original
 
 
@@ -551,7 +551,7 @@ def test_write_allowed_with_the_ranking_reader(tmp_path, monkeypatch, capsys):
     data = json.loads(capsys.readouterr().out)
     assert code == 0
     assert data["write_allowed"] is True and data["written"] == 1
-    assert records.read_ledger(ledger)[0][r.id].anchors[0].file == "pkg/a.py"
+    assert store.read_ledger(ledger)[0][r.id].anchors[0].file == "pkg/a.py"
 
 
 def test_without_the_flag_nothing_changes(tmp_path, monkeypatch, capsys):

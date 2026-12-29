@@ -23,8 +23,8 @@ from cca_checks.bugs import envelope, lessons, prior
 from cca_checks.bugs.__main__ import main
 from cca_checks.bugs.anchors import Anchor
 from cca_checks.bugs.model import EVIDENCED, BugRow
-from cca_checks.bugs.records import LessonRow, from_record, read_ledger
-from cca_checks.bugs.store import write
+from cca_checks.bugs.records import LessonRow, from_record
+from cca_checks.bugs.store import read_ledger, write
 
 FIXTURES = Path(__file__).parent / "fixtures"
 GOLDEN_DIR = FIXTURES / "audit_memory"

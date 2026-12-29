@@ -34,17 +34,12 @@ from ..claim import Claim, Verdict, make_verdict
 from ..clippy_check import LINTS_BY_CLAIM, run_clippy
 from ..clippy_check import verdict_for_claim as verdict_for_clippy
 from ..config import CLOCK_STRONG_PARAMS, CLOCK_WEAK_PARAMS
-from ..semgrep_check import verdict_for_taint
+from ..scope import EXTENSIONS, rust_enclosing_span
+from ..scope import RUST_FUNCTION_TYPES as FUNCTION_TYPES
+from ..semgrep_check import catalog_file, verdict_for_taint
 from ..toolpath import tool_unavailable_reason
 
 LANGUAGE = "rust"
-
-#: Node types that own a parameter list and a body. `closure_expression` is included
-#: because an async block or a spawned closure is exactly where an injected clock
-#: gets dropped, and omitting it would widen every span inside one to the whole
-#: enclosing function -- see `treesitter.enclosing_span` on why a wide span
-#: over-refutes.
-FUNCTION_TYPES = frozenset({"function_item", "closure_expression"})
 
 # Paths that read the real clock and cannot be injected. Both the fully-qualified
 # spelling and the bare one are listed: a bare `Utc::now()` only compiles if a `use`
@@ -421,7 +416,7 @@ def verdict_for_clock_leak(claim: Claim) -> Verdict:
 
 class RustBackend:
     name = "rust"
-    extensions = frozenset({".rs"})
+    extensions = EXTENSIONS["rust"]
     #: `taint` rides semgrep's Rust rules; the four clippy claim types come from
     #: LINTS_BY_CLAIM so the backend and the checker cannot disagree about which
     #: claims are settleable -- a hand-copied list here would let the CLI accept a
@@ -429,10 +424,10 @@ class RustBackend:
     claim_types = frozenset({"clock_leak", "taint"}) | frozenset(LINTS_BY_CLAIM)
 
     def enclosing_span(self, path: str, line_1based: int) -> tuple[int, int]:
-        return ts.enclosing_span(path, line_1based, LANGUAGE, FUNCTION_TYPES)
+        return rust_enclosing_span(path, line_1based)
 
     def semgrep_catalog(self, kind: str) -> str:
-        return f"rust_{kind}.yaml"
+        return catalog_file(self.name, kind)
 
     def unavailable_claim_types(self) -> dict[str, str]:
         """Claim types whose tool is missing on THIS machine, with the reason.
@@ -489,7 +484,7 @@ def verdict_for_clippy_claim(claim: Claim) -> Verdict:
     lints = LINTS_BY_CLAIM[claim.claim_type]
     diagnostics = run_clippy(claim.file, lints)
     try:
-        span = ts.enclosing_span(claim.file, claim.line, LANGUAGE, FUNCTION_TYPES)
+        span = rust_enclosing_span(claim.file, claim.line)
     except Exception:  # noqa: BLE001 (any parser failure means no span, which escalates)
         span = None
     return verdict_for_clippy(claim, diagnostics, lints, span)

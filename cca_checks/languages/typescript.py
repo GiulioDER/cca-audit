@@ -8,6 +8,8 @@ Grammar attributes in the installed tree-sitter-typescript 0.23 are
 
 from .. import treesitter as ts
 from ..claim import Claim, Verdict, make_verdict
+from ..scope import EXTENSIONS, grammar_for, typescript_enclosing_span
+from ..scope import TYPESCRIPT_FUNCTION_TYPES as FUNCTION_TYPES
 from ..toolpath import tool_unavailable_reason
 from ..tsc_check import (
     CODES_BY_CLAIM,
@@ -16,24 +18,6 @@ from ..tsc_check import (
     unsupported_typescript,
     verdict_for_tsc,
 )
-
-#: Node types that open a function scope. Arrow functions and methods are included
-#: because most TypeScript is written with them, and a missing type would fall back
-#: to the whole file, which is the wide answer.
-FUNCTION_TYPES = frozenset({
-    "function_declaration", "function_expression", "arrow_function",
-    "method_definition", "generator_function_declaration", "generator_function",
-})
-
-
-def grammar_for(path: str) -> str:
-    """`.tsx` needs the tsx grammar: plain TypeScript parses `<div>` as a cast."""
-    return "tsx" if path.lower().endswith(".tsx") else "typescript"
-
-
-def typescript_enclosing_span(path: str, line_1based: int) -> tuple[int, int]:
-    return ts.enclosing_span(path, line_1based, grammar_for(path), FUNCTION_TYPES)
-
 
 #: Node type suffixes that end the walk up to the statement holding a function. A
 #: `_definition` is a class member (a method, or a field holding an arrow); stopping
@@ -71,7 +55,7 @@ _DECLARATION_SUFFIXES = (".d.ts", ".d.mts", ".d.cts")
 
 class TypeScriptBackend:
     name = "typescript"
-    extensions = frozenset({".ts", ".tsx", ".mts", ".cts"})
+    extensions = EXTENSIONS["typescript"]
     claim_types = frozenset(CODES_BY_CLAIM)
 
     def enclosing_span(self, path: str, line_1based: int) -> tuple[int, int]:

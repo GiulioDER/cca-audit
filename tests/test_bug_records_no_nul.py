@@ -13,8 +13,8 @@ import json
 
 from cca_checks.bugs.anchors import Anchor
 from cca_checks.bugs.model import EVIDENCED, BugRow, memo_filename
-from cca_checks.bugs.records import LessonRow, rerender_all
-from cca_checks.bugs.store import append_annotations, write
+from cca_checks.bugs.records import LessonRow
+from cca_checks.bugs.store import append_annotations, rerender_all, write
 
 NUL = "\x00"
 ESCAPED = b"\\u0000"

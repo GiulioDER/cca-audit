@@ -22,6 +22,15 @@ agent, about to change it.
 claim type, auditor and pipeline layer. Start there to find what describes and what tests the
 thing you are changing.
 
+## Imports point down
+
+Every module of `cca_checks` has a rank in `docs/architecture_layers.toml`. A module imports its own
+rank or a lower one, never a higher one, and no imports form a cycle. An import inside a function
+counts. A new module needs a rank, and the exceptions listed there may only shrink. The hooks import
+the standard library only. Check with `python scripts/check_layers.py`;
+[`docs/architecture.md`](docs/architecture.md) says how to place a module and what to do when the
+check refuses an import.
+
 ## Three kinds of document
 
 - **Live** documents describe the code as it is: `README.md`, `CONTRIBUTING.md`, `SECURITY.md`,
@@ -87,7 +96,8 @@ pytest -q
 
 `scripts/check.py` names each gate and its result: lint (ruff), types (pyright), documents
 (`scripts/check_docs.py`), dead code (`scripts/check_dead_code.py`), dependencies (deptry),
-workflows (zizmor) and size (`scripts/check_size.py`). A gate whose tool is not installed did not run, and that fails the command.
+workflows (zizmor), layers (`scripts/check_layers.py`) and size (`scripts/check_size.py`). A gate
+whose tool is not installed did not run, and that fails the command.
 
 CI adds what needs the base branch or a full test run:
 
@@ -99,8 +109,9 @@ CI adds what needs the base branch or a full test run:
 - The exact set of tests that may skip on each system, in `tests/expected_skips.json`. A test that
   skips without being listed fails CI, and so does a listed test that runs.
 
-`pytest -q` includes `tests/test_check_docs.py`, `tests/test_feature_map.py` and
-`tests/test_code_size.py`, so a stale link, a missing banner, a new dash, an item missing from the
-feature map or code over its size limit fails CI. A test for a
+`pytest -q` includes `tests/test_check_docs.py`, `tests/test_feature_map.py`,
+`tests/test_code_size.py` and `tests/test_architecture_layers.py`, so a stale link, a missing banner,
+a new dash, an item missing from the feature map, code over its size limit or an import that points
+up fails CI. A test for a
 checker that needs semgrep, tsc or cargo skips when the tool is absent, so a green local run
 without them is weaker than it looks; `CONTRIBUTING.md` says how to install them.

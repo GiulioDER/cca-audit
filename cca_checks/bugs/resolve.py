@@ -30,8 +30,9 @@ from pathlib import Path
 from . import github
 from .forward import Merge, rows_and_skips
 from .ledgers import fix_number
-from .model import SHA40, SHA_LEN, BugRow, render_memo
+from .model import SHA40, SHA_LEN, BugRow
 from .pending import ABANDONED, PENDING, RECORDED, TMP_PREFIX
+from .records import render_memo
 from .store import LEDGER, bug_rows
 from .store import write as write_rows
 
@@ -275,7 +276,7 @@ def resolve(root: Path, *, write: bool, run: github.Runner | None = None,
         try:
             pairs, skipped = rows_and_skips(folder, merge, known_rows)
             for row, _ in pairs:  # a memo that cannot render must fail here, not mid-write
-                render_memo(row, stamp)
+                render_memo(row, modified=stamp)
         except Exception as exc:  # noqa: BLE001 (one bad record must not stop the others)
             report.incomplete.append(f"{folder.name}: {type(exc).__name__}: {exc}")
             _stale(report, folder, _meta(folder), "incomplete", now, stale_days)

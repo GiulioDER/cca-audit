@@ -55,6 +55,7 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 from .config import SUBSTRATE_DPS
+from .violation import PropertyViolation
 
 try:
     import mpmath
@@ -265,14 +266,9 @@ def assert_substrate_agrees(fn: Callable, args: Sequence) -> None:
     UNCERTAIN. The distinction is the whole safety property: a substrate that was
     never applied must not be able to produce agreement OR a confirmation.
     """
-    # Imported inside the function, not at module scope, to keep the dependency
-    # one-directional: properties.py imports this function at ITS module scope
-    # (the re-export at the bottom of that file), so a module-level
-    # `from .properties import PropertyViolation` here would close the cycle.
     # SUBSTRATE_TOL is read here rather than bound at import so that a test
     # reloading cca_checks.config changes this function's behaviour at call time.
     from .config import SUBSTRATE_TOL
-    from .properties import PropertyViolation
 
     if not callable(fn):
         raise ValueError(f"target must be callable, got {type(fn).__name__}")

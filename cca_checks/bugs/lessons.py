@@ -26,7 +26,8 @@ from .distill import (
     proposal_path,
 )
 from .model import BugRow
-from .records import LessonRow, RetractionRow, from_record, no_nul, read_ledger, to_record
+from .records import LessonRow, RetractionRow, from_record, no_nul, to_record
+from .store import read_ledger, write
 
 
 class Refused(ValueError):
@@ -113,8 +114,6 @@ def lesson_from(proposal: dict, rows: dict, *, by: str, on: str) -> LessonRow:
 def accept(root: Path, ref: str, *, by: str, on: str, modified: str) -> Written:
     """Append the lesson `ref` proposes to the ledger and write its memo; the ledger is
     otherwise only read. Refused when the lesson is already in the ledger."""
-    from .store import write
-
     proposal, path = load_proposal(root, ref)
     rows, skipped = read_ledger(root)
     if skipped:
@@ -137,8 +136,6 @@ def accept(root: Path, ref: str, *, by: str, on: str, modified: str) -> Written:
 def retract(root: Path, lesson_id: str, *, reason: str, by: str, on: str,
             modified: str) -> Written:
     """Append a `lesson_retraction` of `lesson_id`; a second retraction of it writes nothing."""
-    from .store import write
-
     rows, _ = read_ledger(root)
     target = rows.get(lesson_id)
     if not isinstance(target, LessonRow):
