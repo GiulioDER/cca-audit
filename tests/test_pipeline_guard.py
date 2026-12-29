@@ -36,6 +36,8 @@ def _load_guard():
 
 
 guard = _load_guard()
+#: The part that holds the walk's time, expansion and directory bounds, and reads them.
+shell = guard._load_part("cca_guard_shell")
 
 
 def _run(monkeypatch, cwd: pathlib.Path, command: str) -> int:
@@ -164,7 +166,8 @@ def test_guard_agrees_with_pipeline_state_across_a_matrix(tmp_path, tier, no_fix
 def _lonely_guard(tmp_path_factory, name):
     import shutil
     hooks = tmp_path_factory.mktemp("hooks")
-    shutil.copy(_GUARD_PATH, hooks / "cca_pipeline_guard.py")
+    for path in [_GUARD_PATH, *_GUARD_PATH.parent.glob("cca_guard_*.py")]:
+        shutil.copy(path, hooks)
     spec = importlib.util.spec_from_file_location(name, hooks / "cca_pipeline_guard.py")
     lonely = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(lonely)
@@ -209,7 +212,8 @@ def test_guard_refuses_when_the_core_raises_at_import_and_a_run_is_open(
     import sys
 
     hooks = tmp_path_factory.mktemp("hooks_boom")
-    shutil.copy(_GUARD_PATH, hooks / "cca_pipeline_guard.py")
+    for path in [_GUARD_PATH, *_GUARD_PATH.parent.glob("cca_guard_*.py")]:
+        shutil.copy(path, hooks)
     core_path = hooks / "cca_gate_core.py"
     core_path.write_text('raise RuntimeError("boom")' + chr(10), encoding="utf-8")
     ps.start("FAST", root=git_repo)
@@ -218,7 +222,7 @@ def test_guard_refuses_when_the_core_raises_at_import_and_a_run_is_open(
         input="git commit -m x", cwd=git_repo, capture_output=True, text=True,
     )
     assert proc.returncode == 2, proc.stderr
-    assert "could not be loaded" in proc.stderr
+    assert "cca_gate_core.py could not be loaded" in proc.stderr
 
 
 def test_guard_without_its_core_is_silent_when_no_run_is_open(
@@ -1262,7 +1266,7 @@ def test_the_walk_stops_at_its_deadline(monkeypatch, tmp_path):
     Red 2026-11-21: the guard before the L6 revision (no deadline); failed at the assert
     below ([tmp_path] == [None]).
     """
-    monkeypatch.setattr(guard, "_DEADLINE_S", -1, raising=False)
+    monkeypatch.setattr(shell, "_DEADLINE_S", -1)
     assert guard.commit_directories("git commit -m x", tmp_path) == [None]
 
 
@@ -1275,7 +1279,7 @@ def test_one_command_cannot_expand_past_the_budget(monkeypatch, tmp_path):
     Red 2026-11-21: the guard before the second L6 revision (no expansion budget); failed
     at the assert below (the known directory instead of [None]).
     """
-    monkeypatch.setattr(guard, "_MAX_EXPANDED", 5, raising=False)
+    monkeypatch.setattr(shell, "_MAX_EXPANDED", 5)
     assert guard.commit_directories("X=aaaa; cd $X$X$X; git commit -m x", tmp_path) == [None]
 
 
@@ -1920,7 +1924,7 @@ def test_an_expansion_past_its_bound_is_unknown(monkeypatch, tmp_path):
     parent, _ = _session_and_child(tmp_path)
     for n in range(10):
         (parent / f"d{n}").mkdir()
-    monkeypatch.setattr(guard, "_MAX_GLOB_ENTRIES", 3)
+    monkeypatch.setattr(shell, "_MAX_GLOB_ENTRIES", 3)
     assert guard.commit_directories("cd chil* && git commit -m x", parent) == [None]
 
 

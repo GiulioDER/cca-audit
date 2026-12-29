@@ -19,6 +19,7 @@ import sys
 from importlib import metadata
 
 from .installer import (
+    HOOK_FILES,
     default_codex_skills_root,
     default_opencode_config_dir,
     hook_snippet,
@@ -128,8 +129,7 @@ def main(argv: list[str] | None = None) -> int:
         # should install twice.
         print(hook_snippet(args.target))
         hooks_dir = pathlib.Path(args.target).resolve() / ".claude" / "hooks"
-        missing = [name for name in ("cca_pipeline_guard.py", "cca_stop_guard.py",
-                                     "cca_gate_core.py") if not (hooks_dir / name).is_file()]
+        missing = [name for name in HOOK_FILES if not (hooks_dir / name).is_file()]
         if missing:
             # A registered Stop hook whose script is absent exits 2 (python cannot open
             # it), which Claude Code reads as "do not stop": every turn end is refused.

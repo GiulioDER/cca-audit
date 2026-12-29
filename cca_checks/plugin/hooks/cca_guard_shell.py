@@ -124,6 +124,11 @@ class _Shell:
             return os.environ.get("HOME") or os.path.expanduser("~")
         return None
 
+    def _charge(self, characters: int) -> None:
+        self.expanded += characters
+        if self.expanded > _MAX_EXPANDED:
+            raise RuntimeError("command too complex to model")
+
     def _fields(self, word: _Word, state: tuple, split: bool = True) -> list[tuple[str, bool]]:
         """The fields `word` expands to, each `(text, unknown)`.
 
@@ -139,9 +144,7 @@ class _Shell:
         def flush():
             nonlocal text, chunks, unknown, started
             if started:
-                self.expanded += sum(map(len, text))
-                if self.expanded > _MAX_EXPANDED:
-                    raise RuntimeError("command too complex to model")
+                self._charge(sum(map(len, text)))
                 field = ("".join(text), unknown)
                 if split and not unknown and any(
                         active and any(c in chunk for c in "*?[") for chunk, active in chunks):
@@ -177,9 +180,7 @@ class _Shell:
                 continue
             # Charged before the split, which reads the whole value: a flush comes too late
             # to bound it.
-            self.expanded += len(value)
-            if self.expanded > _MAX_EXPANDED:
-                raise RuntimeError("command too complex to model")
+            self._charge(len(value))
             pieces = value.split()
             if value[:1].isspace():
                 flush()

@@ -28,7 +28,7 @@ directory (`<config>`):
 | `<config>/agents/cca-<role>.md` | the thirteen Claude Code agents as opencode subagents, plus `cca-fixer` (one fix each) and the hidden `cca-orchestrator` that `/audit-fix` runs as |
 | `<config>/plugins/cca-gate.ts` | the gate plugin |
 | `<config>/cca-audit/pipeline.md` | the canonical pipeline, which `/audit-fix` reads |
-| `<config>/cca-audit/hooks/` | Claude Code's guards, and `cca_opencode_gate.py`, which hands them what opencode does |
+| `<config>/cca-audit/hooks/` | Claude Code's guards (the commit guard is `cca_pipeline_guard.py` and its `cca_guard_*.py` parts), and `cca_opencode_gate.py`, which hands them what opencode does |
 
 A differing file already there is kept as `<name>.bak`. The plugin runs the guards with the
 Python that ran the installer; install again after moving cca-audit to another Python.

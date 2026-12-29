@@ -71,6 +71,46 @@ def _envs_before(names: list) -> list:
     return out
 
 
+def _env_long(fields: list, i: int, end: int, base: pathlib.Path | None,
+              expand) -> tuple[int, str | None] | None:
+    """env's long option at `fields[i]`: the index after it and its `--chdir` operand (None
+    for any other option). None when env's directory cannot be known from it."""
+    name, eq, value = fields[i][0][2:].partition("=")
+    matches = [o for o in _ENV_LONG if o.startswith(name)]
+    option = name if name in _ENV_LONG else (matches[0] if len(matches) == 1 else None)
+    if option is None:
+        return None
+    if option in _ENV_LONG_VALUE and not eq:
+        if i + 1 >= end:
+            return None
+        field = expand(fields[i + 1], base) if option == "chdir" else fields[i + 1]
+        value, i = field[0], i + 1
+        if field[1]:
+            return None
+    return i + 1, value if option == "chdir" else None
+
+
+def _env_short(fields: list, i: int, end: int, base: pathlib.Path | None,
+               expand) -> tuple[int, str | None] | None:
+    """`_env_long` for a cluster of short options, where `-C` is `--chdir`."""
+    letters = fields[i][0][1:]
+    for at, letter in enumerate(letters):
+        if letter in "i0v":
+            continue
+        if letter not in "uCS":
+            return None
+        value = letters[at + 1:]
+        if not value:
+            if i + 1 >= end:
+                return None
+            field = expand(fields[i + 1], base) if letter == "C" else fields[i + 1]
+            if field[1]:
+                return None
+            value, i = field[0], i + 1
+        return i + 1, value if letter == "C" else None
+    return i + 1, None
+
+
 def _env_directory(fields: list, directory: pathlib.Path | None, end: int,
                    envs: list, expand) -> pathlib.Path | None:
     """`directory` for `fields[end]` after the last `env` before it, parsed as GNU env does.
@@ -93,41 +133,13 @@ def _env_directory(fields: list, directory: pathlib.Path | None, end: int,
                 i += 1  # an assignment, `-` (same as -i) or the end of the options
                 continue
             break  # the command env runs
-        if text.startswith("--"):
-            name, eq, value = text[2:].partition("=")
-            matches = [o for o in _ENV_LONG if o.startswith(name)]
-            option = name if name in _ENV_LONG else (matches[0] if len(matches) == 1 else None)
-            if option is None:
-                return None
-            if option in _ENV_LONG_VALUE and not eq:
-                if i + 1 >= end:
-                    return None
-                field = expand(fields[i + 1], base) if option == "chdir" else fields[i + 1]
-                value, i = field[0], i + 1
-                if field[1]:
-                    return None
-            if option == "chdir":
-                directory = _join(directory, (value, False))
-            i += 1
-            continue
-        letters = text[1:]
-        for at, letter in enumerate(letters):
-            if letter in "i0v":
-                continue
-            if letter not in "uCS":
-                return None
-            value = letters[at + 1:]
-            if not value:
-                if i + 1 >= end:
-                    return None
-                field = expand(fields[i + 1], base) if letter == "C" else fields[i + 1]
-                if field[1]:
-                    return None
-                value, i = field[0], i + 1
-            if letter == "C":
-                directory = _join(directory, (value, False))
-            break
-        i += 1
+        read = _env_long if text.startswith("--") else _env_short
+        option = read(fields, i, end, base, expand)
+        if option is None:
+            return None
+        i, operand = option
+        if operand is not None:
+            directory = _join(directory, (operand, False))
     return directory
 
 

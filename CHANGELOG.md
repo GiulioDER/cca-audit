@@ -10,6 +10,13 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**The commit guard is now eight files.** `cca-audit install` and `install-opencode` copy seven
+`cca_guard_*.py` files beside `cca_pipeline_guard.py`, so that each can be read, tested and audited
+on its own. What the guard allows and refuses is the same, and `settings.json` needs no change:
+it still names `cca_pipeline_guard.py` alone. Install rather than copying that one file. Without
+one of its parts the guard cannot read a command, and while a run is open it refuses every command
+it cannot show to be harmless; a reinstall and `pipeline abort` still run.
+
 **Python DIFF audits can preview new Pyright diagnostics before Layer 1.** L5 can record an
 advisory comparison with the saved pre-fix tree. Both comparisons preserve the existing finding
 and fix gates. Pyright claim settlement now requires a valid process result and diagnostic envelope

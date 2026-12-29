@@ -168,6 +168,33 @@ def _glob_match(tokens: list, name: str, fold: bool) -> bool:
     return all(token == "*" for token in tokens[t:])
 
 
+def _components(pattern: list, ps: bool) -> tuple[list[list], list[str]]:
+    """`pattern` cut at its separators: the components and the separators."""
+    seps = "/\\" if ps else "/"
+    parts, joins = [[]], []
+    for ch, active in pattern:
+        if ch in seps:
+            joins.append(ch)
+            parts.append([])
+        else:
+            parts[-1].append((ch, active))
+    return parts, joins
+
+
+def _matching(entries, tokens: list, dots, ps: bool, charge):
+    """The names among the directory `entries` that `tokens` match, each entry charged. Without
+    `dots` a name starting with `.` does not match."""
+    for entry in entries:
+        charge(1)
+        if (not dots and entry.name.startswith(".")) \
+                or not _glob_match(tokens, entry.name, ps):
+            continue
+        if ps and getattr(entry.stat(follow_symlinks=False),
+                          "st_file_attributes", 0) & 2:
+            continue  # PowerShell's wildcard skips a hidden item
+        yield entry.name
+
+
 def _pathnames(pattern: list, base: pathlib.Path | None, ps: bool, budget: list) -> list[str]:
     """The paths `pattern` names from `base`, spelled as the shell spells them.
 
@@ -178,14 +205,7 @@ def _pathnames(pattern: list, base: pathlib.Path | None, ps: bool, budget: list)
     nothing without a directory `a*`. `budget[0]` counts down the entries read and the
     paths checked, so no pattern shape escapes the bound (PERF-001).
     """
-    seps = "/\\" if ps else "/"
-    parts, joins = [[]], []
-    for ch, active in pattern:
-        if ch in seps:
-            joins.append(ch)
-            parts.append([])
-        else:
-            parts[-1].append((ch, active))
+    parts, joins = _components(pattern, ps)
     patterns = [_glob_tokens(part, ps) for part in parts]
     if not any(patterns):
         return []
@@ -218,15 +238,8 @@ def _pathnames(pattern: list, base: pathlib.Path | None, ps: bool, budget: list)
         for p in lead:
             try:
                 with os.scandir(place(p)) as entries:
-                    for entry in entries:
-                        charge(1)
-                        if (not dots and entry.name.startswith(".")) \
-                                or not _glob_match(tokens, entry.name, ps):
-                            continue
-                        if ps and getattr(entry.stat(follow_symlinks=False),
-                                          "st_file_attributes", 0) & 2:
-                            continue  # PowerShell's wildcard skips a hidden item
-                        paths.append(p + entry.name)
+                    for name in _matching(entries, tokens, dots, ps, charge):
+                        paths.append(p + name)
             except OSError:
                 continue  # bash reads a directory it cannot list as holding no match
             if len(paths) > _MAX_GLOB_PATHS:

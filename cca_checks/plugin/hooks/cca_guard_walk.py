@@ -309,10 +309,10 @@ class _Walk(_Shell):
         kind = node[0]
         if kind not in _SEQUENCING:
             self._note_text(states, None, [])
-        if kind == "simple":
-            return self._simple(node, states)
-        if kind == "ps":
-            return self._ps(node, states)
+        own = {"simple": self._simple, "ps": self._ps, "if": self._if, "for": self._for,
+               "case": self._case}.get(kind)
+        if own is not None:
+            return own(node, states)
         if kind == "sub":
             out = self._scoped(lambda: self._list(node[1], states))
             statuses = {s for *_, s in out}
@@ -336,14 +336,8 @@ class _Walk(_Shell):
         if kind == "redir":
             self._subs(node[2], states)
             return self._command(node[1], states)
-        if kind == "if":
-            return self._if(node, states)
         if kind == "loop":
             return self._maybe(lambda: self._repeat(node[1], node[2], states, until=node[3]))
-        if kind == "for":
-            return self._for(node, states)
-        if kind == "case":
-            return self._case(node, states)
         if kind in ("arith", "cond"):
             self._subs(node[1], states)
             return _with(states, "?")
@@ -516,35 +510,45 @@ class _Walk(_Shell):
         if name == "local" and not self.locals:
             return {state[:3] + ("F",)}  # outside a function bash refuses it and assigns nothing
         if name in _DECLARATIONS:
-            flags = "".join(t[1:] for t, u in args if u or (t.startswith(("-", "+")) and t != "-"))
-            if "n" in flags or any(u and "=" not in t for t, u in args):
-                # A nameref (`-n`, or a word that may be it): `R=v` may write any name.
-                self._forget(permanent=True)
-            if name == "export" or "x" in flags:  # what a child shell will see
-                names = {t.partition("=")[0].rstrip("+") for t, u in args
-                         if not u and not t.startswith(("-", "+"))}
-                (self.exported_funcs if "f" in flags else self.exported).update(names)
-            for text, unknown in args:
-                key, eq, value = text.partition("=")
-                append = key.endswith("+")
-                key = key.rstrip("+")
-                if not (eq and _NAME.fullmatch(key)):
-                    continue
-                if name == "local":
-                    self.locals[-1].setdefault(key, self.vars.get(key, _MISSING))
-                if append:
-                    old = self._value(key, state)
-                    value = None if old is None or unknown else old + value
-                # With an option (-l, -u, -i, -a...) the stored value is transformed.
-                self._set(key, None if unknown or flags else value)
+            self._declare(name, args, state)
             return {state[:3] + ("S",)}
-        if name in ("source", "."):
-            self._forget()  # a file this guard cannot read runs in this shell
         if name in ("unset", "read", "mapfile", "readarray"):
             for text, unknown in args:
                 if not unknown and _NAME.fullmatch(text):
                     self._set(text, "" if name == "unset" else None)
             return {state[:3] + ("?",)}
+        self._note_effects(name, args)
+        self._programs(fields, state)
+        return {state[:3] + ("?",)}
+
+    def _declare(self, name: str | None, args: list, state: tuple) -> None:
+        """`export`, `declare` and the other declaration builtins, given `args`."""
+        flags = "".join(t[1:] for t, u in args if u or (t.startswith(("-", "+")) and t != "-"))
+        if "n" in flags or any(u and "=" not in t for t, u in args):
+            # A nameref (`-n`, or a word that may be it): `R=v` may write any name.
+            self._forget(permanent=True)
+        if name == "export" or "x" in flags:  # what a child shell will see
+            names = {t.partition("=")[0].rstrip("+") for t, u in args
+                     if not u and not t.startswith(("-", "+"))}
+            (self.exported_funcs if "f" in flags else self.exported).update(names)
+        for text, unknown in args:
+            key, eq, value = text.partition("=")
+            append = key.endswith("+")
+            key = key.rstrip("+")
+            if not (eq and _NAME.fullmatch(key)):
+                continue
+            if name == "local":
+                self.locals[-1].setdefault(key, self.vars.get(key, _MISSING))
+            if append:
+                old = self._value(key, state)
+                value = None if old is None or unknown else old + value
+            # With an option (-l, -u, -i, -a...) the stored value is transformed.
+            self._set(key, None if unknown or flags else value)
+
+    def _note_effects(self, name: str | None, args: list) -> None:
+        """What `source`, `printf -v`, `shopt`, `set` or an unknown program may have changed."""
+        if name in ("source", "."):
+            self._forget()  # a file this guard cannot read runs in this shell
         if name == "printf":
             for at, (text, _) in enumerate(args[:-1]):
                 if text == "-v" and not args[at + 1][1]:
@@ -555,8 +559,6 @@ class _Walk(_Shell):
             # nocaseglob, nullglob, dotglob, `set -f`, ...; and a program the walk cannot
             # name may be `set` or `shopt` (STAKES-003).
             self.globs_changed = True
-        self._programs(fields, state)
-        return {state[:3] + ("?",)}
 
     def _programs(self, fields: list, state: tuple, unknown_program: bool = True) -> None:
         """Record a `git commit` among `fields`, and walk any shell they start with a script."""

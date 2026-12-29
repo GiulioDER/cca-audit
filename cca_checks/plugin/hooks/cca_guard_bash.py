@@ -37,6 +37,28 @@ _Word = _words._Word
 _HIDES_A_COMMAND = (";", "&", "|", "`", "$(", "<(", ">(", "${")
 
 
+def _comment_end(text: str, i: int) -> int | None:
+    """Where the comment at `text[i]` ends, or None when it may hide a command."""
+    newline = text.find("\n", i)
+    comment = text[i:] if newline == -1 else text[i:newline]
+    # Bash keeps `#` literal in contexts this scanner does not model (extglob
+    # `@(#a|b)`, quotes nested in `${...}`). A comment can hide a command only on
+    # its own line, so refuse one that holds a separator or a substitution.
+    if any(token in comment for token in _HIDES_A_COMMAND):
+        return None
+    return len(text) if newline == -1 else newline
+
+
+def _separator(text: str, i: int) -> str | None:
+    """The separator at `text[i]`, named as a refusal names it; the `&` of `2>&1` is none."""
+    ch = text[i]
+    if ch == "&" and (text[i - 1:i] in ("<", ">") or text[i + 1:i + 2] == ">"):
+        return None
+    if ch in ";&|\n":
+        return "newline" if ch == "\n" else ch
+    return None
+
+
 def chained_with(command: str) -> str | None:
     """The first shell separator outside quotes in `command`, or None when it is lone.
 
@@ -89,21 +111,13 @@ def chained_with(command: str) -> str | None:
             word_start = False
             continue
         elif ch == "#" and word_start and not nest:
-            newline = text.find("\n", i)
-            comment = text[i:] if newline == -1 else text[i:newline]
-            # Bash keeps `#` literal in contexts this scanner does not model (extglob
-            # `@(#a|b)`, quotes nested in `${...}`). A comment can hide a command only on
-            # its own line, so refuse one that holds a separator or a substitution.
-            if any(token in comment for token in _HIDES_A_COMMAND):
+            end = _comment_end(text, i)
+            if end is None:
                 return "comment holding a command separator"
-            if newline == -1:
-                break
-            i = newline  # the newline that ends the comment is still a separator
+            i = end  # the newline that ends the comment is still a separator
             continue
-        elif ch == "&" and (text[i - 1:i] in ("<", ">") or text[i + 1:i + 2] == ">"):
-            pass
-        elif ch in ";&|\n":
-            return "newline" if ch == "\n" else ch
+        elif separator := _separator(text, i):
+            return separator
         word_start = quote is None and ch in " \t()"
         i += 1
     return "unterminated quote" if quote else None
@@ -167,6 +181,8 @@ _CASE_ENDS = frozenset({";;", ";&", ";;&"})
 _ALWAYS_STOP = frozenset({")"}) | _CASE_ENDS
 _WORD_END = " \t\n;&|()<>"
 _QUOTING_MODES = ("word", "brace", "bracket", "arith", "group")
+#: What opens and closes each mode of `_Bash._parts` that has a delimiter.
+_DELIMITERS = {"dq": '"', "brace": "{}", "bracket": "[]", "arith": "()", "group": "()"}
 
 
 class _Bash:
@@ -265,6 +281,7 @@ class _Bash:
         """Read the parts of `word` in `mode`: word, dq, brace, arith, group or heredoc."""
         s = self.s
         quoted = mode in ("dq", "heredoc")
+        delimiters = _DELIMITERS.get(mode, "")
         depth = 0
         begin = self.i
         while self.i < len(s):
@@ -277,52 +294,15 @@ class _Bash:
                 if c == "(" and self._glob_group(word):
                     continue
                 return
-            if mode == "dq" and c == '"':
-                self.i += 1
-                return
-            if mode == "brace" and c in "{}":
-                if c == "}" and depth == 0:
-                    self.i += 1
+            if c in delimiters:
+                depth = self._delimiter(mode, c, depth, begin)
+                if depth < 0:
                     return
-                depth += 1 if c == "{" else -1
-            if mode == "bracket" and c in "[]":
-                if c == "]" and depth == 0:
-                    self.i += 1
-                    return
-                depth += 1 if c == "[" else -1
-            if mode in ("arith", "group") and c in "()":
-                if c == "(":
-                    depth += 1
-                elif depth:
-                    depth -= 1
-                elif mode == "group":
-                    self.i += 1
-                    return
-                elif s.startswith("))", self.i):
-                    self.i += 2
-                    self.arith_spans.append((begin, self.i))
-                    return
-                else:
-                    raise _ArithIsCommand()
             if c == "\\":
-                nxt = s[self.i + 1:self.i + 2]
-                if nxt == "\n":
-                    self.i += 2
-                    continue
-                if mode in _QUOTING_MODES or (mode == "dq" and nxt and nxt in '$`"\\') or (
-                        mode == "heredoc" and nxt and nxt in "$`\\"):
-                    word.lit(nxt, True)
-                    self.i += 2
-                    continue
-                word.lit("\\", quoted)
-                self.i += 1
+                self._backslash(word, mode, quoted)
                 continue
             if c == "'" and mode in _QUOTING_MODES:
-                end = s.find("'", self.i + 1)
-                if end < 0:
-                    raise _Unparsed("unterminated single quote")
-                word.lit(s[self.i + 1:end], True)
-                self.i = end + 1
+                self._single(word)
                 continue
             if c == '"' and mode in _QUOTING_MODES:
                 self.i += 1
@@ -346,6 +326,42 @@ class _Bash:
             self.i += 1
         if mode in ("dq", "brace", "bracket", "arith", "group"):
             raise _Unparsed(f"unterminated {mode}")
+
+    def _delimiter(self, mode: str, c: str, depth: int, begin: int) -> int:
+        """The nesting depth after the delimiter `c`; below zero when it closed `mode`, and
+        then it has been read."""
+        if c in "{[(":
+            return depth + 1
+        if depth:
+            return depth - 1
+        if mode == "arith":
+            if not self.s.startswith("))", self.i):
+                raise _ArithIsCommand()
+            self.i += 2
+            self.arith_spans.append((begin, self.i))
+        else:
+            self.i += 1
+        return -1
+
+    def _backslash(self, word: _Word, mode: str, quoted: bool) -> None:
+        nxt = self.s[self.i + 1:self.i + 2]
+        if nxt == "\n":
+            self.i += 2
+            return
+        if mode in _QUOTING_MODES or (mode == "dq" and nxt and nxt in '$`"\\') or (
+                mode == "heredoc" and nxt and nxt in "$`\\"):
+            word.lit(nxt, True)
+            self.i += 2
+            return
+        word.lit("\\", quoted)
+        self.i += 1
+
+    def _single(self, word: _Word) -> None:
+        end = self.s.find("'", self.i + 1)
+        if end < 0:
+            raise _Unparsed("unterminated single quote")
+        word.lit(self.s[self.i + 1:end], True)
+        self.i = end + 1
 
     def _glob_group(self, word: _Word) -> bool:
         """`@(a|b)` (extglob) or `x=(a b)` (array): a `(` bash keeps inside the word."""
