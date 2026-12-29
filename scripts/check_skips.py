@@ -6,7 +6,7 @@ and why. A skip outside the list fails, and so does a listed test that did not s
 list cannot go stale.
 
     pytest -q --junitxml=report.xml
-    python scripts/check_skips.py report.xml [--platform linux]
+    python scripts/check_skips.py report.xml [more reports of the same run] [--platform linux]
 """
 
 from __future__ import annotations
@@ -40,11 +40,11 @@ def problems(actual: dict[str, str], expected: dict[str, str]) -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
-    parser.add_argument("report", type=Path)
+    parser.add_argument("reports", type=Path, nargs="+")
     parser.add_argument("--platform", default=sys.platform)
     args = parser.parse_args(argv)
     expected = json.loads(EXPECTED.read_text(encoding="utf-8"))[args.platform]
-    actual = skipped(args.report)
+    actual = {test: why for report in args.reports for test, why in skipped(report).items()}
     found = problems(actual, expected)
     print(f"{len(actual)} skipped, {len(expected)} expected on {args.platform}")
     for line in found:

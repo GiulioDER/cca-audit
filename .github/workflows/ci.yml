@@ -89,9 +89,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: python scripts/check_skips.py report.xml
 
-  windows:
-    # The commit guard and the Stop hook run on their users' Windows machines.
+  windows-tests:
+    # The commit guard and the Stop hook run on their users' Windows machines. Starting a
+    # process is slow there, so three jobs each run a third of the suite.
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -118,14 +123,38 @@ jobs:
 
       - name: Test
         env:
-          # The tests make thousands of small git repositories, and C: is the slow drive.
-          TEMP: ${{ runner.temp }}
-          TMP: ${{ runner.temp }}
-        run: pytest -q -n 4 --junitxml=report.xml --durations=40
+          CCA_TEST_SHARD: ${{ matrix.shard }}/3
+        run: pytest -q -n 4 --junitxml=report-${{ matrix.shard }}.xml
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: windows-report-${{ matrix.shard }}
+          path: report-${{ matrix.shard }}.xml
+
+  windows:
+    # The one Windows job to require. It runs even when a third failed, and then fails: a
+    # skipped job would count as passed.
+    needs: windows-tests
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every third passed
+        env:
+          RESULT: ${{ needs.windows-tests.result }}
+        run: test "$RESULT" = success
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: windows-report-*
+          merge-multiple: true
 
       - name: Only the listed tests may skip
-        if: ${{ !cancelled() }}
-        run: python scripts/check_skips.py report.xml
+        run: python3 scripts/check_skips.py --platform win32 report-1.xml report-2.xml report-3.xml
 
   checks:
     # Every fast gate, through the command a contributor runs before a push.

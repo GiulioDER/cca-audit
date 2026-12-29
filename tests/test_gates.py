@@ -13,6 +13,10 @@ Red proof, 2026-12-29, each a mutation of the script restored after:
 - `check_dead_code.unused` without `tests` in the scan reported `used` too, and with nothing
   in REPORTED reported nothing: `test_dead_code_is_reported_unless_a_test_uses_it` failed on
   its comparison both times.
+- `check_skips.main` reading only the first report:
+  `test_the_reports_of_one_run_are_read_together` failed, `assert 1 == 0`.
+- `conftest.in_shard` comparing with `index` instead of `index - 1`:
+  `test_the_shards_run_every_test_exactly_once` failed, some tests ran in no shard.
 """
 
 import importlib.util
@@ -21,6 +25,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from conftest import in_shard
 
 _ROOT = Path(__file__).resolve().parents[1]
 
@@ -92,6 +97,28 @@ def test_only_the_listed_tests_may_skip(tmp_path, monkeypatch, capsys, listed, c
     monkeypatch.setattr(check_skips, "EXPECTED", expected)
     assert check_skips.main([str(report), "--platform", "linux"]) == code
     assert said in capsys.readouterr().out
+
+
+def test_the_reports_of_one_run_are_read_together(tmp_path, monkeypatch):
+    """Each Windows job reports a third of the suite, so no single report has every skip."""
+    names = []
+    for test in ("test_one", "test_two"):
+        names.append(tmp_path / f"{test}.xml")
+        names[-1].write_text(
+            f'<testsuite><testcase classname="tests.test_a" name="{test}">'
+            '<skipped type="pytest.skip" message=""/></testcase></testsuite>', encoding="utf-8")
+    expected = tmp_path / "expected.json"
+    expected.write_text(json.dumps(
+        {"win32": {"tests.test_a::test_one": "", "tests.test_a::test_two": ""}}), encoding="utf-8")
+    monkeypatch.setattr(check_skips, "EXPECTED", expected)
+    assert check_skips.main(["--platform", "win32", *map(str, names)]) == 0
+    assert check_skips.main(["--platform", "win32", str(names[0])]) == 1
+
+
+def test_the_shards_run_every_test_exactly_once():
+    nodeids = [f"tests/test_x.py::test_{n}" for n in range(300)]
+    runs = [sum(in_shard(nodeid, f"{i}/3") for i in (1, 2, 3)) for nodeid in nodeids]
+    assert runs == [1] * len(nodeids)
 
 
 def test_dead_code_is_reported_unless_a_test_uses_it(tmp_path):

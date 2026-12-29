@@ -15,10 +15,25 @@ import shutil
 import subprocess
 import tempfile
 import uuid
+import zlib
 
 import pytest
 
 _HOOKS = pathlib.Path(__file__).resolve().parents[1] / "cca_checks" / "plugin" / "hooks"
+
+
+def in_shard(nodeid: str, shard: str) -> bool:
+    """Whether `shard`, "1/3" for the first of three, runs the test `nodeid`."""
+    index, count = map(int, shard.split("/"))
+    return zlib.crc32(nodeid.encode()) % count == index - 1
+
+
+def pytest_collection_modifyitems(config, items):
+    """Keep one shard of the suite when CCA_TEST_SHARD names one, as the Windows jobs do."""
+    shard = os.environ.get("CCA_TEST_SHARD")
+    if shard:
+        config.hook.pytest_deselected(items=[i for i in items if not in_shard(i.nodeid, shard)])
+        items[:] = [i for i in items if in_shard(i.nodeid, shard)]
 
 
 @pytest.fixture(autouse=True)

@@ -129,6 +129,17 @@ def test_ci_runs_the_command_contributors_run():
     assert "run: python scripts/check.py" in _ci_text()
 
 
+def test_the_windows_jobs_cover_every_shard():
+    """A shard count that differs from the matrix would leave tests no job runs.
+
+    Red proof, 2026-12-29: the matrix cut to `[1, 2]`; the last assertion failed."""
+    ci = _ci_text()
+    matrix = re.search(r"shard: \[([\d, ]+)\]", ci)
+    count = re.search(r"CCA_TEST_SHARD: \$\{\{ matrix\.shard \}\}/(\d+)", ci)
+    assert matrix and count
+    assert [int(n) for n in matrix[1].split(",")] == list(range(1, int(count[1]) + 1))
+
+
 def test_every_broad_except_marker_gives_its_reason():
     """ruff accepts a bare BLE001 marker; the project does not.
 
