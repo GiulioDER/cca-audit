@@ -60,6 +60,40 @@ python -m cca_checks capabilities --file src/engine.rs
 adjudication. A claim type under `unavailable` is one whose tool is missing *here*: install it, or
 expect those findings to escalate. Adding a language is documented in [extending.md](extending.md).
 
+### Pyright advisory comparisons
+
+For a Python DIFF audit, `pipeline start --pyright-file <path>` takes one repository-relative
+argument per selected Python file. A spelling that differs in case or canonical Unicode
+normalization selects the changed Git path when both spellings refer to the same file in the
+checkout. The receipt uses Git's spelling and reports ambiguous matches as unavailable.
+Discovery records `pyright-discovery.json` in the run directory before L1.
+For a DIFF fix, add `--pyright-advisory` to `pipeline record L5` to compare the saved pre-fix tree
+and the current fix tree. Each attempt writes a separate `pyright-l5-<id>.json` in the run directory.
+The L5 entry stores its receipt path in `pyright_advisory.receipt`. Both comparisons are advisory.
+The normal verification and test gates decide which findings can be fixed and which fixes can land.
+
+The pilot analyzes changed `.py` and `.pyi` entry points with a CCA-owned standard profile and
+the interpreter that launched CCA. It reads a bounded snapshot of Python source and stubs from
+Git for import context, with the snapshot root and `src` on the search path. It covers up to 32
+entry points and up to 3,000 Python blobs or 32 MiB of Python source per snapshot. Each analysis
+uses the smaller of the configured timeout and 30 seconds. Project Pyright configuration, generated
+artifacts outside the Git snapshots, and unchanged caller entry points are outside this profile.
+An unresolved import, inline directive, partial response or missing tool is visible in the receipt.
+If two Python paths resolve to the same snapshot file, the receipt reports the comparison as
+unavailable before Pyright runs. On Windows, snapshot preflight refuses reserved file and directory
+names before materializing Python source. [Windows naming rules](https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file)
+On Windows, use a native Pyright launcher. CCA reports batch launchers as unavailable in
+`capabilities` and advisory comparisons, and claim verification escalates.
+The pilot matches pre-existing diagnostics by rule, message and source span on corresponding
+unchanged lines in a Git diff that uses Python line endings, including shifts and Git-detected
+renames. Source spans follow physical Python lines even when a string contains a Unicode
+separator. Point checks and advisory anchors both exclude a diagnostic's terminal line when its
+range ends at column zero on a later line. An identical diagnostic at a different site is reported
+as new. A changed diagnostic message or span may need human review.
+
+The receipt's `anchor` shows the first 200 characters of the source span. `anchor_sha256`
+identifies the full span for matching, including any text after the preview.
+
 ### Installing the tools
 
 | extra | pulls in | enables |

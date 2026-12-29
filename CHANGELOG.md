@@ -10,6 +10,42 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**Python DIFF audits can preview new Pyright diagnostics before Layer 1.** L5 can record an
+advisory comparison with the saved pre-fix tree. Both comparisons preserve the existing finding
+and fix gates. Pyright claim settlement now requires a valid process result and diagnostic envelope
+before analyzer silence can support refutation.
+
+**Pyright checks refuse Windows batch launchers.** Capabilities and advisory comparisons report
+the launcher as unavailable. Claim verification escalates to keep audited paths out of shell
+argument parsing.
+
+**Pyright receipts report identical new errors at different source sites.** Fixing an error in one
+function can no longer hide the same error introduced in another. An unchanged diagnostic still
+matches when its lines shift or Git detects that its file was renamed, including in files that use
+standalone carriage returns as line endings.
+
+**Pyright diagnostic anchors preserve Unicode separators in strings.** An unchanged diagnostic
+keeps its source match when an earlier string gains a Unicode line separator.
+
+**Pyright discovery recognizes case and Unicode spelling variants.** A selection that differs in
+case or canonical Unicode normalization is scanned once under its Git spelling when both paths
+refer to the same changed file in the checkout.
+
+**L5 keeps each Pyright advisory receipt separately.** If a repeat L5 attempt is interrupted,
+its predecessor still points to the receipt for its own comparison.
+
+**Pyright advisory comparisons refuse snapshot file collisions.** If the filesystem maps two
+Python paths to the same file, discovery and L5 report the comparison as unavailable.
+
+**Pyright point checks respect multiline diagnostic endpoints.** A diagnostic that ends at column
+zero on a later line covers only the preceding lines, consistent with advisory receipts.
+
+**Pyright receipts limit diagnostic source previews.** Each anchor shows up to 200 characters,
+and matching still accounts for the complete source span.
+
+**Pyright advisory snapshots reject reserved Windows path components.** The comparison reports
+unavailable when a Python source path contains a reserved file or directory name.
+
 **Filesystem containment fixes have their own proof in STANDARD and DEEP.** The checker requires
 an excluded request and a separate allowed control through the real entry point under two OS user
 identities. The architect verifies the test evidence. Caller-dependent permissions keep the

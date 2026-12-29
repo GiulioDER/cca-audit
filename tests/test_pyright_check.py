@@ -1,7 +1,12 @@
+import json
 import subprocess
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
+from cca_checks import pyright_check, toolpath
+from cca_checks.__main__ import main
 from cca_checks.claim import Claim
 from cca_checks.pyright_check import (
     DEFINEDNESS_RULES,
@@ -51,6 +56,35 @@ def test_matching_rule_at_line_confirms():
     assert v.source == "pyright"
     assert "reportUndefinedVariable" in v.evidence
     assert "is not defined" in v.evidence
+
+
+@pytest.mark.parametrize(("end_line", "end_col", "cited_line", "expected"), [
+    (2, 0, 3, "UNCERTAIN"),
+    (2, 1, 3, "CONFIRMED"),
+    (2, 0, 2, "CONFIRMED"),
+    (1, 0, 2, "CONFIRMED"),
+    (2, None, 3, "CONFIRMED"),
+], ids=["zero-column-end", "positive-column-end", "covered-line", "empty-range", "legacy-end"])
+def test_claim_verdict_uses_end_exclusive_diagnostic_lines(
+    tmp_path, end_line, end_col, cited_line, expected,
+):
+    """At 64823d43 the excluded terminal line returned CONFIRMED where UNCERTAIN was expected."""
+    src = tmp_path / "multiline.py"
+    src.write_text("def f():\n    value = 1\n    return value\n", encoding="utf-8")
+    end = {"line": end_line}
+    if end_col is not None:
+        end["character"] = end_col
+    diagnostic = {
+        "range": {"start": {"line": 1, "character": 0}, "end": end},
+        "rule": "reportUndefinedVariable",
+        "message": "fixture",
+    }
+    verdict = verdict_for_claim(
+        Claim("F-1", str(src), cited_line, "definedness"), [diagnostic], DEFINEDNESS_RULES,
+    )
+    assert verdict.verdict == expected
+    if expected == "UNCERTAIN":
+        assert "enclosing scope" in verdict.evidence
 
 
 def test_matching_rule_on_a_different_line_does_not_confirm():
@@ -148,14 +182,47 @@ def test_every_type_rule_confirms_a_type_claim(rule):
 # never be read as "ran clean" -- that silence is what licenses a FALSE_POSITIVE) ---
 
 class FakeCompletedProcess:
-    def __init__(self, stdout):
+    def __init__(self, stdout, returncode=0):
         self.stdout = stdout
+        self.returncode = returncode
 
 
-def _patch_run(monkeypatch, stdout):
+def _patch_run(monkeypatch, stdout, returncode=0):
     monkeypatch.setattr(
-        subprocess, "run", lambda *a, **k: FakeCompletedProcess(stdout)
+        subprocess, "run", lambda *a, **k: FakeCompletedProcess(stdout, returncode)
     )
+
+
+def _clean_payload():
+    return {"version": "1.1.411", "summary": {"filesAnalyzed": 1, "errorCount": 0,
+            "warningCount": 0, "informationCount": 0}, "generalDiagnostics": []}
+
+
+def test_windows_batch_launcher_leaves_claim_uncertain(monkeypatch, capsys, tmp_path):
+    """At 0b3fe19 the false positive verdict failed the uncertain assertion."""
+    monkeypatch.setattr(toolpath, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(pyright_check, "resolve_tool", lambda *_: str(tmp_path / "pyright.BaT"))
+    process = Mock(return_value=FakeCompletedProcess(json.dumps(_clean_payload())))
+    monkeypatch.setattr(subprocess, "run", process)
+
+    assert main(["check", "--file", "svc.py", "--line", "7", "--claim-type", "definedness",
+                 "--finding-id", "F-1"]) == 0
+    assert json.loads(capsys.readouterr().out)["verdict"] == "UNCERTAIN"
+    process.assert_not_called()
+
+
+@pytest.mark.parametrize(("payload", "code"), [
+    ([], 0),
+    ({"version": "1.1.411", "summary": {"filesAnalyzed": 1}}, 0),
+    (_clean_payload(), 2),
+], ids=["non-object", "missing-diagnostics", "tool-failure"])
+def test_invalid_pyright_response_leaves_claim_uncertain(monkeypatch, capsys, payload, code):
+    """At v0.21.0 the first case raised AttributeError and the other two refuted F-1."""
+    monkeypatch.setattr("cca_checks.pyright_check.resolve_tool", lambda *a: "pyright")
+    _patch_run(monkeypatch, json.dumps(payload), code)
+    assert main(["check", "--file", "svc.py", "--line", "7", "--claim-type", "definedness",
+                 "--finding-id", "F-1"]) == 0
+    assert json.loads(capsys.readouterr().out)["verdict"] == "UNCERTAIN"
 
 
 def test_run_pyright_returns_none_on_empty_stdout(monkeypatch):
@@ -185,7 +252,7 @@ def test_run_pyright_returns_none_when_summary_missing(monkeypatch):
 def test_run_pyright_returns_empty_list_when_genuinely_clean(monkeypatch):
     import json as _json
     _patch_run(monkeypatch, _json.dumps(
-        {"summary": {"filesAnalyzed": 1}, "generalDiagnostics": []}
+        _clean_payload()
     ))
     result = run_pyright("whatever.py")
     assert result == []
@@ -258,7 +325,7 @@ def test_run_pyright_still_returns_empty_list_with_valid_payload(monkeypatch):
     """Verify that valid payloads still work as expected."""
     import json as _json
     _patch_run(monkeypatch, _json.dumps(
-        {"summary": {"filesAnalyzed": 1}, "generalDiagnostics": []}
+        _clean_payload()
     ))
     result = run_pyright("whatever.py")
     assert result == []

@@ -19,6 +19,8 @@ test_clippy_check.py, which exercise a real toolchain in CI.
 """
 import os
 import subprocess
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -152,6 +154,19 @@ def test_a_tool_that_runs_cleanly_is_available(monkeypatch):
     monkeypatch.setattr(subprocess, "run",
                         lambda *a, **k: subprocess.CompletedProcess(a, 0, "1.2.3", ""))
     assert tool_unavailable_reason("tool") is None
+
+
+def test_windows_pyright_batch_launcher_is_unavailable(monkeypatch, tmp_path):
+    """At 0b3fe19 the version probe returned None and failed the reason assertion."""
+    monkeypatch.setattr(toolpath, "sys", SimpleNamespace(platform="win32"), raising=False)
+    monkeypatch.setattr(toolpath, "resolve_tool", lambda *args: str(tmp_path / "pyright.CMD"))
+    process = Mock(return_value=subprocess.CompletedProcess([], 0, "1.2.3", ""))
+    monkeypatch.setattr(subprocess, "run", process)
+
+    reason = tool_unavailable_reason("pyright", str(tmp_path))
+
+    assert reason is not None and "batch launcher" in reason
+    process.assert_not_called()
 
 
 def test_a_tool_that_cannot_be_executed_is_unavailable(monkeypatch):

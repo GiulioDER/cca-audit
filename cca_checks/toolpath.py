@@ -19,6 +19,7 @@ import functools
 import os
 import shutil
 import subprocess
+import sys
 
 
 def _is_inside(path: str, root: str) -> bool:
@@ -78,6 +79,12 @@ def resolve_tool(name: str, cwd: str | None = None) -> str | None:
     return launch
 
 
+def is_windows_batch_launcher(exe: str) -> bool:
+    return sys.platform == "win32" and any(
+        path.lower().endswith((".bat", ".cmd")) for path in (exe, os.path.realpath(exe))
+    )
+
+
 #: How long a `--version` probe may take before the tool counts as unusable. A
 #: healthy analyzer answers in well under a second; anything that hangs here would
 #: hang the audit too, so a timeout IS an unavailability rather than a reason to
@@ -114,6 +121,8 @@ def tool_unavailable_reason(name: str, cwd: str | None = None) -> str | None:
     exe = resolve_tool(name, cwd)
     if exe is None:
         return f"{name} is not on PATH"
+    if name == "pyright" and is_windows_batch_launcher(exe):
+        return "Pyright requires a native launcher on Windows, but PATH resolves a batch launcher"
     try:
         proc = subprocess.run([exe, "--version"], capture_output=True, text=True,
                               encoding="utf-8", errors="replace",
