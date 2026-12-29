@@ -9,12 +9,9 @@
   "cca_checks/plugin/tools/cca_tautology_check.py": 1233
  },
  "function": {
-  "cca_checks/__main__.py::main": 97,
   "cca_checks/bugs/__main__.py::main": 198,
   "cca_checks/bugs/relink.py::relink": 100,
-  "cca_checks/clock_check.py::verdict_for_clock_leak": 91,
   "cca_checks/fixaudit.py::sibling_hits": 81,
-  "cca_checks/languages/rust.py::verdict_for_clock_leak": 108,
   "cca_checks/pipeline_cli.py::add_parser": 162,
   "cca_checks/pipeline_cli.py::run": 186,
   "cca_checks/pipeline_state.py::_check_counts": 94,
@@ -24,10 +21,7 @@
   "cca_checks/plugin/installer.py::install": 115,
   "cca_checks/plugin/installer.py::install_codex": 83,
   "cca_checks/plugin/tools/cca_tautology_check.py::main": 158,
-  "cca_checks/property_check.py::run_properties": 98,
-  "cca_checks/qwen_tests.py::main": 111,
-  "cca_checks/substrate.py::assert_substrate_agrees": 100,
-  "cca_checks/tsc_check.py::verdict_for_tsc": 119
+  "cca_checks/qwen_tests.py::main": 111
  },
  "complexity": {
   "cca_checks/bugs/__main__.py::main": 18,
@@ -37,10 +31,8 @@
   "cca_checks/bugs/recover_anchors.py::plan": 21,
   "cca_checks/bugs/relink.py::relink": 23,
   "cca_checks/bugs/resolve.py::resolve": 18,
-  "cca_checks/clock_check.py::verdict_for_clock_leak": 16,
   "cca_checks/fixaudit.py::parse_fix_diff": 16,
   "cca_checks/fixaudit.py::sibling_hits": 16,
-  "cca_checks/languages/rust.py::verdict_for_clock_leak": 18,
   "cca_checks/layer_outputs.py::l54_audit": 17,
   "cca_checks/pipeline_cli.py::run": 30,
   "cca_checks/pipeline_state.py::_check_counts": 16,
@@ -49,11 +41,9 @@
   "cca_checks/plugin/installer.py::install": 17,
   "cca_checks/plugin/tools/cca_scorecard.py::build": 17,
   "cca_checks/plugin/tools/cca_tautology_check.py::main": 29,
-  "cca_checks/pyright_check.py::parse_result": 17,
   "cca_checks/qwen_tests.py::_git_names": 20,
   "cca_checks/qwen_tests.py::_windows_snapshot_reader": 18,
   "cca_checks/qwen_tests.py::main": 24,
-  "cca_checks/qwen_tests.py::verify": 19,
-  "cca_checks/tsc_check.py::verdict_for_tsc": 24
+  "cca_checks/qwen_tests.py::verify": 19
  }
 }
