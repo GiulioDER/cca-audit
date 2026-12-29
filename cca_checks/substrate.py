@@ -229,7 +229,7 @@ def run_under_substrate(fn: Callable, args: Sequence,
             with _mpf_conversion_guard(fn) as losses:
                 try:
                     value = fn(*converted_args)
-                except Exception:
+                except Exception:  # noqa: BLE001 (the code under test may raise anything)
                     # An mpmath-specific failure is not evidence about the code under
                     # test, so it escalates rather than counting as a divergence.
                     return SubstrateResult(None, "raised")
@@ -253,7 +253,7 @@ def _same_replay_value(before: object, after: object) -> bool:
         return struct.pack("!d", before) == struct.pack("!d", after)
     try:
         equal = before == after
-    except Exception:
+    except Exception:  # noqa: BLE001 (a value's own __eq__ may raise anything)
         return False
     return equal if isinstance(equal, bool) else False
 

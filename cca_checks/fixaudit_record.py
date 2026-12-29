@@ -408,11 +408,6 @@ def _evaluate(root: pathlib.Path, state, audit: pathlib.Path | None
             keep, report)
 
 
-def record_reasons(root: pathlib.Path, state, audit: pathlib.Path | None = None) -> list[str]:
-    """Why L5.4 cannot be recorded now; empty when it can. Writes nothing."""
-    return _evaluate(root, state, audit)[0]
-
-
 def record(root: pathlib.Path, audit: pathlib.Path | None = None) -> list[str]:
     """Record L5.4 through the gate when every condition holds; otherwise return why not.
 
