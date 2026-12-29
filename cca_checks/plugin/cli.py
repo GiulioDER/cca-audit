@@ -20,6 +20,7 @@ from importlib import metadata
 
 from .installer import (
     HOOK_FILES,
+    InstallResult,
     default_codex_skills_root,
     default_opencode_config_dir,
     hook_snippet,
@@ -162,15 +163,21 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: Codex skill installation failed: {exc}", file=sys.stderr)
         return 1
 
+    _report_install(args.target, result, is_codex)
+    return 0
+
+
+def _report_install(target: str | None, result: InstallResult, is_codex: bool) -> None:
+    """Print what an install into Claude Code or Codex did, its warnings, and what to do next."""
     if is_codex:
         skills_root = (
             default_codex_skills_root()
-            if args.target is None
-            else args.target
+            if target is None
+            else target
         )
         print(f"Installed {result.installed} file(s) into {skills_root}/cca-audit/")
     else:
-        print(f"Installed {result.installed} file(s) into {args.target}/.claude/")
+        print(f"Installed {result.installed} file(s) into {target}/.claude/")
     if result.backed_up:
         print(
             f"  {result.backed_up} customized file(s) were replaced; "
@@ -187,7 +194,6 @@ def main(argv: list[str] | None = None) -> int:
     print("For the deterministic verification layer, also install:")
     print("    pip install 'cca-audit[verify]'  # pyright, pytest, hypothesis, mpmath, tree-sitter")
     print("    pipx install semgrep              # taint checks; deliberately not in [verify]")
-    return 0
 
 
 def _install_opencode(target: str | None) -> int:
