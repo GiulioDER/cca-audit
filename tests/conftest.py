@@ -230,15 +230,21 @@ PARKED_ATTEMPTS = [
 
 
 def append_ledger(repo, run_id, n, *, outcome_rows=0, outcome_result="fixed",
-                  verdict="CONFIRMED", attempts=None) -> None:
+                  verdict="CONFIRMED", attempts=None, ids=None) -> None:
     """`n` verdict rows (each `verdict`) and `outcome_rows` outcome rows for `run_id` in the
-    disposition ledger. L2.5 tallies the rows per verdict, so each must match its count. An
-    outcome row carries `attempts` when it is given."""
+    disposition ledger. L2.5 holds the rows to its file finding by finding, so they name the ids
+    `verdicts_output` gives: F-1, F-2, ... or those of `ids`, going on after the verdict rows
+    the run already has. An outcome row carries `attempts` when it is given."""
     path = pathlib.Path(repo) / ".claude" / "audits" / "AUDITOR_SCORECARD.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
+    held = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    first = sum(1 for row in map(json.loads, held)
+                if row["run_id"] == run_id and "verdict" in row)
     with path.open("a", encoding="utf-8") as fh:
         for i in range(n):
+            at = first + i
             fh.write(json.dumps({"run_id": run_id, "auditor": "cca-bug-auditor",
+                                 "finding_id": finding_id(at + 1) if ids is None else ids[at],
                                  "category": "x", "verdict": verdict,
                                  "fix_id": f"FIX-{i}"}) + "\n")
         for i in range(outcome_rows):

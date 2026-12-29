@@ -115,8 +115,9 @@ def _ledger(repo, run_id, rows):
     path = repo / ".claude" / "audits" / "AUDITOR_SCORECARD.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as fh:
-        for priority, verdict in rows:
-            fh.write(json.dumps({"run_id": run_id, "auditor": "a", "category": "c",
+        for n, (priority, verdict) in enumerate(rows, 1):
+            fh.write(json.dumps({"run_id": run_id, "finding_id": f"U{n:02d}",
+                                 "auditor": "a", "category": "c",
                                  "priority": priority, "verdict": verdict}) + "\n")
 
 

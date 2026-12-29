@@ -10,6 +10,14 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**`record L2.5` compares the disposition ledger with the L2.5 file finding by finding.** On STANDARD
+and DEEP it compared only the totals per verdict, so a finding could be dropped as a false positive
+while its ledger row said CONFIRMED, or while it had no row at all, when another finding made up the
+count. Each finding the file gives a verdict must now have exactly one row in
+`AUDITOR_SCORECARD.jsonl` for the run, with its `finding_id` and the same verdict. The refusal names
+each finding that has no row, more than one, a row the file does not account for, or another verdict
+there. The rows Step 2.5b describes already carry both fields, so their format is unchanged.
+
 ## [0.22.0] - 2026-12-29
 
 **Upgrade note: reinstall every client.** After `pip install -U cca-audit`, run `cca-audit install`,
