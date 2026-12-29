@@ -307,7 +307,7 @@ def _uncertain(claim: Claim, why: str) -> Verdict:
 
 
 def _refutation_blockers(root, uses: _Uses, macros, file: str) -> list[str]:
-    """Everything in the file that could have hidden a clock read from the scan."""
+    """Everything that could have hidden a clock read in the scope from the scan."""
     blockers = []
     if ts.has_error(root):
         blockers.append("the file did not parse cleanly, so the scan is partial")

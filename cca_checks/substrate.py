@@ -288,8 +288,8 @@ def _evaluate_both_substrates(fn: Callable, args: Sequence) -> tuple[Any, Any]:
     # importable, or that path could not have been reached at all. That
     # invariant lives across two functions and a dataclass field typed
     # `object | None`, which is invisible to a type checker looking at this
-    # function alone -- assert it locally so pyright can narrow both names for
-    # every access below, rather than suppressing the check.
+    # function alone -- assert it locally so pyright can narrow both names,
+    # rather than suppressing the check.
     assert mpmath is not None
     reference_value = result.value
     assert isinstance(reference_value, mpmath.mpf)
