@@ -371,6 +371,106 @@ def _in_span(lines: frozenset[int], span: tuple[int, int]) -> bool:
     return any(span[0] <= n <= span[1] for n in lines)
 
 
+def _confirmation_doubt(claim: Claim, result: TscResult, hit: TscDiagnostic,
+                        here: list[TscDiagnostic]) -> str | None:
+    """Why `hit` may be the machine's error rather than the code's, or None to confirm."""
+    where = f"{claim.file}:{claim.line}"
+    if claim.claim_type == "definedness":
+        # A missing type package can remove globals it declares, so the name may exist.
+        if any(d.code == MISSING_TYPE_PACKAGE for d in result.diagnostics):
+            return (f"TS{hit.code} @ {where} but the program has a TS2688 "
+                    f"(missing type definition file); escalated")
+        install = next((d for d in result.diagnostics if d.code in INSTALL_TYPES_CODES), None)
+        if install:
+            return (f"TS{hit.code} @ {where} but the program has a "
+                    f"TS{install.code} (install type definitions); escalated")
+        if result.types_incomplete:
+            names = ", ".join(result.missing_types) or "an unreadable package.json"
+            return (f"TS{hit.code} @ {where} but a declared type package is "
+                    f"not installed ({names}); escalated")
+    if claim.claim_type in ("type", "definedness"):
+        # An unresolved side-effect import may be what declares or augments the
+        # global this line reports on, so the error may be the machine's.
+        unresolved = next((d for d in here if d.code == UNRESOLVED_SIDE_EFFECT_IMPORT or (
+            d.code in UNRESOLVED_MODULE_CODES
+            and d.start_line in result.side_effect_import_lines)), None)
+        if unresolved:
+            return (f"TS{hit.code} @ {where} but {claim.file} has an "
+                    f"unresolved side-effect import (TS{unresolved.code} at "
+                    f"line {unresolved.start_line}); escalated")
+        if result.unresolved_package_side_effect_import:
+            return (f"TS{hit.code} @ {where} but the program has an "
+                    f"unresolved side-effect import of a package, which may "
+                    f"augment the global this line reports on; escalated")
+    return None
+
+
+def _claim_type_blind_spot(claim: Claim, result: TscResult, here: list[TscDiagnostic],
+                           span: tuple[int, int]) -> str | None:
+    """What stops tsc from reporting a defect of the claimed type in `span`, or None."""
+    where = f"{claim.file}:{claim.line}"
+    if claim.claim_type == "definedness":
+        if any(d.code in IMPORT_MEMBER_CODES for d in here):
+            return (f"{claim.file} imports a member its module does not export, "
+                    f"and uses of that name report nothing; escalated")
+        if _in_span(result.definite_assignment_lines, span):
+            # `let n!: number` tells the checker n is assigned, so TS2454 cannot fire.
+            return (f"the enclosing scope of {where} uses a name declared with "
+                    f"a definite assignment `!`; escalated")
+
+    if claim.claim_type == "nullability" and _in_span(result.subscript_lines, span):
+        # noUncheckedIndexedAccess is not forced, so an index access is never proven safe;
+        # the dereference may sit on another line of the scope than the one cited.
+        return (f"the enclosing scope of {where} holds an element access or "
+                f"index signature read, which tsc does not check for "
+                f"undefined here; escalated")
+
+    if claim.claim_type in ("type", "nullability"):
+        blind = [d for d in here if d.code in BLINDNESS_CODES and _overlaps(d, span)]
+        if blind or _in_span(result.any_lines, span) or _in_span(result.assertion_lines, span):
+            return (f"tsc may not see the real types in the enclosing scope "
+                    f"(lines {span[0]}-{span[1]}: any, assertion or implicit "
+                    f"any) @ {where}; escalated")
+    return None
+
+
+def _silence_doubt(claim: Claim, result: TscResult, here: list[TscDiagnostic],
+                   codes: frozenset[int], span: tuple[int, int],
+                   wide_span: tuple[int, int]) -> str | None:
+    """Why no diagnostic at the claim does not prove the code clean, or None to refute."""
+    where = f"{claim.file}:{claim.line}"
+    # An unlisted code counts too, so a sibling of the claimed defect escalates.
+    nearby = [d for d in here if (d.code in codes or _unlisted(d.code))
+              and _overlaps(d, wide_span)]
+    if nearby:
+        lines = ", ".join(sorted({str(d.start_line) for d in nearby}))
+        return (f"tsc reported no {claim.claim_type} diagnostic exactly at {where}, but did "
+                f"report one in the enclosing scope (lines {wide_span[0]}-"
+                f"{wide_span[1]}, at {lines}); the claim may be off by a line "
+                f"rather than false; escalated")
+
+    if any(d.file is None or (d.file == same_file_key(claim.file) and (
+            is_environment(d.code) or d.start_line is None or d.end_line is None))
+           for d in result.diagnostics):
+        # Includes diagnostics with no file, or no line in the claimed file: they cannot
+        # be placed, so silence at the claim is not proof. An unresolved import makes its
+        # bindings any.
+        return (f"tsc reported an environment or configuration diagnostic "
+                f"affecting {claim.file}; escalated")
+
+    blind = _claim_type_blind_spot(claim, result, here, span)
+    if blind is not None:
+        return blind
+
+    # Last, so a more specific reason (1192 is an import member error) speaks first.
+    syntax = next((d for d in here if is_syntactic(d.code) and d.start_line is not None), None)
+    if syntax:
+        return (f"tsc reported a TS1xxx syntax or grammar error (TS{syntax.code} "
+                f"at line {syntax.start_line}) in {claim.file}, so the file may "
+                f"not have been read as written; escalated")
+    return None
+
+
 def verdict_for_tsc(claim: Claim, result: TscResult | None, codes: frozenset[int],
                     span: tuple[int, int] | None, *,
                     wide_span: tuple[int, int] | None = None) -> Verdict:
@@ -396,33 +496,9 @@ def verdict_for_tsc(claim: Claim, result: TscResult | None, codes: frozenset[int
 
     hit = next((d for d in at_line if d.code in codes), None)
     if hit:
-        if claim.claim_type == "definedness":
-            # A missing type package can remove globals it declares, so the name may exist.
-            if any(d.code == MISSING_TYPE_PACKAGE for d in result.diagnostics):
-                return tsc("UNCERTAIN", f"TS{hit.code} @ {where} but the program has a TS2688 "
-                                        f"(missing type definition file); escalated")
-            install = next((d for d in result.diagnostics if d.code in INSTALL_TYPES_CODES), None)
-            if install:
-                return tsc("UNCERTAIN", f"TS{hit.code} @ {where} but the program has a "
-                                        f"TS{install.code} (install type definitions); escalated")
-            if result.types_incomplete:
-                names = ", ".join(result.missing_types) or "an unreadable package.json"
-                return tsc("UNCERTAIN", f"TS{hit.code} @ {where} but a declared type package is "
-                                        f"not installed ({names}); escalated")
-        if claim.claim_type in ("type", "definedness"):
-            # An unresolved side-effect import may be what declares or augments the
-            # global this line reports on, so the error may be the machine's.
-            unresolved = next((d for d in here if d.code == UNRESOLVED_SIDE_EFFECT_IMPORT or (
-                d.code in UNRESOLVED_MODULE_CODES
-                and d.start_line in result.side_effect_import_lines)), None)
-            if unresolved:
-                return tsc("UNCERTAIN", f"TS{hit.code} @ {where} but {claim.file} has an "
-                                        f"unresolved side-effect import (TS{unresolved.code} at "
-                                        f"line {unresolved.start_line}); escalated")
-            if result.unresolved_package_side_effect_import:
-                return tsc("UNCERTAIN", f"TS{hit.code} @ {where} but the program has an "
-                                        f"unresolved side-effect import of a package, which may "
-                                        f"augment the global this line reports on; escalated")
+        doubt = _confirmation_doubt(claim, result, hit, here)
+        if doubt is not None:
+            return tsc("UNCERTAIN", doubt)
         return tsc("CONFIRMED", f"tsc TS{hit.code} @ {where}: {hit.message}")
 
     if at_line:
@@ -439,56 +515,10 @@ def verdict_for_tsc(claim: Claim, result: TscResult | None, codes: frozenset[int
     if span is None or wide_span is None:
         return tsc("UNCERTAIN", f"no enclosing span for {where}; a refutation needs one")
 
-    label = claim.claim_type
-    # An unlisted code counts too, so a sibling of the claimed defect escalates.
-    nearby = [d for d in here if (d.code in codes or _unlisted(d.code))
-              and _overlaps(d, wide_span)]
-    if nearby:
-        lines = ", ".join(sorted({str(d.start_line) for d in nearby}))
-        return tsc("UNCERTAIN", f"tsc reported no {label} diagnostic exactly at {where}, but did "
-                                f"report one in the enclosing scope (lines {wide_span[0]}-"
-                                f"{wide_span[1]}, at {lines}); the claim may be off by a line "
-                                f"rather than false; escalated")
+    doubt = _silence_doubt(claim, result, here, codes, span, wide_span)
+    if doubt is not None:
+        return tsc("UNCERTAIN", doubt)
 
-    if any(d.file is None or (d.file == key and (
-            is_environment(d.code) or d.start_line is None or d.end_line is None))
-           for d in result.diagnostics):
-        # Includes diagnostics with no file, or no line in the claimed file: they cannot
-        # be placed, so silence at the claim is not proof. An unresolved import makes its
-        # bindings any.
-        return tsc("UNCERTAIN", f"tsc reported an environment or configuration diagnostic "
-                                f"affecting {claim.file}; escalated")
-
-    if claim.claim_type == "definedness":
-        if any(d.code in IMPORT_MEMBER_CODES for d in here):
-            return tsc("UNCERTAIN", f"{claim.file} imports a member its module does not export, "
-                                    f"and uses of that name report nothing; escalated")
-        if _in_span(result.definite_assignment_lines, span):
-            # `let n!: number` tells the checker n is assigned, so TS2454 cannot fire.
-            return tsc("UNCERTAIN", f"the enclosing scope of {where} uses a name declared with "
-                                    f"a definite assignment `!`; escalated")
-
-    if claim.claim_type == "nullability" and _in_span(result.subscript_lines, span):
-        # noUncheckedIndexedAccess is not forced, so an index access is never proven safe;
-        # the dereference may sit on another line of the scope than the one cited.
-        return tsc("UNCERTAIN", f"the enclosing scope of {where} holds an element access or "
-                                f"index signature read, which tsc does not check for "
-                                f"undefined here; escalated")
-
-    if claim.claim_type in ("type", "nullability"):
-        blind = [d for d in here if d.code in BLINDNESS_CODES and _overlaps(d, span)]
-        if blind or _in_span(result.any_lines, span) or _in_span(result.assertion_lines, span):
-            return tsc("UNCERTAIN", f"tsc may not see the real types in the enclosing scope "
-                                    f"(lines {span[0]}-{span[1]}: any, assertion or implicit "
-                                    f"any) @ {where}; escalated")
-
-    # Last, so a more specific reason (1192 is an import member error) speaks first.
-    syntax = next((d for d in here if is_syntactic(d.code) and d.start_line is not None), None)
-    if syntax:
-        return tsc("UNCERTAIN", f"tsc reported a TS1xxx syntax or grammar error (TS{syntax.code} "
-                                f"at line {syntax.start_line}) in {claim.file}, so the file may "
-                                f"not have been read as written; escalated")
-
-    return tsc("FALSE_POSITIVE", f"tsc: no {label} diagnostic (TS codes "
+    return tsc("FALSE_POSITIVE", f"tsc: no {claim.claim_type} diagnostic (TS codes "
                                  f"{', '.join(map(str, sorted(codes)))}) @ {where} or in lines "
                                  f"{span[0]}-{span[1]}")

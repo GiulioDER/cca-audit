@@ -221,20 +221,7 @@ def _run_tool(name: str, args: list[str]) -> int:
     return int(module.main(args))
 
 
-def main(argv=None) -> int:
-    argv = sys.argv[1:] if argv is None else list(argv)
-    if argv and argv[0] == "qwen-tests":
-        from .qwen_tests import main as qwen_main
-
-        return qwen_main(argv[1:])
-    if argv and argv[0] == "fixaudit":
-        from .fixaudit_record import main as fixaudit_main
-
-        return fixaudit_main(argv[1:])
-    if argv and argv[0] in _TOOLS:
-        # Before argparse, so every remaining word reaches the tool untouched, flags
-        # included (`--json`, `--record`, `--proof A=B`, `--help`).
-        return _run_tool(argv[0], argv[1:])
+def _build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="cca_checks")
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -286,8 +273,24 @@ def main(argv=None) -> int:
     fa = sub.add_parser("fixaudit", add_help=False,
                         help="the fix audit layer L5.4: check, journal, record")
     fa.add_argument("fixaudit_args", nargs=argparse.REMAINDER)
+    return p
 
-    a = p.parse_args(argv)
+
+def main(argv=None) -> int:
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv and argv[0] == "qwen-tests":
+        from .qwen_tests import main as qwen_main
+
+        return qwen_main(argv[1:])
+    if argv and argv[0] == "fixaudit":
+        from .fixaudit_record import main as fixaudit_main
+
+        return fixaudit_main(argv[1:])
+    if argv and argv[0] in _TOOLS:
+        # Before argparse, so every remaining word reaches the tool untouched, flags
+        # included (`--json`, `--record`, `--proof A=B`, `--help`).
+        return _run_tool(argv[0], argv[1:])
+    a = _build_parser().parse_args(argv)
     if a.cmd == "bugs":
         from .bugs.__main__ import main as bugs_main
 

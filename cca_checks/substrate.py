@@ -258,21 +258,11 @@ def _same_replay_value(before: object, after: object) -> bool:
     return equal if isinstance(equal, bool) else False
 
 
-def assert_substrate_agrees(fn: Callable, args: Sequence) -> None:
-    """float64 must agree with the high-precision reference to within SUBSTRATE_TOL.
+def _evaluate_both_substrates(fn: Callable, args: Sequence) -> tuple[Any, Any]:
+    """(float64 result, high-precision reference) for `fn(*args)`.
 
-    Raises PropertyViolation on divergence — a real defect in the code under test.
-    Raises ValueError when the check could not run, which `property_check` maps to
-    UNCERTAIN. The distinction is the whole safety property: a substrate that was
-    never applied must not be able to produce agreement OR a confirmation.
+    Raises ValueError when the replay differed or the reference could not be computed.
     """
-    # SUBSTRATE_TOL is read here rather than bound at import so that a test
-    # reloading cca_checks.config changes this function's behaviour at call time.
-    from .config import SUBSTRATE_TOL
-
-    if not callable(fn):
-        raise ValueError(f"target must be callable, got {type(fn).__name__}")
-
     observed_before = fn(*args)
     result = run_under_substrate(fn, args)
     # Deliberately run even when the reference failed. A stateful target must not
@@ -301,12 +291,32 @@ def assert_substrate_agrees(fn: Callable, args: Sequence) -> None:
     # function alone -- assert it locally so pyright can narrow both names for
     # every access below, rather than suppressing the check.
     assert mpmath is not None
-    observed = observed_before
     reference_value = result.value
     assert isinstance(reference_value, mpmath.mpf)
     # mpmath's runtime-generated context type is not statically narrowable in
     # current pyright releases. The runtime check above remains authoritative.
     reference = cast(Any, reference_value)
+    return observed_before, reference
+
+
+def assert_substrate_agrees(fn: Callable, args: Sequence) -> None:
+    """float64 must agree with the high-precision reference to within SUBSTRATE_TOL.
+
+    Raises PropertyViolation on divergence — a real defect in the code under test.
+    Raises ValueError when the check could not run, which `property_check` maps to
+    UNCERTAIN. The distinction is the whole safety property: a substrate that was
+    never applied must not be able to produce agreement OR a confirmation.
+    """
+    # SUBSTRATE_TOL is read here rather than bound at import so that a test
+    # reloading cca_checks.config changes this function's behaviour at call time.
+    from .config import SUBSTRATE_TOL
+
+    if not callable(fn):
+        raise ValueError(f"target must be callable, got {type(fn).__name__}")
+
+    observed, reference = _evaluate_both_substrates(fn, args)
+    # A reference value exists, so mpmath was importable: narrows it for the type checker.
+    assert mpmath is not None
 
     # Finiteness is checked SYMMETRICALLY, mirroring properties.py::_close. Checking
     # only `observed` (as this used to) is one-directional and wrong in both

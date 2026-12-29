@@ -302,6 +302,77 @@ def _enclosing_function(root, line: int):
     return best
 
 
+def _uncertain(claim: Claim, why: str) -> Verdict:
+    return make_verdict(claim.finding_id, "UNCERTAIN", why, "ast")
+
+
+def _refutation_blockers(root, uses: _Uses, macros, file: str) -> list[str]:
+    """Everything in the file that could have hidden a clock read from the scan."""
+    blockers = []
+    if ts.has_error(root):
+        blockers.append("the file did not parse cleanly, so the scan is partial")
+    if uses.star_import:
+        blockers.append("the file has a glob `use` from a time crate: an "
+                        "unqualified now() could resolve through it")
+    if macros:
+        blockers.append(f"macro invocation(s) in scope ({_fmt(macros, file)}) "
+                        f"whose expansion is not visible to a syntactic parser")
+    return blockers
+
+
+def _other_clock_evidence(mono, handles, file: str) -> list[str]:
+    """What the scope holds in place of a wall-clock call, and why it settles nothing."""
+    detail = []
+    if mono:
+        detail.append(f"monotonic source(s): {_fmt(mono, file)} -- un-injectable, "
+                      f"but normally correct for measuring durations")
+    if handles:
+        detail.append(f"clock function referenced without being called: "
+                      f"{_fmt(handles, file)} -- invocation time is not decidable here")
+    return detail
+
+
+def _verdict_on_injected_time(claim: Claim, scope, ev_clock: str, fields) -> Verdict:
+    """Settle a scope that reads the wall clock by what it does with injected time."""
+    params = _param_names(scope)
+    strong = [p for p in params if p in CLOCK_STRONG_PARAMS]
+    weak = [p for p in params if p in CLOCK_WEAK_PARAMS]
+
+    if not (strong or weak or fields):
+        return _uncertain(
+            claim,
+            f"tree-sitter: {ev_clock}, but the enclosing function takes no recognised "
+            f"injected-time parameter. The clock may still arrive via self, a static, "
+            f"or a caller -- absence of a parameter is not absence of injected time; "
+            f"adjudicate")
+
+    used = _referenced_names(scope)
+    dead = [p for p in strong if p not in used]
+
+    if dead:
+        return make_verdict(
+            claim.finding_id, "CONFIRMED",
+            f"tree-sitter: parameter {', '.join(repr(p) for p in dead)} is declared "
+            f"and NEVER referenced in the enclosing function (line "
+            f"{ts.line_span(scope)[0]}), while the body performs a {ev_clock}. The "
+            f"caller is offered injectable time and does not get it.", "ast")
+
+    live = [p for p in strong if p in used]
+    parts = []
+    if live:
+        parts.append(f"injected-time parameter {', '.join(repr(p) for p in live)} IS "
+                     f"used in the scope")
+    if weak:
+        parts.append(f"weak-signal parameter(s) {', '.join(repr(p) for p in weak)}")
+    if fields:
+        parts.append(f"clock field(s) {_fmt(fields, claim.file)}")
+    return _uncertain(
+        claim,
+        f"tree-sitter: {ev_clock} co-occurs with injected time ({'; '.join(parts)}). "
+        f"Co-occurrence is not a defect -- stamping an audit log with the real time "
+        f"while the logic runs on the injected clock is correct; adjudicate")
+
+
 def verdict_for_clock_leak(claim: Claim) -> Verdict:
     """Settle a Rust clock-leak claim from the syntax tree.
 
@@ -318,17 +389,14 @@ def verdict_for_clock_leak(claim: Claim) -> Verdict:
                       logic runs on `as_of`), not a defect.
     """
     import os
-    fid, file = claim.finding_id, claim.file
-
-    def uncertain(why: str) -> Verdict:
-        return make_verdict(fid, "UNCERTAIN", why, "ast")
+    file = claim.file
 
     try:
         root = ts.parse(file, LANGUAGE)
     except ts.GrammarUnavailable as exc:
-        return uncertain(f"{exc}; escalated")
+        return _uncertain(claim, f"{exc}; escalated")
     except OSError as exc:
-        return uncertain(f"could not read {file} ({exc.__class__.__name__}); escalated")
+        return _uncertain(claim, f"could not read {file} ({exc.__class__.__name__}); escalated")
 
     uses = _Uses(root)
     scope = _enclosing_function(root, claim.line)
@@ -341,77 +409,30 @@ def verdict_for_clock_leak(claim: Claim) -> Verdict:
 
     # --- refutation, held to "an absence the file could not have hidden" -------
     if not (wall or mono or handles):
-        blockers = []
-        if ts.has_error(root):
-            blockers.append("the file did not parse cleanly, so the scan is partial")
-        if uses.star_import:
-            blockers.append("the file has a glob `use` from a time crate: an "
-                            "unqualified now() could resolve through it")
-        if macros:
-            blockers.append(f"macro invocation(s) in scope ({_fmt(macros, file)}) "
-                            f"whose expansion is not visible to a syntactic parser")
+        blockers = _refutation_blockers(root, uses, macros, file)
         if blockers:
-            return uncertain(
+            return _uncertain(
+                claim,
                 f"no clock read found in the scope @ {where}, but absence is not "
                 f"provable here: " + "; ".join(blockers) + "; escalated")
         return make_verdict(
-            fid, "FALSE_POSITIVE",
+            claim.finding_id, "FALSE_POSITIVE",
             f"tree-sitter: no wall-clock or monotonic read in the enclosing scope "
             f"@ {where}; the finding's premise does not hold", "ast")
 
     if not wall:
-        detail = []
-        if mono:
-            detail.append(f"monotonic source(s): {_fmt(mono, file)} -- un-injectable, "
-                          f"but normally correct for measuring durations")
-        if handles:
-            detail.append(f"clock function referenced without being called: "
-                          f"{_fmt(handles, file)} -- invocation time is not decidable here")
-        return uncertain(f"tree-sitter: no wall-clock CALL in the scope @ {where}; " +
-                         "; ".join(detail) + "; adjudicate")
+        detail = _other_clock_evidence(mono, handles, file)
+        return _uncertain(claim, f"tree-sitter: no wall-clock CALL in the scope @ {where}; " +
+                          "; ".join(detail) + "; adjudicate")
 
     # --- a wall-clock read is present; is injected time also in play? ---------
     ev_clock = f"wall-clock read: {_fmt(wall, file)}"
     if scope is None:
-        return uncertain(f"tree-sitter: {ev_clock}, at item level -- there is no "
-                         f"parameter list to carry injected time, so this cannot be "
-                         f"settled here; adjudicate")
+        return _uncertain(claim, f"tree-sitter: {ev_clock}, at item level -- there is no "
+                                 f"parameter list to carry injected time, so this cannot "
+                                 f"be settled here; adjudicate")
 
-    params = _param_names(scope)
-    strong = [p for p in params if p in CLOCK_STRONG_PARAMS]
-    weak = [p for p in params if p in CLOCK_WEAK_PARAMS]
-
-    if not (strong or weak or fields):
-        return uncertain(
-            f"tree-sitter: {ev_clock}, but the enclosing function takes no recognised "
-            f"injected-time parameter. The clock may still arrive via self, a static, "
-            f"or a caller -- absence of a parameter is not absence of injected time; "
-            f"adjudicate")
-
-    used = _referenced_names(scope)
-    dead = [p for p in strong if p not in used]
-
-    if dead:
-        return make_verdict(
-            fid, "CONFIRMED",
-            f"tree-sitter: parameter {', '.join(repr(p) for p in dead)} is declared "
-            f"and NEVER referenced in the enclosing function (line "
-            f"{ts.line_span(scope)[0]}), while the body performs a {ev_clock}. The "
-            f"caller is offered injectable time and does not get it.", "ast")
-
-    live = [p for p in strong if p in used]
-    parts = []
-    if live:
-        parts.append(f"injected-time parameter {', '.join(repr(p) for p in live)} IS "
-                     f"used in the scope")
-    if weak:
-        parts.append(f"weak-signal parameter(s) {', '.join(repr(p) for p in weak)}")
-    if fields:
-        parts.append(f"clock field(s) {_fmt(fields, file)}")
-    return uncertain(
-        f"tree-sitter: {ev_clock} co-occurs with injected time ({'; '.join(parts)}). "
-        f"Co-occurrence is not a defect -- stamping an audit log with the real time "
-        f"while the logic runs on the injected clock is correct; adjudicate")
+    return _verdict_on_injected_time(claim, scope, ev_clock, fields)
 
 
 class RustBackend:

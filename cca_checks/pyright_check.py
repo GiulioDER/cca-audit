@@ -186,6 +186,29 @@ def _position(value: object) -> tuple[int, int] | None:
     return line, character
 
 
+def _is_complete_diagnostic(diagnostic: object) -> bool:
+    """Whether one diagnostic has every field a verdict reads, each of the right shape."""
+    if not isinstance(diagnostic, dict):
+        return False
+    file, message = diagnostic.get("file"), diagnostic.get("message")
+    if not isinstance(file, str) or not os.path.isabs(file) or "\0" in file:
+        return False
+    if not isinstance(message, str) or not message.strip():
+        return False
+    severity = diagnostic.get("severity")
+    if severity not in ("error", "warning", "information"):
+        return False
+    if "rule" in diagnostic and not isinstance(diagnostic["rule"], str):
+        return False
+    bounds = diagnostic.get("range")
+    if not isinstance(bounds, dict):
+        return False
+    start, end = _position(bounds.get("start")), _position(bounds.get("end"))
+    if start is None or end is None or end < start:
+        return False
+    return True
+
+
 def parse_result(
     proc: subprocess.CompletedProcess[str], expected_files: int,
 ) -> PyrightResult | None:
@@ -208,25 +231,9 @@ def parse_result(
         return None
     counts: Counter[str] = Counter()
     for diagnostic in diagnostics:
-        if not isinstance(diagnostic, dict):
+        if not _is_complete_diagnostic(diagnostic):
             return None
-        file, message = diagnostic.get("file"), diagnostic.get("message")
-        if not isinstance(file, str) or not os.path.isabs(file) or "\0" in file:
-            return None
-        if not isinstance(message, str) or not message.strip():
-            return None
-        severity = diagnostic.get("severity")
-        if severity not in ("error", "warning", "information"):
-            return None
-        if "rule" in diagnostic and not isinstance(diagnostic["rule"], str):
-            return None
-        bounds = diagnostic.get("range")
-        if not isinstance(bounds, dict):
-            return None
-        start, end = _position(bounds.get("start")), _position(bounds.get("end"))
-        if start is None or end is None or end < start:
-            return None
-        counts[severity] += 1
+        counts[diagnostic["severity"]] += 1
     for severity in ("error", "warning", "information"):
         claimed = summary.get(f"{severity}Count")
         if type(claimed) is not int or claimed != counts[severity]:
