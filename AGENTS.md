@@ -70,17 +70,28 @@ A change is ready for a pull request when it does all of these.
 
 ## The gates
 
-CI runs these; run the ones your change touches before you finish.
+Run the first command before every push, and the tests your change touches before you finish. CI
+runs both.
 
 ```bash
 pip install -e ".[dev]"
-ruff check cca_checks tests
-python -m pyright
+python scripts/check.py    # every fast gate, about a minute
 pytest -q
-python scripts/check_docs.py
 ```
+
+`scripts/check.py` names each gate and its result: lint (ruff), types (pyright), documents
+(`scripts/check_docs.py`), dead code (`scripts/check_dead_code.py`), dependencies (deptry) and
+workflows (zizmor). A gate whose tool is not installed did not run, and that fails the command.
+
+CI adds what needs a full test run:
+
+- The suite on Linux (Python 3.10 to 3.13) and on Windows.
+- Branch coverage in the Python 3.13 job, subprocesses included, with a floor in
+  `.github/workflows/ci.yml`. Raise the floor when coverage rises; do not lower it.
+- The exact set of tests that may skip on each system, in `tests/expected_skips.json`. A test that
+  skips without being listed fails CI, and so does a listed test that runs.
 
 `pytest -q` includes `tests/test_check_docs.py` and `tests/test_feature_map.py`, so a stale link,
 a missing banner, a new dash or an item missing from the feature map fails CI. A test for a
-checker that needs pyright, semgrep or tsc skips when the tool is absent, so a green local run
+checker that needs semgrep, tsc or cargo skips when the tool is absent, so a green local run
 without them is weaker than it looks; `CONTRIBUTING.md` says how to install them.
