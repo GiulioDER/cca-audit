@@ -12,7 +12,7 @@ beside it.
 import pytest
 
 from cca_checks import __main__ as cli
-from cca_checks import languages
+from cca_checks import languages, scope, semgrep_check
 from cca_checks.languages import LanguageBackend, PythonBackend
 
 
@@ -129,3 +129,33 @@ def test_supported_extensions_matches_the_backends():
     assert languages.supported_extensions() == {
         ext for backend in languages.BACKENDS for ext in backend.extensions
     }
+
+
+_TWO_FUNCTIONS = {
+    "python": "def a():\n    pass\n\ndef b():\n    pass\n",
+    "rust": "fn a() {\n}\n\nfn b() {\n}\n",
+    "typescript": "function a() {\n}\n\nfunction b() {\n}\n",
+}
+
+
+def test_scope_and_the_backends_agree_on_every_file(tmp_path):
+    """`scope` and `semgrep_check` answer by extension below the backends, so a backend they do
+    not know would lose its spans or its taint rules without a word.
+
+    Red 2026-12-29, three mutations, each run alone. "rust" dropped from
+    `semgrep_check.CATALOG_LANGUAGES`, and `RustBackend.semgrep_catalog` returning
+    "rust_v2_{kind}.yaml", each failed at the `catalog_for` assertion. The rust branch of
+    `scope.enclosing_span` calling `typescript_enclosing_span` failed at the last assertion
+    with (1, 6).
+    """
+    assert set(scope.EXTENSIONS) == {b.name for b in languages.BACKENDS}
+    for backend in languages.BACKENDS:
+        catalog = getattr(backend, "semgrep_catalog", None)
+        for ext in backend.extensions:
+            path = tmp_path / f"two{ext}"
+            path.write_text(_TWO_FUNCTIONS[backend.name], encoding="utf-8")
+            assert scope.language_of(str(path)) == backend.name
+            assert semgrep_check.catalog_for(str(path)) == (
+                (catalog("sinks"), catalog("taint")) if catalog else None)
+            assert backend.enclosing_span(str(path), 5) == (4, 5)
+            assert scope.enclosing_span(str(path), 5) == (4, 5)

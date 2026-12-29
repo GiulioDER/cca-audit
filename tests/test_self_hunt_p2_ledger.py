@@ -17,7 +17,7 @@ import pytest
 from cca_checks.bugs import fp_records, github, gitread, holdout, pending, store
 from cca_checks.bugs.anchors import Anchor
 from cca_checks.bugs.model import EVIDENCED, BugRow
-from cca_checks.bugs.records import read_ledger
+from cca_checks.bugs.store import read_ledger
 
 
 def _bug(finding_id: str = "BUG-1", **changes) -> BugRow:

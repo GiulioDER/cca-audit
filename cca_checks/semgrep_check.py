@@ -7,10 +7,13 @@ from importlib import resources
 from . import remote
 from .claim import Claim, Verdict, make_verdict
 from .config import TIMEOUT_S
-from .scope import enclosing_span
+from .scope import enclosing_span, language_of
 from .toolpath import resolve_tool, tool_unavailable_reason
 
 SUPPORTED_SINK_CLASSES = frozenset({"sql", "command", "code_exec", "path"})
+
+#: Languages that ship a sink and a taint catalog under `cca_checks/rules/`.
+CATALOG_LANGUAGES = frozenset({"python", "rust"})
 
 #: A rule id that is NOT a sink. It must match any file of its language that contains
 #: a function, and it exists so that "semgrep matched nothing" can be told apart from
@@ -42,6 +45,11 @@ def rules_path(name: str) -> str:
     return str(resources.files("cca_checks") / "rules" / name)
 
 
+def catalog_file(language: str, kind: str) -> str:
+    """Bundled rule file for `kind` in ("sinks", "taint")."""
+    return f"{language}_{kind}.yaml"
+
+
 def catalog_for(path: str) -> tuple[str, str] | None:
     """(sinks, taint) rule filenames for `path`'s language, or None if uncovered.
 
@@ -50,13 +58,10 @@ def catalog_for(path: str) -> tuple[str, str] | None:
     one language's sink patterns over another's source matches nothing, and an empty
     result set is precisely what licenses a FALSE_POSITIVE here.
     """
-    from . import languages
-
-    backend = languages.resolve(path)
-    catalog = getattr(backend, "semgrep_catalog", None)
-    if catalog is None:
+    language = language_of(path)
+    if language is None or language not in CATALOG_LANGUAGES:
         return None
-    return catalog("sinks"), catalog("taint")
+    return catalog_file(language, "sinks"), catalog_file(language, "taint")
 
 
 def rule_name(check_id) -> str:
@@ -247,9 +252,7 @@ def verdict_for_taint(claim: Claim, sinks=None, taint=None) -> Verdict:
     """
     # Two things must be covered before a scan means anything: the sink CLASS an
     # agent named, and the LANGUAGE the file is written in. The class check is
-    # unchanged. The language check no longer hardcodes `.endswith(".py")` -- it asks
-    # the registry which catalog covers the file, so a second language is picked up
-    # here without editing this module.
+    # unchanged. The language check asks `catalog_for` which catalog covers the file.
     #
     # It stays at the TOP rather than beside the `run_semgrep` calls below, because
     # `sinks`/`taint` are injectable: with results supplied, the scan is skipped and

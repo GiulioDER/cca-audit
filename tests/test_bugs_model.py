@@ -7,8 +7,8 @@ from cca_checks.bugs.model import (
     NOT_REQUIRED,
     BugRow,
     memo_filename,
-    render_memo,
 )
+from cca_checks.bugs.records import render_memo
 
 
 def _row(**evidence):
@@ -54,7 +54,7 @@ def test_memo_quotes_the_summary_and_carries_front_matter():
     The summary is looked for in the body, under "The bug": it also appears in the
     front-matter description, so a check over the whole text passed with the body empty.
     """
-    text = render_memo(_row(), "2026-10-11T00:00:00Z")
+    text = render_memo(_row(), modified="2026-10-11T00:00:00Z")
     assert text.startswith("---\nname: widgets-0123456789ab-stakes-001\n")
     assert "valid_from: 2026-09-01\n" in text
     assert "  type: project\n" in text
@@ -81,6 +81,6 @@ def test_memo_renders_not_required_readably():
     """Red 2026-10-20: mutation `_LABELS = {}` in model; failed at
     `assert "| red_proof | not required (not a P1 fix) |" in text`.
     """
-    text = render_memo(_row(red_proof=NOT_REQUIRED), "2026-10-20T00:00:00Z")
+    text = render_memo(_row(red_proof=NOT_REQUIRED), modified="2026-10-20T00:00:00Z")
     assert "| red_proof | not required (not a P1 fix) |" in text
     assert "Tier: **proved**." in text

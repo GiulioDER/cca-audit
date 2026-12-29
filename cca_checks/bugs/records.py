@@ -14,10 +14,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
-from dataclasses import dataclass, field, fields, is_dataclass, replace
-from pathlib import Path
+from dataclasses import dataclass, fields, is_dataclass, replace
 from typing import ClassVar, TypeVar, cast
 
 from .anchors import Anchor
@@ -441,73 +439,3 @@ def row_from_ledger(line: dict) -> Row:
     if kind == "bug":
         return BugRow.from_json(line)
     return from_record(line)
-
-
-@dataclass
-class RerenderReport:
-    rendered: int = 0
-    # "line N: reason" for each ledger line that could not be read; its memo is untouched.
-    skipped: list[str] = field(default_factory=list)
-    # Memo files with no ledger row. Reported, never deleted.
-    stray: list[str] = field(default_factory=list)
-
-
-def read_ledger(root: Path) -> tuple[dict[str, Row], list[str]]:
-    """Every row of the ledger under `root` by id, and "line N: reason" for each unreadable line.
-
-    The first line of an id wins, as in `store.existing_ids`. Lines are split on LF only, so a
-    line separator inside a value written before `one_line` existed cannot split a row. A bug
-    row carries its effective caused_by (`store.effective_caused_by`), so `to_record`, its memo
-    and the round-trip check all see a back-filled edge. Recovered anchors from `anchors.jsonl`
-    are projected through `anchor_log.apply`; authored anchors always take precedence. A row
-    with no class takes one from `defect_classes.jsonl` (`class_log.apply`).
-    """
-    from . import anchor_log, class_log
-    from .store import LEDGER, caused_by_annotations, with_effective_caused_by
-
-    ledger = root / LEDGER
-    annotations = caused_by_annotations(root)
-    recovered = anchor_log.read(root)
-    classes = class_log.read(root)
-    lines = ledger.read_text(encoding="utf-8").split("\n") if ledger.exists() else []
-    rows: dict[str, Row] = {}
-    skipped: list[str] = []
-    for number, line in enumerate(lines, 1):
-        if not line.strip():
-            continue
-        try:
-            row = row_from_ledger(json.loads(line))
-            row_id = row.id
-        except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as exc:
-            skipped.append(f"line {number}: {type(exc).__name__}: {exc}")
-            continue
-        effective = with_effective_caused_by(row, annotations)
-        rows.setdefault(row_id, class_log.apply(anchor_log.apply(effective, recovered), classes))
-    return anchor_log.inherit_rows(rows), skipped
-
-
-def rerender_all(root: Path, modified: str) -> RerenderReport:
-    """Rewrite every memo under `root` from its ledger row. The ledger is only read.
-
-    This is the one sanctioned overwrite of memos (`store.write` never overwrites one): the
-    ledger is the system of record, and a memo is a rendering of it.
-    """
-    from .store import MEMOS
-
-    rows, skipped = read_ledger(root)
-    report = RerenderReport(skipped=skipped)
-    memos = root / MEMOS
-    memos.mkdir(parents=True, exist_ok=True)
-    known: set[str] = set()
-    for row in rows.values():
-        # A line written before no_nul existed may hold U+0000; its memo, and so its name,
-        # must not. roundtrip-check then reports that row changed rather than missing.
-        clean = no_nul(row)
-        target = memos / memo_filename(clean.id)
-        known.add(target.name)
-        tmp = target.with_name(f".tmp-{target.name}-{os.getpid()}")
-        tmp.write_text(render_memo(clean, modified=modified), encoding="utf-8", newline="\n")
-        os.replace(tmp, target)
-        report.rendered += 1
-    report.stray = sorted(p.name for p in memos.glob("*.md") if p.name not in known)
-    return report

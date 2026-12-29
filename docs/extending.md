@@ -141,14 +141,14 @@ Create `cca_checks/languages/<lang>.py` satisfying the `LanguageBackend` protoco
 ```python
 class GoBackend:
     name = "go"
-    extensions = frozenset({".go"})       # lower-case, dot-prefixed
+    extensions = EXTENSIONS["go"]         # from cca_checks/scope.py
     claim_types = frozenset({"clock_leak", "taint"})
 
     def enclosing_span(self, path, line_1based): ...   # 1-indexed, inclusive
     def settle(self, claim): ...                       # -> Verdict
 
     # Optional:
-    def semgrep_catalog(self, kind): return f"go_{kind}.yaml"
+    def semgrep_catalog(self, kind): return catalog_file(self.name, kind)
     def unavailable_claim_types(self): return {}       # tool missing HERE, with reason
 ```
 
@@ -158,9 +158,18 @@ checker built for another language.
 
 ### 2. Register it
 
-Add it to `BACKENDS` in `cca_checks/languages/__init__.py`. That is the only place. The CLI's
-`--claim-type` choices, the `capabilities` output, and the catalog tests are all derived from the
-registry; a hand-maintained list beside it is how the two drift.
+Add it to `BACKENDS` in `cca_checks/languages/__init__.py`. The CLI's `--claim-type` choices, the
+`capabilities` output, and the catalog tests are all derived from the registry.
+
+The checkers sit below the backends and may not import them, so what they need to know about a
+language is declared beside them:
+
+- `cca_checks/scope.py`: the extensions (lower-case, dot-prefixed) in `EXTENSIONS`, and the span
+  function in `enclosing_span`.
+- `cca_checks/semgrep_check.py`: the name in `CATALOG_LANGUAGES`, if the language ships semgrep rules.
+
+`tests/test_language_registry.py` fails when these and the backends disagree. Add the new
+module to the Languages layer in `docs/architecture_layers.toml` as well.
 
 ### 3. Choose the claim vocabulary for that language, not Python's
 

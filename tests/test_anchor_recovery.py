@@ -43,10 +43,10 @@ def test_all_readers_rerender_and_roundtrip_preserve_the_ledger(tmp_path):
     anchor_log.append(tmp_path, [n])
     assert (tmp_path / store.LEDGER).read_bytes() == before
     expected = replace(r, anchors=[Anchor(**n["anchors"][0])])
-    assert records.read_ledger(tmp_path)[0][r.id] == expected
+    assert store.read_ledger(tmp_path)[0][r.id] == expected
     assert store.bug_rows(tmp_path / store.LEDGER) == [expected]
     assert prior.load_rows(tmp_path / store.LEDGER)[0]["anchors"] == n["anchors"]
-    records.rerender_all(tmp_path, "stamp")
+    store.rerender_all(tmp_path, "stamp")
     text = (tmp_path / store.MEMOS / memo_filename(r.id)).read_text(encoding="utf-8")
     assert records.parse_memo(text) == expected
     assert roundtrip.check(tmp_path, [{"records": [

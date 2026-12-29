@@ -7,7 +7,7 @@ from test_anchor_recovery import row
 
 from cca_checks.bugs import stats, store
 from cca_checks.bugs.anchors import Anchor
-from cca_checks.bugs.records import read_ledger
+from cca_checks.bugs.store import read_ledger
 
 
 def _ledger(tmp_path, rows):

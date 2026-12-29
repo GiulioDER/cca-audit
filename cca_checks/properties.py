@@ -13,29 +13,15 @@ buggy code.
 import math
 from collections.abc import Callable, Sequence
 
-# Both re-exported: MAX_EXAMPLES so hypo.py imports it from here,
-# SUBSTRATE_TOL so the substrate vocabulary (import below) is one import too.
-from .config import MAX_EXAMPLES, SUBSTRATE_TOL  # noqa: F401
+from .config import MAX_EXAMPLES, SUBSTRATE_TOL  # noqa: F401 (re-exported: one import)
+from .substrate import assert_substrate_agrees  # noqa: F401 (re-exported: one import)
+from .violation import PropertyViolation
 
 # Comparison tolerance. Numeric audit targets are floating point; an exact
 # equality test would produce counterexamples that are artifacts of
 # representation rather than real defects.
 REL_TOL = 1e-9
 ABS_TOL = 1e-12
-
-
-class PropertyViolation(AssertionError):
-    """A declared property did not hold for a concrete input."""
-
-    def __init__(self, prop: str, inputs, observed, required: str):
-        super().__init__(
-            f"PROPERTY {prop} violated | inputs={inputs!r} | "
-            f"observed={observed!r} | required={required}"
-        )
-        self.prop = prop
-        self.inputs = inputs
-        self.observed = observed
-        self.required = required
 
 
 def _close(a: float, b: float) -> bool:
@@ -277,11 +263,3 @@ def assert_round_trips(fwd: Callable, inv: Callable, value: float,
         raise PropertyViolation(
             "round_trip", (value,), y,
             f"inv(fwd(x)) == x (within quantum={quantum}) for x == {value}")
-
-
-# Re-exported so the vocabulary is one import. A module-level import is safe here
-# even though `substrate` deals with an optional extra: substrate.py sets
-# `mpmath = None` on ImportError rather than failing, so this succeeds whether or
-# not the extra is installed, and `properties.assert_substrate_agrees` is the same
-# object as `substrate.assert_substrate_agrees`.
-from .substrate import assert_substrate_agrees  # noqa: E402,F401  (re-exported)

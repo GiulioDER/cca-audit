@@ -23,11 +23,11 @@ from pathlib import Path
 
 from ..layer_outputs import ShapeError, l4_fixes
 from ..toolpath import resolve_tool
-from . import anchor_log, archive_io, records
+from . import anchor_log, archive_io
 from .anchors import code_sha, enclosing_symbol, resolve_symbols, symbol_sha, well_formed_file
 from .gitread import normalize_remote
 from .model import SHA40, BugRow
-from .store import bugs_dir
+from .store import bugs_dir, read_ledger
 
 _MAX_BLOB = 2 * 1024 * 1024
 
@@ -207,7 +207,7 @@ class Report:
 
 
 def plan(root: Path, repos: list[Path], archives: list[Path]) -> Report:
-    rows, errors = records.read_ledger(root)
+    rows, errors = read_ledger(root)
     if errors:
         raise Unavailable("ledger contains unreadable rows")
     clones = {}

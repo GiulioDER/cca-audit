@@ -12,7 +12,7 @@ from test_anchor_recovery import row
 
 from cca_checks.bugs import prior, store
 from cca_checks.bugs.anchors import Anchor
-from cca_checks.bugs.records import read_ledger
+from cca_checks.bugs.store import read_ledger
 
 PLACE = Anchor(file="pool.py", symbol="lease", code_sha="1" * 64)
 
@@ -27,7 +27,7 @@ def _pair(tmp_path, *, successor_files=None, successor_anchors=None):
 
 
 def test_every_reader_gives_the_successor_its_predecessors_anchors(tmp_path):
-    """Invariant: `records.read_ledger`, `store.bug_rows` and `prior.load_rows` all give an
+    """Invariant: `store.read_ledger`, `store.bug_rows` and `prior.load_rows` all give an
     anchorless superseding row the anchors of the row it supersedes.
 
     Red 2026-10-29, two mutations in `anchor_log`: in `inherit_rows`, `out[row_id] =

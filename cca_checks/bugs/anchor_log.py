@@ -17,13 +17,10 @@ import os
 import re
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from .anchors import Anchor, well_formed_file, well_formed_symbol
 from .model import SHA40, BugRow
-
-if TYPE_CHECKING:
-    from .records import Row
+from .records import Row, one_line
 
 NAME = "anchors.jsonl"
 _SHA = re.compile(r"[0-9a-f]{64}")
@@ -214,8 +211,6 @@ def apply(row: Row, annotations: dict[str, dict]) -> Row:
 
 def append(root: Path, notes: list[dict]) -> int:
     """Append validated provenance in single writes; never open bugs.jsonl for writing."""
-    from .records import one_line
-
     if not notes:
         return 0
     if not all(valid(note) for note in notes):
