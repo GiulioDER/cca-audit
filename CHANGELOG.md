@@ -18,6 +18,17 @@ count. Each finding the file gives a verdict must now have exactly one row in
 each finding that has no row, more than one, a row the file does not account for, or another verdict
 there. The rows Step 2.5b describes already carry both fields, so their format is unchanged.
 
+**A finding of a hunt can no longer be dropped as out of scope, however many runs follow the hunt.**
+A hunt audits whole files, so it has no diff a finding could be outside of. `pipeline record L2.5`
+refused an `out_of_scope` false positive only when the run directly before it was the hunt. In a fix
+run after a deferred run after a hunt, a confirmed finding judged again could be dropped that way, and
+the hunt itself could refute its own findings with it. The check now follows the chain of runs back
+to the one that began it, and refuses the reason when that is a hunt, naming its run id. When a run's
+summary in the chain is missing or unreadable, `out_of_scope` is refused too: restore the summary, or
+give the finding UNCERTAIN. Every other verdict and reason is recorded as before, and so is
+`out_of_scope` after a DIFF audit or a `commit:<sha>` parent. The fix queue now has `fp-check` told
+the mode of the run the chain began with.
+
 ## [0.22.0] - 2026-12-29
 
 **Upgrade note: reinstall every client.** After `pip install -U cca-audit`, run `cca-audit install`,

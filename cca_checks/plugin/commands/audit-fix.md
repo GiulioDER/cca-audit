@@ -903,8 +903,9 @@ L2, not from the row:
 
 - `fp_reason` is `not_real` when the issue is not at the cited line (criterion a) or is already
   mitigated (criterion c); `out_of_scope` when it is pre-existing code outside this diff
-  (criterion b, or "out of scope" in the deferred pass); `settled` when it contradicts a settled
-  decision (criterion d). Only `not_real` can ever become a record that suppresses a later finding.
+  (criterion b, or "out of scope" in the deferred pass), and never in a hunt or in a run that
+  follows one, which have no diff: `record L2.5` refuses it there; `settled` when it contradicts a
+  settled decision (criterion d). Only `not_real` can ever become a record that suppresses a later finding.
 - `evidence_refs` are fp-check's `file:line` evidence. For a mitigation (criterion c) list every
   place the mitigation lives (the caller's guard, the config value): each becomes an anchor of the
   record, so the record lapses the moment the mitigation changes.
@@ -1823,8 +1824,11 @@ first fix. Without a yes, commit nothing: run
 1. **Open its run.** `python -m cca_checks pipeline start --mode FIX --from <audit run> --finding <id>`.
    It checks out the branch the fix belongs on and carries Layers 1 to 3 over from the audit run, so
    you run no auditor. When it reports L2.5 as owed, a cited file changed since the audit: have one
-   `fp-check` judge the finding again as D.4 says (MODE=DEFERRED, with the audit run's `base_tree`,
-   `base_commit` and `mode`), append its ledger row and record L2.5. When the verdict is STALE,
+   `fp-check` judge the finding again as D.4 says (MODE=DEFERRED, with the audit run's `base_tree` and
+   `base_commit`, and as `parent_mode` the mode of the run the chain began with). Read all three in
+   `.claude/audits/runs/<audit run>/summary.json`; when its `mode` is DEFERRED, take `parent_mode` from
+   the summary of the run its `parent` names (a `commit:<sha>` parent has none: give no `parent_mode`).
+   Append the finding's ledger row and record L2.5. When the verdict is STALE,
    FALSE_POSITIVE or DUPLICATE, end the run with `pipeline end-fix --as dropped --reason "<why>"` and
    `pipeline close`; when it is UNCERTAIN, with `--as blocked`.
 2. **Fix it: Steps 4 to 6,** each as written, for this finding alone. A bug you notice beside it is
@@ -2053,8 +2057,9 @@ given the parent's `base_tree` (the tree its auditors read, before its own fixes
 (its diff base) and `mode` (as `parent_mode`). `pipeline deferred` prints all three; they are also
 in `.claude/audits/runs/<run_id>/summary.json`. When the parent was a HUNT, replace (b″) below with
 the hunt's (b′): a hunt audited whole files, so its `base_commit` is only where it started and
-every pool finding would fall outside `git diff <base_commit>`. `record` refuses an L2.5 after a
-hunt whose ledger gives any false positive `"fp_reason": "out_of_scope"`:
+every pool finding would fall outside `git diff <base_commit>`. In a hunt, and in every run whose
+chain of parents began with one (a fix run after a deferred run after a hunt included), `record`
+refuses an L2.5 whose ledger gives any false positive `"fp_reason": "out_of_scope"`:
 
 ```
 subagent_type: fp-check
