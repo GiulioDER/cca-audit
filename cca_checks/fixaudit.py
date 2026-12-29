@@ -48,6 +48,13 @@ _REPLACEMENT = chr(0xFFFD)
 _BINARY = re.compile(r"Binary files (.*) differ")
 
 
+def _unreadable(h: Hunk) -> bool:
+    # gitread.git decodes with errors="replace", so U+FFFD marks bytes that are not UTF-8. (A hunk
+    # that really contains U+FFFD is skipped too; the cost of reusing caused_by.fix_diff.) Only
+    # that hunk is dropped: the file's other hunks keep their flags and their audit.
+    return any(_REPLACEMENT in x for x in h.removed + h.added)
+
+
 def parse_fix_diff(diff: str) -> tuple[list[Hunk], list[str]]:
     """The hunks of a `fix_diff`, and the paths of binary files and of files with a hunk dropped
     for bytes that are not UTF-8; neither is counted.
@@ -124,14 +131,8 @@ def parse_fix_diff(diff: str) -> tuple[list[Hunk], list[str]]:
             old, _, new = m.group(1).rpartition(" and ")
             skipped.append(_path(new, "b/") or _path(old, "a/") or "")
     close()
-    # gitread.git decodes with errors="replace", so U+FFFD marks bytes that are not UTF-8. (A hunk
-    # that really contains U+FFFD is skipped too; the cost of reusing caused_by.fix_diff.) Only
-    # that hunk is dropped: the file's other hunks keep their flags and their audit.
-    def unreadable(h: Hunk) -> bool:
-        return any(_REPLACEMENT in x for x in h.removed + h.added)
-
-    bad = sorted({h.path for h in hunks if unreadable(h)})
-    return [h for h in hunks if not unreadable(h)], skipped + bad
+    bad = sorted({h.path for h in hunks if _unreadable(h)})
+    return [h for h in hunks if not _unreadable(h)], skipped + bad
 
 
 def fix_hunks(repo_root: Path, prefix_tree: str | None, tree: str) -> tuple[list[Hunk], list[str]]:
@@ -308,6 +309,21 @@ def _hit_id(fix_id: str, pattern: str, path: str, text: str, n: int) -> str:
     return "S-" + hashlib.sha1(key.encode("utf-8")).hexdigest()[:10]
 
 
+def _require_sibling_declarations(fixes: list[dict]) -> None:
+    for fix in fixes:
+        declared = fix.get("sibling_patterns")
+        if declared is None or (not declared and not str(fix.get("sibling_reason") or "").strip()):
+            raise FixAuditRefused(
+                f"{fix['fix_id']}: give sibling_patterns, or a sibling_reason when there are none")
+
+
+def _joined_sites(old: list[dict], new: list[dict]) -> list[dict]:
+    """The sites earlier checks kept and the ones this sweep found, one row per hit id."""
+    rows = {s["hit_id"]: s for s in old}
+    rows.update({h["hit_id"]: {k: h[k] for k in ("hit_id", "path", "text")} for h in new})
+    return sorted(rows.values(), key=lambda s: s["hit_id"])
+
+
 def sibling_hits(repo_root: Path, hunks: list[Hunk], fixes: list[dict],
                  prior: dict | None = None) -> SiblingSweep:
     """Every other place a fix's patterns occur, so each can be fixed or justified.
@@ -324,11 +340,7 @@ def sibling_hits(repo_root: Path, hunks: list[Hunk], fixes: list[dict],
     a call head only such a line has is no pattern of the fix, and the sites it matches are
     listed under `beyond` (hop 2), for the backlog, never as hits.
     """
-    for fix in fixes:
-        declared = fix.get("sibling_patterns")
-        if declared is None or (not declared and not str(fix.get("sibling_reason") or "").strip()):
-            raise FixAuditRefused(
-                f"{fix['fix_id']}: give sibling_patterns, or a sibling_reason when there are none")
+    _require_sibling_declarations(fixes)
     prior = prior or {}
     known = {(s["path"], s["text"]): s["hit_id"] for s in prior.get("hop1", [])}
     edited = {(h.path, n) for h in hunks for n in h.added_at}
@@ -385,13 +397,8 @@ def sibling_hits(repo_root: Path, hunks: list[Hunk], fixes: list[dict],
     hop1 = {(h["path"], h["line"]) for h in out}
     beyond = [b for b in beyond if (b["path"], b["line"]) not in hop1]
 
-    def union(old: list[dict], new: list[dict]) -> list[dict]:
-        rows = {s["hit_id"]: s for s in old}
-        rows.update({h["hit_id"]: {k: h[k] for k in ("hit_id", "path", "text")} for h in new})
-        return sorted(rows.values(), key=lambda s: s["hit_id"])
-
-    sites = {"hop1": union(prior.get("hop1", []), out),
-             "hop2": union(prior.get("hop2", []), beyond), "patterns": patterns}
+    sites = {"hop1": _joined_sites(prior.get("hop1", []), out),
+             "hop2": _joined_sites(prior.get("hop2", []), beyond), "patterns": patterns}
     return SiblingSweep(out, too_broad, beyond, sites)
 
 

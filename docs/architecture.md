@@ -75,6 +75,12 @@ here import it and change a run through it, one per thing a run does:
 | `run_record` | recording a layer: the order of its checks and writes | 5 |
 | `run_close` | close and abort | 5 |
 
+Two more modules of rank 5 answer the questions of the red-state proof. `owed_proofs` reads the
+run and says which proofs it still owes; `proof_evidence` finds the test a node id names and judges
+what a path-containment proof observed. `cca_checks/plugin/tools/cca_tautology_check.py` runs the proofs and
+records L5.6. It imports the two when it needs them, because it also runs by path, and `snapshot`
+must work where the package is not installed.
+
 The order of the checks and writes in `run_start.start`, `run_record.record` and `run_close.close` is
 behaviour: it decides which refusal a caller reads, and what is on disk after one.
 

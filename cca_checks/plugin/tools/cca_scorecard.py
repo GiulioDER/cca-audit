@@ -163,6 +163,22 @@ def _parent_run(ledger: Path, run_id: str) -> str | None:
     return None  # nothing recorded
 
 
+def _pool_run(row: dict, ledger: Path, parents: dict[str, str | None]) -> str | None:
+    """The run whose findings the row's run re-verified, falsy when none; `parents` keeps each
+    run's `_parent_run`."""
+    run_id = str(row.get("run_id"))
+    if run_id not in parents:
+        parents[run_id] = _parent_run(ledger, run_id)
+    # The row's own parent_run_id (Step D.4) is hand-written and unchecked, so it is used
+    # only where the tool recorded no parent: a deferred run that was aborted leaves
+    # neither a summary nor a run state. A row naming its own run is ignored.
+    parent = parents[run_id]
+    if parent is None and row.get("parent_run_id") != run_id:
+        claimed = row.get("parent_run_id")
+        parent = claimed if isinstance(claimed, str) else None
+    return parent
+
+
 def build(ledger: Path = DEFAULT_LEDGER, now: datetime | None = None,
           routing: bool = False, window_days: int = WINDOW_DAYS) -> Report:
     now = now or datetime.now(timezone.utc)
@@ -184,16 +200,7 @@ def build(ledger: Path = DEFAULT_LEDGER, now: datetime | None = None,
         if row is None:
             rep.rows_skipped_malformed += 1
             continue
-        run_id = str(row.get("run_id"))
-        if run_id not in parents:
-            parents[run_id] = _parent_run(ledger, run_id)
-        # The row's own parent_run_id (Step D.4) is hand-written and unchecked, so it is used
-        # only where the tool recorded no parent: a deferred run that was aborted leaves
-        # neither a summary nor a run state. A row naming its own run is ignored.
-        parent = parents[run_id]
-        if parent is None and row.get("parent_run_id") != run_id:
-            claimed = row.get("parent_run_id")
-            parent = claimed if isinstance(claimed, str) else None
+        parent = _pool_run(row, ledger, parents)
         if parent and (parent, row.get("finding_id")) in judged:
             # A deferred pass re-verifying a finding its parent run already judged (one
             # confirmed, then deferred at L3): one finding counts once, by its first verdict.

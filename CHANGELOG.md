@@ -10,6 +10,13 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**The tautology check refuses to run with an older package.** The part that says which proofs a run
+owes, and the part that reads a proof's evidence, are now the modules `cca_checks.owed_proofs` and
+`cca_checks.proof_evidence`. When a copy of `cca_tautology_check.py` from this version needs one of
+them and cannot load it, it stops with exit code 1, names the import that failed and asks for the
+matching version, and L5.6 is not recorded. Its commands, its other messages and the files it writes
+are the same.
+
 **The run state is now ten modules.** Starting, recording, pausing and closing a run moved out
 of `cca_checks.pipeline_state` into modules of their own, which `docs/architecture.md` lists. The
 `pipeline` commands, their messages and the files they write are the same, so a run opened by an

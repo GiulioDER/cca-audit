@@ -116,7 +116,7 @@ and [opencode.md](opencode.md) says what the LITE tier owes.
 | `L5` | re-verify | `run_record`, `plugin.hooks.cca_gate_core` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py`, `tests/test_gate_core.py` |
 | `L5.4` | the fix audit | `fixaudit`, `fixaudit_record` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_fixaudit_checks.py`, `tests/test_fixaudit_record.py` |
 | `L5.5` | the regression diff, STANDARD and DEEP | `plugin.hooks.cca_pipeline_guard`, `plugin.hooks.cca_gate_core` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_guard.py` |
-| `L5.6` | the red-state proof, STANDARD, DEEP and LITE | `plugin.tools.cca_tautology_check`, `run_record` | `cca_checks/plugin/commands/audit-fix.md` | `cca_checks/plugin/tools/test_cca_tautology_check.py`, `tests/test_path_containment_proof.py`, `tests/test_pipeline_state.py` |
+| `L5.6` | the red-state proof, STANDARD, DEEP and LITE | `plugin.tools.cca_tautology_check`, `owed_proofs`, `proof_evidence`, `run_record` | `cca_checks/plugin/commands/audit-fix.md` | `cca_checks/plugin/tools/test_cca_tautology_check.py`, `tests/test_path_containment_proof.py`, `tests/test_pipeline_state.py`, `tests/test_code_fix_proofs.py` via `plugin.tools.cca_tautology_check` |
 | `L6` | the architect gate; not owed on LITE | `run_record`, `false_positives`, `plugin.hooks.cca_pipeline_guard` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py`, `tests/test_fp_pipeline.py` via `run_record`, `tests/test_pipeline_guard.py` |
 
 ## Hooks
@@ -245,6 +245,7 @@ Every module of `cca_checks`, in alphabetical order. The layer is the one
 | `layer_checks` | Run state | what a layer's counts and its work file must agree with | `tests/test_lite_tier.py` |
 | `layer_outputs` | Foundation | the shape of the work files the layers store | `tests/test_layer_outputs.py` |
 | `merge_check` | Run steps | tests a fix merged with the other open ones | `tests/test_merge_check.py` |
+| `owed_proofs` | Run steps | which proofs the open run still owes before L5.6 is recorded | `tests/test_code_fix_proofs.py` via `plugin.tools.cca_tautology_check` |
 | `pipeline_cli` | Command lines | the `pipeline` commands | `tests/test_pipeline_cli.py` via `__main__` |
 | `pipeline_state` | Run state | the state of a run: what is recorded, owed and stale | `tests/test_pipeline_state.py` |
 | `plugin` | Command lines | the installers' public names | `tests/test_plugin_install.py` |
@@ -265,6 +266,7 @@ Every module of `cca_checks`, in alphabetical order. The layer is the one
 | `plugin.tools.cca_tautology_check` | Run steps | the red-state proof, L5.6 | `cca_checks/plugin/tools/test_cca_tautology_check.py` |
 | `plugin.tools.test_cca_scorecard` | Run steps | the scorecard's tests | `cca_checks/plugin/tools/test_cca_scorecard.py` |
 | `plugin.tools.test_cca_tautology_check` | Run steps | the red-state proof's tests | `cca_checks/plugin/tools/test_cca_tautology_check.py` |
+| `proof_evidence` | Run steps | the test a proof names, and what a `path-containment` proof observed | `tests/test_path_containment_proof.py` |
 | `properties` | Checkers | the property assertions a numeric claim declares | `tests/test_properties.py` |
 | `property_check` | Checkers | settles a numeric claim by running its properties | `tests/test_property_check.py` |
 | `pyright_check` | Checkers | settles Python claims from pyright | `tests/test_pyright_check.py` |

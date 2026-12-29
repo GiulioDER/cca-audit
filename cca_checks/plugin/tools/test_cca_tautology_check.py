@@ -479,3 +479,27 @@ def test_verify_refuses_without_the_package_that_chooses_the_interpreter(proj, m
     with pytest.raises(SystemExit, match="cca_checks package"):
         tc.verify([("FIX-001", "test_money.py::test_genuine_proof")])
     assert (proj / "money.py").read_text(encoding="utf-8") == FIXED
+
+
+@pytest.mark.parametrize(("module", "ask"), [
+    ("owed_proofs", lambda: tc.main(["verify", "--no-proofs", "--record"])),
+    ("proof_evidence", lambda: tc._access_problem(
+        tc.ProofResult("FIX-001", "test_money.py::test_genuine_proof", tc.RED, ""),
+        {"route": "/r", "intruder": "a", "owner": "b", "control": "test_money.py::test_c"})),
+])
+def test_a_package_older_than_the_tool_is_refused_and_records_nothing(
+        proj, monkeypatch, module, ask):
+    """Invariant: a package without the modules this tool needs stops the tool, by name.
+
+    Failure mode: an upgrade that replaced `.claude/tools/` alone leaves a new tool beside an
+    older package. Read as "not installed", the missing module would say the run owes no proof
+    and L5.6 would be recorded with none.
+    Red 2026-12-29 on a Linux host: `_owed_proofs` returning None for every ImportError failed the
+    first case with "L5.6 was recorded"; `_evidence` re-raising the import error failed the second,
+    where ModuleNotFoundError came out in place of SystemExit.
+    """
+    monkeypatch.delattr(f"cca_checks.{module}", raising=False)
+    monkeypatch.setitem(sys.modules, f"cca_checks.{module}", None)
+    monkeypatch.setattr(tc, "_record", lambda *_a, **_k: pytest.fail("L5.6 was recorded"))
+    with pytest.raises(SystemExit, match=f"older version: install .*cca_checks.{module}"):
+        ask()
