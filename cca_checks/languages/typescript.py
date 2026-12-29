@@ -99,7 +99,7 @@ class TypeScriptBackend:
                                 f"leaves unchecked; escalated", "llm")
         try:
             spans = typescript_spans(claim.file, claim.line)
-        except Exception:
+        except Exception:  # noqa: BLE001 (any parser failure means no span, which escalates)
             spans = None
         span, wide = spans if spans is not None else (None, None)
         result = run_tsc(claim.file, span or (claim.line, claim.line))

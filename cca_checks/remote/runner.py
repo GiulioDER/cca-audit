@@ -224,7 +224,7 @@ def serve(data: bytes, semgrep_cmd: list[str], wrap: bool, lock_dir: str,
             slot.close()
     except Refused as exc:
         return {"ok": False, "error": str(exc)}
-    except Exception as exc:  # last resort: the contract is one JSON answer, always
+    except Exception as exc:  # noqa: BLE001 (the contract is one JSON answer, always)
         return {"ok": False, "error": f"internal error ({exc.__class__.__name__})"}
 
 

@@ -162,7 +162,7 @@ def relink(root: Path, clones: list[Path], *, write: bool, assume_repo: str | No
                 pairs, _skips = rows_and_skips(folder, merge, known)
                 for row, _fix in pairs:  # a memo that cannot render must fail here
                     render_memo(row, stamp)
-            except Exception as exc:  # one bad record must not stop the others, as in resolve
+            except Exception as exc:  # noqa: BLE001 (one bad record must not stop the others)
                 report.skipped.append(f"{sub}/{folder.name}: {type(exc).__name__}: {exc}")
                 continue
             run_rows = by_run.get(str(meta.get("run_id")), [])

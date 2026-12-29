@@ -276,7 +276,7 @@ def resolve(root: Path, *, write: bool, run: github.Runner | None = None,
             pairs, skipped = rows_and_skips(folder, merge, known_rows)
             for row, _ in pairs:  # a memo that cannot render must fail here, not mid-write
                 render_memo(row, stamp)
-        except Exception as exc:  # one bad record must not stop the others
+        except Exception as exc:  # noqa: BLE001 (one bad record must not stop the others)
             report.incomplete.append(f"{folder.name}: {type(exc).__name__}: {exc}")
             _stale(report, folder, _meta(folder), "incomplete", now, stale_days)
             continue

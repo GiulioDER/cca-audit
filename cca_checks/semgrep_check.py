@@ -138,7 +138,7 @@ def _results_of(data) -> list[dict] | None:
             return None
         results = data.get("results")
         return results if isinstance(results, list) else None
-    except Exception:
+    except Exception:  # noqa: BLE001 (output of an unknown shape is no result, which escalates)
         return None
 
 
@@ -298,7 +298,7 @@ def _settle(claim: Claim, sinks: list, taint: list, catalog) -> Verdict:
     """The verdict from scan results, local or remote alike."""
     try:
         lo, hi = enclosing_span(claim.file, claim.line)
-    except Exception:
+    except Exception:  # noqa: BLE001 (any failure to find the span escalates)
         return make_verdict(claim.finding_id, "UNCERTAIN",
                             f"could not determine the enclosing scope @ {claim.file}:"
                             f"{claim.line}; escalated", "semgrep")

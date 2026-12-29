@@ -490,6 +490,6 @@ def verdict_for_clippy_claim(claim: Claim) -> Verdict:
     diagnostics = run_clippy(claim.file, lints)
     try:
         span = ts.enclosing_span(claim.file, claim.line, LANGUAGE, FUNCTION_TYPES)
-    except Exception:
+    except Exception:  # noqa: BLE001 (any parser failure means no span, which escalates)
         span = None
     return verdict_for_clippy(claim, diagnostics, lints, span)

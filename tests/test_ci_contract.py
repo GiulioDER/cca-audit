@@ -121,6 +121,20 @@ def test_ci_runs_the_configured_type_checker():
     assert "run: python -m pyright" in _ci_text()
 
 
+def test_every_broad_except_marker_gives_its_reason():
+    """ruff accepts a bare BLE001 marker; the project does not.
+
+    Red proof, 2026-12-29: the reason removed from the first marker in `_judge`
+    (cca_pipeline_guard.py); the assertion failed and named the line."""
+    bare = [
+        f"{path.relative_to(REPO).as_posix()}:{number}"
+        for path in sorted((REPO / "cca_checks").rglob("*.py"))
+        for number, line in enumerate(path.read_text(encoding="utf-8").split("\n"), 1)
+        if re.search(r"# noqa: BLE001\s*$", line)
+    ]
+    assert not bare, f"a BLE001 marker without a reason: {bare}"
+
+
 WORKFLOWS = REPO / ".github" / "workflows"
 
 # `uses: owner/repo[/path]@<ref>` with whatever follows on the line. Local actions

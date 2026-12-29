@@ -3168,7 +3168,7 @@ def _judge(root: pathlib.Path, command: str, dialect: str = "bash") -> int:
     """Exit code for a commit against the run open at `root`: 0, or 2 with the reasons."""
     try:
         core = _load_core()
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001 (a core that cannot load refuses)
         # A run is open, so failing open here would ship unverified fixes. Any
         # exception, not only ImportError: a core that raises RuntimeError at import
         # would otherwise exit 1, which Claude Code treats as non blocking.
@@ -3211,7 +3211,7 @@ def _judge(root: pathlib.Path, command: str, dialect: str = "bash") -> int:
                 "not be compared), so this commit would ship content no verdict judged; "
                 "re-stage it (`git add <file>`) or restore it, then commit"
             ]
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001 (a run that cannot be judged refuses)
         # An uncaught exception exits 1, which Claude Code treats as non blocking, so a
         # run that cannot be evaluated would let the commit through. Refuse instead.
         return refuse(root, [
