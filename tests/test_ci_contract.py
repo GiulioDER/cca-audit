@@ -140,6 +140,16 @@ def test_the_windows_jobs_cover_every_shard():
     assert [int(n) for n in matrix[1].split(",")] == list(range(1, int(count[1]) + 1))
 
 
+def test_the_windows_jobs_keep_pytest_out_of_the_shared_temp_folder():
+    """The checkout is on D: and %TEMP% on C:, so a pytest that a test starts on a file in
+    %TEMP% walks down from C: and stats each sibling (samefile_nofollow in _pytest/main.py,
+    Windows only). A folder of another worker that vanished in that moment failed a run on
+    master on 2026-12-29.
+
+    Red proof, 2026-12-29: against ci.yml at 777261c the assertion failed."""
+    assert re.search(r"run: pytest .*--shard=.*--basetemp=\$\{\{ runner\.temp \}\}/pytest", _ci_text())
+
+
 def test_every_broad_except_marker_gives_its_reason():
     """ruff accepts a bare BLE001 marker; the project does not.
 
