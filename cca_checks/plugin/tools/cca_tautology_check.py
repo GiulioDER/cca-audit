@@ -58,6 +58,7 @@ UNPROVEN = "UNPROVEN"
 
 #: What an access-control proof declares, one `--<name> KEY=VALUE` flag each.
 ACCESS_FIELDS = ("route", "intruder", "owner", "control")
+_CONTAINMENT_FAILURE_CHARS = 512
 
 
 def _sha(p: Path) -> str:
@@ -72,6 +73,7 @@ class ProofResult:
     detail: str
     snapdir: str = ""   # the snapshot it was judged against; empty for a proof judged elsewhere
     access: dict | None = None   # an access-control proof's route, users and control
+    containment: dict | None = None
 
     @property
     def is_proof(self) -> bool:
@@ -139,7 +141,8 @@ def _target_python() -> str:
         raise SystemExit(str(exc)) from None
 
 
-def _run_one(nodeid: str, extra: list[str], python: str) -> tuple[str, str]:
+def _run_one(nodeid: str, extra: list[str], python: str, *,
+             observations: list[dict] | None = None) -> tuple[str, str]:
     timeout = _timeout_s()
     # Output to a file, not a pipe: after a timeout, subprocess.run on Windows waits for every
     # holder of its pipes, so a process the test spawned with capture disabled kept it blocked.
@@ -163,12 +166,23 @@ def _run_one(nodeid: str, extra: list[str], python: str) -> tuple[str, str]:
         log.seek(0)
         out = log.read()
         tail = out.strip().splitlines()[-1] if out.strip() else f"(rc={proc.returncode})"
-        if proc.returncode == 0:
+        if proc.returncode == 0 and observations is None:
             return TAUTOLOGICAL, tail
         try:
             cases = list(ElementTree.parse(report).getroot().iter("testcase"))
         except (OSError, ElementTree.ParseError):
             return INCONCLUSIVE, tail                  # pytest stopped before its report
+    if observations is not None:
+        observed = _containment_observation(cases, proc.returncode, _reported_test_name(nodeid))
+        if observed is None:
+            return INCONCLUSIVE, "expected one completed case with one containment observation"
+        observations.append(observed)
+        if proc.returncode == 0:
+            return TAUTOLOGICAL, tail
+        failure = cases[0].find("failure")
+        if failure is not None:
+            message = failure.get("message") or failure.text or ""
+            tail = message.strip()[:_CONTAINMENT_FAILURE_CHARS]
     if not cases or any(c.find("error") is not None for c in cases):
         return INCONCLUSIVE, tail                      # not collected / collection or setup error
     failures = [f for c in cases if (f := c.find("failure")) is not None]
@@ -242,7 +256,18 @@ def _refuse_if_any_stranded() -> None:
 
 
 def _verify_against(snapdir: Path, manifest: dict, proofs: list[tuple[str, str]],
-                    extra: list[str], python: str) -> list[ProofResult]:
+                    extra: list[str], python: str,
+                    controls: dict[str, str] | None = None) -> list[ProofResult]:
+    snapshot_sha = ""
+    if controls:
+        snapshot_sha = _containment_snapshot(snapdir, manifest)
+        sources = {Path(file).resolve() for file in manifest}
+        for finding, nodeid in proofs:
+            control = controls.get(finding.strip().upper())
+            if control and any(_test_node(node)[0] in sources for node in (nodeid, control)):
+                raise ValueError(
+                    "a path-containment snapshot cannot include its proof test sources"
+                )
     fixed_dir = snapdir / "fixed"
     in_progress = snapdir / IN_PROGRESS
     if fixed_dir.exists():
@@ -264,8 +289,18 @@ def _verify_against(snapdir: Path, manifest: dict, proofs: list[tuple[str, str]]
         for rel in live:                                   # revert to pre-fix
             shutil.copy2(snapdir / "prefix" / rel, rel)
         for finding, nodeid in proofs:
-            verdict, detail = _run_one(nodeid, extra, python)
-            results.append(ProofResult(finding, nodeid, verdict, detail, snapdir.as_posix()))
+            control = (controls or {}).get(finding.strip().upper())
+            if control is None:
+                verdict, detail = _run_one(nodeid, extra, python)
+                results.append(ProofResult(finding, nodeid, verdict, detail, snapdir.as_posix()))
+                continue
+            before, observed = _observe_containment(nodeid, RED, python, extra)
+            _, allowed = _observe_containment(control, TAUTOLOGICAL, python, extra)
+            receipt = {"control": control, "snapshot_sha256": snapshot_sha,
+                       "before_exclusion": observed, "before_control": allowed,
+                       "before_failure": before if observed is not None else ""}
+            results.append(ProofResult(finding, nodeid, UNPROVEN, before, snapdir.as_posix(),
+                                       containment=receipt))
     except BaseException as exc:
         # Kept for the message: a SystemExit raised below replaces it, and a CLI user would
         # otherwise never see what stopped the proofs.
@@ -300,7 +335,8 @@ def _verify_against(snapdir: Path, manifest: dict, proofs: list[tuple[str, str]]
 
 def verify(proofs: list[tuple[str, str] | tuple[str, str, Path | None]],
            snapdir: Path = DEFAULT_SNAPDIR,
-           extra_pytest: list[str] | None = None) -> list[ProofResult]:
+           extra_pytest: list[str] | None = None, *,
+           controls: dict[str, str] | None = None) -> list[ProofResult]:
     """Judge each proof against its snapshot: its third element when given, else `snapdir`.
 
     A fix made for a fix audit finding is proved against the tree that pass audited, since
@@ -327,16 +363,17 @@ def verify(proofs: list[tuple[str, str] | tuple[str, str, Path | None]],
     # leaves no other snapshot's files reverted, and a file two snapshots share is stashed
     # as the fixed content, never as another snapshot's pre-fix copy.
     for key, (where, group) in groups.items():
-        done = _verify_against(where, manifests[key],
-                               [(finding, nodeid) for _, finding, nodeid in group], extra,
-                               python)
+        nodes = [(finding, nodeid) for _, finding, nodeid in group]
+        selected = {finding.strip().upper(): controls[finding.strip().upper()]
+                    for finding, _ in nodes if controls and finding.strip().upper() in controls}
+        done = _verify_against(where, manifests[key], nodes, extra, python, selected)
         ordered.update((i, r) for (i, _, _), r in zip(group, done, strict=True))
     return [ordered[i] for i in sorted(ordered)]
 
 
 # ---------------------------------------------------------------- access control
 
-def _test_source(nodeid: str) -> str | None:
+def _test_source(nodeid: str, *, function_only: bool = False) -> str | None:
     """The source of the test function `nodeid` names, signature and fixtures included;
     None when it is not a Python test this can find."""
     path, *names = nodeid.split("::")
@@ -356,6 +393,8 @@ def _test_source(nodeid: str) -> str | None:
         if found is None:
             return None
         scope = found.body
+    if function_only and not isinstance(found, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        return None
     return ast.get_source_segment(text, found) if found is not None else None
 
 
@@ -432,27 +471,323 @@ def _control_problem(r: ProofResult, control: str, snapdir: Path) -> str | None:
     return None
 
 
-def _access_control_keys() -> set[str]:
-    """The proof keys of the open run's access-control findings, upper case: each L2 finding
-    of `defect_class` access-control and every L4 fix id that answers one.
+def _class_proof_aliases(defect_class: str) -> dict[str, set[str]]:
+    """Map proof keys to their recorded findings of the requested class, upper case.
 
-    Empty with no open run or no package. Raises ValueError (a ShapeError) when the run's
-    stored L2 or L4 cannot be read, since then no proof can be shown to owe nothing.
+    Empty with no open run or no package. Path-containment findings need a recorded L2.
+    Raises ValueError when a required stored layer cannot be read.
     """
     try:
         from cca_checks import layer_outputs, pipeline_state
     except ImportError:
-        return set()
+        return {}
     state = pipeline_state.load(".")
-    if state is None:
-        return set()
+    if state is None or (defect_class == "path-containment" and "L2" not in state.layers):
+        return {}
     findings = {str(f["id"]).strip().upper() for f in pipeline_state._stored_l2(state, ".")
-                if f.get("defect_class") == "access-control"}
+                if f.get("defect_class") == defect_class}
     stored = pipeline_state._stored_json(state, "L4", ".")
     fixes = layer_outputs.l4_fixes(stored) if stored is not None else []
-    answering = {str(f["fix_id"]).strip().upper() for f in fixes
-                 if f.get("fix_id") and str(f.get("finding", "")).strip().upper() in findings}
-    return findings | answering
+    aliases = {finding: {finding} for finding in findings}
+    for fix in fixes:
+        finding = (fix.get("finding") or fix.get("finding_id", "")).strip().upper()
+        fix_id = (fix.get("fix_id") or "").strip().upper()
+        if fix_id and finding in findings:
+            aliases.setdefault(fix_id, set()).add(finding)
+    return aliases
+
+
+def _class_proof_keys(defect_class: str) -> set[str]:
+    return set(_class_proof_aliases(defect_class))
+
+
+def _access_control_keys() -> set[str]:
+    return _class_proof_keys("access-control")
+
+
+
+# ---------------------------------------------------------------- path containment
+
+_CONTAINMENT_PROPERTY = "cca_path_containment"
+_CONTAINMENT_PHASES = {
+    "before_exclusion": "accepted",
+    "after_exclusion": "refused",
+    "before_control": "accepted",
+    "after_control": "accepted",
+}
+_UID = re.compile(r"uid:(?:0|[1-9][0-9]{0,9})")
+_SID = re.compile(r"S-1-(?:0|[1-9][0-9]{0,14})(?:-(?:0|[1-9][0-9]{0,9})){1,15}")
+
+
+def _principal_kind(name: str) -> str:
+    if _UID.fullmatch(name) and int(name[4:]) < 2**32 - 1:
+        return "uid"
+    if _SID.fullmatch(name):
+        authority, *parts = (int(value) for value in name[4:].split("-"))
+        if authority < 2**48 and all(part < 2**32 for part in parts):
+            return "sid"
+    return ""
+
+
+def _valid_observation(data: object) -> bool:
+    if not isinstance(data, dict) or set(data) != {"entry_point", "request", "outcomes"}:
+        return False
+    if not all(isinstance(data[key], str) and data[key].strip()
+               for key in ("entry_point", "request")):
+        return False
+    outcomes = data["outcomes"]
+    if not isinstance(outcomes, dict) or len(outcomes) != 2:
+        return False
+    if not all(isinstance(key, str) and value in ("accepted", "refused")
+               for key, value in outcomes.items()):
+        return False
+    first, second = (_principal_kind(key) for key in outcomes)
+    return bool(first) and first == second
+
+
+def _unique_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("duplicate containment observation key")
+    return result
+
+
+def _containment_observation(cases: list[ElementTree.Element], returncode: int,
+                             test_name: str | None = None) -> dict | None:
+    if len(cases) != 1 or returncode not in (0, 1):
+        return None
+    case = cases[0]
+    if test_name is not None and case.get("name") != test_name:
+        return None
+    if case.find("skipped") is not None or case.find("error") is not None:
+        return None
+    if len(case.findall("failure")) != returncode:
+        return None
+    props = [prop for prop in case.findall("./properties/property")
+             if prop.get("name") == _CONTAINMENT_PROPERTY]
+    if len(props) != 1:
+        return None
+    try:
+        data = json.loads(props[0].get("value", ""), object_pairs_hook=_unique_pairs)
+    except (ValueError, RecursionError):
+        return None
+    return data if _valid_observation(data) else None
+
+
+def _observe_containment(nodeid: str, expected: str, python: str,
+                         extra: list[str] | None = None) -> tuple[str, dict | None]:
+    observed: list[dict] = []
+    actual, detail = _run_one(nodeid, [*(extra or []), "-o", "junit_family=xunit1"],
+                              python, observations=observed)
+    return detail, observed[0] if actual == expected and len(observed) == 1 else None
+
+
+def _containment_snapshot(snapdir: Path, manifest: dict | None = None) -> str:
+    try:
+        content = (snapdir / MANIFEST).read_bytes()
+        annotation = json.loads(content)
+        if not isinstance(annotation, dict) or not annotation or (
+            manifest is not None and annotation != manifest
+        ):
+            raise ValueError("snapshot manifest changed or is invalid")
+        prefix = (snapdir / "prefix").resolve()
+        for rel, item in annotation.items():
+            local = Path(rel)
+            prior = (prefix / local).resolve()
+            if (not local.parts or local.anchor or ".." in local.parts
+                    or not local.resolve().is_relative_to(Path.cwd())
+                    or not prior.is_relative_to(prefix)
+                    or not isinstance(item, dict) or item.get("sha") != _sha(prior)):
+                raise ValueError("snapshot files do not match the manifest")
+    except (OSError, ValueError, RecursionError, RuntimeError) as exc:
+        raise ValueError(f"cannot verify the path-containment snapshot {snapdir}: {exc}") from exc
+    return hashlib.sha256(content).hexdigest()
+
+
+def _containment_tree() -> str:
+    from cca_checks import layer_outputs, pipeline_state
+
+    state = pipeline_state.load(".")
+    if state is None or state.tier not in layer_outputs.PATH_CONTAINMENT_TIERS:
+        raise ValueError("path-containment proofs need an open STANDARD or DEEP run")
+    tree = pipeline_state.current_tree(state, ".")
+    if tree is None:
+        raise ValueError("cannot fingerprint the current path-containment proof tree")
+    return tree
+
+
+def _test_node(nodeid: str) -> tuple[Path, str]:
+    path, sep, selector = nodeid.partition("::")
+    function = selector.partition("[")[0]
+    if not sep or not path or not all(part.isidentifier() for part in function.split("::")):
+        raise ValueError("path-containment requires a specific pytest test node")
+    return Path(path).resolve(), selector
+
+
+def _reported_test_name(nodeid: str) -> str:
+    function, bracket, parameter = nodeid.partition("::")[2].partition("[")
+    return function.rsplit("::", 1)[-1] + bracket + parameter
+
+
+def _bound_test_node(node: tuple[Path, str]) -> str:
+    from cca_checks import pipeline_state
+
+    path, selector = node
+    root = Path.cwd().resolve()
+    if not path.is_relative_to(root):
+        raise ValueError("path-containment test files must be inside the audited tree")
+    relative = path.relative_to(root)
+    if relative.is_relative_to(pipeline_state.core.EXCLUDED):
+        raise ValueError("path-containment test files must be visible to the tree fingerprint")
+    filename = relative.as_posix()
+    tracked = pipeline_state._git(root, "ls-files", "-z", "--cached", "--others",
+                                  "--exclude-standard", "--", f":(literal){filename}")
+    if tracked is None or tracked.returncode or not tracked.stdout:
+        raise ValueError("path-containment test files must be visible to the tree fingerprint")
+    definition = f"{filename}::{selector.partition('[')[0]}"
+    if _test_source(definition, function_only=True) is None:
+        raise ValueError("path-containment requires a named Python test function")
+    return f"{filename}::{selector}"
+
+
+def _containment_controls(
+    specs: list[str], proofs: list, known: dict[str, set[str]],
+    access_keys: set[str], decls: dict[str, dict[str, str]],
+) -> dict[str, str]:
+    if any(key in known for key in decls):
+        raise ValueError("path-containment proofs cannot use access-control flags")
+    controls: dict[str, str] = {}
+    declared: set[str] = set()
+    for spec in specs:
+        key, sep, node = spec.partition("=")
+        key, node = key.strip().upper(), node.strip()
+        if not sep or not key or not node:
+            raise ValueError("--containment-control needs FINDING=NODEID")
+        if key not in known or key in access_keys:
+            raise ValueError("--containment-control needs a recorded path-containment finding")
+        matching = [index for index, proof in enumerate(proofs)
+                    if proof[0].strip().upper() == key]
+        if len(matching) != 1 or key in controls:
+            raise ValueError("--containment-control needs exactly one matching proof key")
+        aliases = known[key]
+        if len(aliases) != 1 or aliases & declared:
+            raise ValueError("--containment-control needs a unique finding without alias reuse")
+        index = matching[0]
+        finding, selector, *snapshot = proofs[index]
+        exclusion, control = _test_node(selector), _test_node(node)
+        if exclusion == control:
+            raise ValueError("--containment-control needs a separate test node")
+        proofs[index] = (finding, _bound_test_node(exclusion), *snapshot)
+        controls[key] = _bound_test_node(control)
+        declared.update(aliases)
+    return controls
+
+
+def _containment_problem(data: dict) -> str | None:
+    for phase, outcome in _CONTAINMENT_PHASES.items():
+        observation = data.get(phase)
+        label = phase.replace("_", " ")
+        if not isinstance(observation, dict) or not _valid_observation(observation):
+            return f"path-containment proof is missing a valid {label} observation"
+        if set(observation["outcomes"].values()) != {outcome}:
+            return f"both principals must be {outcome} in the {label} observation"
+    before = data["before_exclusion"]
+    if any(entry["entry_point"] != before["entry_point"]
+           or set(entry["outcomes"]) != set(before["outcomes"])
+           for entry in (data[phase] for phase in _CONTAINMENT_PHASES)):
+        return "path-containment observations must share the same entry point and principals"
+    if (before["request"] != data["after_exclusion"]["request"]
+            or data["before_control"]["request"] != data["after_control"]["request"]):
+        return "each path-containment request must match across both trees"
+    if before["request"] == data["before_control"]["request"]:
+        return "path-containment exclusion and control need distinct requests"
+    failure = data.get("before_failure")
+    if not isinstance(failure, str) or not 0 < len(failure) <= _CONTAINMENT_FAILURE_CHARS:
+        return "path-containment proof needs the exclusion test failure message"
+    return None
+
+
+def _judge_containment(results: list[ProofResult], keys: set[str], tree: str) -> None:
+    for result in results:
+        if result.finding.strip().upper() not in keys:
+            continue
+        data = result.containment
+        if data is None:
+            result.verdict = UNPROVEN
+            result.detail = "path-containment proof requires --containment-control"
+            result.containment = {}
+            continue
+        python = _target_python()
+        _, data["after_exclusion"] = _observe_containment(result.nodeid, TAUTOLOGICAL, python)
+        _, data["after_control"] = _observe_containment(data["control"], TAUTOLOGICAL, python)
+        problem = _containment_problem(data)
+        result.verdict = UNPROVEN if problem else RED
+        if problem:
+            result.detail = problem
+        data["tree"] = tree
+    if tree and _containment_tree() != tree:
+        raise ValueError("the working tree changed during path-containment proof")
+
+
+def _contained_reds(results: list[ProofResult]) -> tuple[list[ProofResult], str]:
+    reds = [r for r in results if r.verdict == RED]
+    if not reds:
+        return [], ""
+    keys = _class_proof_keys("path-containment")
+    contained = [r for r in reds if r.finding.strip().upper() in keys]
+    if not contained:
+        return [], ""
+    for result in contained:
+        if result.containment is None:
+            raise ValueError(f"{result.finding}: path-containment needs both observed requests")
+        problem = _containment_problem(result.containment)
+        if problem:
+            raise ValueError(f"{result.finding}: {problem}")
+    tree = _containment_tree()
+    for result in contained:
+        data = result.containment or {}
+        if data.get("tree") != tree:
+            raise ValueError(f"{result.finding}: path-containment proof tree changed")
+        if not result.snapdir or data.get("snapshot_sha256") != _containment_snapshot(
+            Path(result.snapdir)
+        ):
+            raise ValueError(f"{result.finding}: path-containment proof snapshot changed")
+    return contained, tree
+
+
+def _saved_proof(result: ProofResult) -> dict:
+    row: dict[str, object] = {
+        "finding": result.finding, "nodeid": result.nodeid, "verdict": result.verdict,
+    }
+    if result.snapdir:
+        row["snapdir"] = result.snapdir
+    if result.access:
+        row.update(result.access)
+    if result.containment:
+        row["containment"] = result.containment
+    return row
+
+
+def _result_json(result: ProofResult) -> dict:
+    row = asdict(result)
+    if result.containment is None:
+        row.pop("containment")
+    return row
+
+
+def _require_saved_containment(contained: list[ProofResult]) -> None:
+    from cca_checks import deferred, pipeline_state
+
+    state = pipeline_state.load(".")
+    if state is None:
+        raise ValueError("cannot bind the saved path-containment proof to an open run")
+    path = deferred.runs_dir(".") / state.run_id / "L5.6.json"
+    try:
+        saved = json.loads(path.read_bytes())
+    except (OSError, ValueError) as exc:
+        raise ValueError("cannot read the saved path-containment proof") from exc
+    if not isinstance(saved, list) or any(_saved_proof(r) not in saved for r in contained):
+        raise ValueError("saved path-containment proof does not match the verified evidence")
 
 
 def render(results: list[ProofResult]) -> str:
@@ -473,10 +808,15 @@ def render(results: list[ProofResult]) -> str:
                    "Not proof; a human must look:")
         out.extend(f"    {r.finding}: {r.nodeid} — {r.detail}" for r in inc)
     unproven = [r for r in results if r.verdict == UNPROVEN]
-    if unproven:
+    contained = [r for r in unproven if r.containment is not None]
+    access = [r for r in unproven if r.containment is None]
+    if access:
         out.append("  FAIL: these access-control proofs do not show a refusal through the "
                    "real route. Not proof:")
-        out.extend(f"    {r.finding}: {r.nodeid}: {r.detail}" for r in unproven)
+        out.extend(f"    {r.finding}: {r.nodeid}: {r.detail}" for r in access)
+    if contained:
+        out.append("  FAIL: these path-containment proofs do not establish both requests:")
+        out.extend(f"    {r.finding}: {r.nodeid}: {r.detail}" for r in contained)
     return "\n".join(out)
 
 
@@ -578,8 +918,9 @@ def _save_proofs(results: list[ProofResult]) -> None:
     The L5.6 entry holds only counts and run-state.json is deleted at close, so without
     this file nothing after the run can tell which finding was proved red (the bug ledger
     needs exactly that). Under .claude/audits/, so the tree fingerprint ignores it.
-    Best-effort: a failure warns and never blocks the record.
+    A path-containment proof must persist before L5.6 records. Other proof receipts are best effort.
     """
+    contained, _ = _contained_reds(results)
     try:
         from cca_checks import deferred, pipeline_state
         state = pipeline_state.load(".")
@@ -587,14 +928,7 @@ def _save_proofs(results: list[ProofResult]) -> None:
             return
         path = deferred.runs_dir(".") / state.run_id / "L5.6.json"
         path.parent.mkdir(parents=True, exist_ok=True)
-        rows = [{"finding": r.finding, "nodeid": r.nodeid, "verdict": r.verdict}
-                for r in results]
-        # Which tree each proof was red against: a fix audit proof names its pass snapshot.
-        for row, r in zip(rows, results, strict=True):
-            if r.snapdir:
-                row["snapdir"] = r.snapdir
-            if r.access:
-                row.update(r.access)
+        rows = [_saved_proof(r) for r in results]
         # A REVISE cycle may re-run only some proofs: keep the earlier verdicts of the rest.
         rerun = {r.finding for r in results}
         try:
@@ -604,8 +938,13 @@ def _save_proofs(results: list[ProofResult]) -> None:
         if isinstance(earlier, list):
             rows = [e for e in earlier
                     if isinstance(e, dict) and e.get("finding") not in rerun] + rows
-        path.write_text(json.dumps(rows, indent=1) + "\n", encoding="utf-8")
+        if contained:
+            pipeline_state._store_run_file(state, "L5.6.json", rows, ".")
+        else:
+            path.write_text(json.dumps(rows, indent=1) + "\n", encoding="utf-8")
     except Exception as exc:  # noqa: BLE001 (see the docstring)
+        if contained:
+            raise ValueError(f"could not persist the path-containment proof: {exc}") from exc
         print(f"warning: could not save the L5.6 proof file ({exc})", file=sys.stderr)
 
 
@@ -704,6 +1043,9 @@ def _record(status: str, detail: str, results: list[ProofResult],
         print("cannot record L5.6: cca_checks is not importable here", file=sys.stderr)
         return 3
     try:
+        contained, tree = _contained_reds(results)
+        if contained:
+            _require_saved_containment(contained)
         code, excused = _code_unproven(results, parked or [])
     except ValueError as exc:
         print(f"cannot record L5.6: {exc}", file=sys.stderr)
@@ -717,7 +1059,10 @@ def _record(status: str, detail: str, results: list[ProofResult],
     if excused:
         detail += f"; parked without a proof: {', '.join(excused)}"
     try:
-        pipeline_state.record("L5.6", status=status, detail=detail, source="tool")
+        if contained:
+            pipeline_state.record("L5.6", status=status, detail=detail, source="tool", tree=tree)
+        else:
+            pipeline_state.record("L5.6", status=status, detail=detail, source="tool")
     except ValueError as exc:
         print(f"cannot record L5.6: {exc}", file=sys.stderr)
         return 2
@@ -758,6 +1103,8 @@ def main(argv: list[str] | None = None) -> int:
         v.add_argument(f"--{name}", action="append", default=[], metavar="FINDING=VALUE",
                        help=f"repeatable; required for the proof of an access-control fix: "
                             f"{what}")
+    v.add_argument("--containment-control", action="append", default=[], metavar="FINDING=NODEID",
+                   help="repeatable; separate passing control for a recorded path-containment fix")
     v.add_argument("--snapdir", type=Path, default=DEFAULT_SNAPDIR)
     v.add_argument("--json", action="store_true")
     v.add_argument("--record", action="store_true",
@@ -778,6 +1125,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_snapshot(a.files, a.snapdir)
 
     if a.no_proofs:
+        if a.containment_control:
+            raise SystemExit("--containment-control needs a corresponding --proof")
         if a.proof:
             raise SystemExit("--no-proofs and --proof are mutually exclusive")
         if a.parked_fix:
@@ -845,15 +1194,29 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"cannot tell which proofs answer an access-control finding: {exc}"
                          ) from None
 
-    results = judge_access(verify(proofs, a.snapdir), decls, keys, a.snapdir)
+    try:
+        containment_ids = _class_proof_aliases("path-containment")
+        controls = _containment_controls(a.containment_control, proofs, containment_ids,
+                                         keys, decls)
+        tree = _containment_tree() if controls else ""
+        results = (verify(proofs, a.snapdir, controls=controls) if controls
+                   else verify(proofs, a.snapdir))
+        _judge_containment(results, set(containment_ids), tree)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
+    results = judge_access(results, decls, keys, a.snapdir)
     if a.json:
-        print(json.dumps([asdict(r) for r in results], indent=2))
+        print(json.dumps([_result_json(r) for r in results], indent=2))
     else:
         print(render(results))
     # Non-zero if any claimed proof is not a proof — this is a gate.
     exit_code = 1 if any(r.verdict != RED for r in results) else 0
     if a.record:
-        _save_proofs(results)
+        try:
+            _save_proofs(results)
+        except ValueError as exc:
+            print(f"cannot record L5.6: {exc}", file=sys.stderr)
+            return 2
         unproven = _lite_unproven(results)
         if unproven:
             print(f"cannot record L5.6: this LITE run planned to fix {', '.join(unproven)}, "

@@ -16,7 +16,8 @@ PRIORITIES = ("P1", "P2", "P3")
 #: free-text slug that dedup, false-positive matching and the scorecard key on; this is the
 #: field that can be counted across runs. `other` needs a `defect_class_reason`.
 DEFECT_CLASSES = (
-    "secret-exposure", "injection", "access-control", "fail-open", "race", "identity-mismatch",
+    "secret-exposure", "injection", "access-control", "path-containment", "fail-open",
+    "race", "identity-mismatch",
     "data-integrity", "numeric", "logic-error", "input-validation", "error-handling",
     "resource-leak", "performance", "config-drift", "packaging-deploy", "test-weakness",
     "doc-drift", "duplication", "maintainability", "other",
@@ -26,6 +27,7 @@ DEFECT_CLASSES = (
 #: wrong thing (a wrong default, a missing check) and is verified like a P2.
 DEFERRABLE_P3_CLASSES = ("performance", "test-weakness", "doc-drift", "duplication",
                          "maintainability")
+PATH_CONTAINMENT_TIERS = ("STANDARD", "DEEP")
 #: Verdict in an L2.5 file, and the count flag that tallies it. A finding passed on unverified
 #: is written DEFERRED in the file and counted with `--unverified`.
 COUNT_OF = {
@@ -65,7 +67,7 @@ def l2_findings(data, unique: int) -> list:
     return data
 
 
-def l2_defect_classes(data: list) -> None:
+def l2_defect_classes(data: list, tier: str | None = None) -> None:
     """Every L2 finding names one of DEFECT_CLASSES, and `other` says why.
 
     Checked when L2 is recorded, not by `l2_findings`: that one also re-reads the L2 a run stored
@@ -77,6 +79,11 @@ def l2_defect_classes(data: list) -> None:
                 f'L2 finding {row["id"]} needs "defect_class" set to one of '
                 f'{", ".join(DEFECT_CLASSES)} (audit-fix.md, "Defect classes"); '
                 f'it has {row.get("defect_class")!r}'
+            )
+        if (row["defect_class"] == "path-containment" and tier is not None
+                and tier not in PATH_CONTAINMENT_TIERS):
+            raise ShapeError(
+                f'L2 finding {row["id"]} requires STANDARD or DEEP for path-containment'
             )
         reason = row.get("defect_class_reason")
         if row["defect_class"] == "other" and not (isinstance(reason, str) and reason.strip()):

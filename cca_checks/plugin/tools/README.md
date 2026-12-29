@@ -62,6 +62,15 @@ control passes before and after the fix. A handler called directly reads
 `UNPROVEN`, as does a target with no route harness. Step 5.6 of `audit-fix.md`
 has the command.
 
+For `path-containment`, `--containment-control FIX-ID=<nodeid>` pairs an allowed request test with
+the excluded request test from `--proof`. Both tests exercise the real entry point under the same
+two OS principals and emit the `cca_path_containment` JUnit property before and after the fix.
+The excluded request must change from accepted to refused for both users. The allowed request
+must keep succeeding for both. Both test files must belong to the fingerprinted checkout. The
+receipt preserves the bounded pre-fix assertion text for review. In STANDARD or DEEP, the
+architect checks the test-authored observations and the snapshot's pre-fix origin. See Step 5.6
+of `audit-fix.md` for the property format and outcomes.
+
 ## Run the tests
 
 They are in this directory, not under `tests/`, because they import the modules

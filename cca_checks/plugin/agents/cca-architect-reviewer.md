@@ -72,6 +72,15 @@ Review the full diff and assess:
    `failure_test` really exercises that mechanism's failure. The proof of an `access-control` fix
    must request the real route as a user who is refused, beside a control where the owner's same
    request succeeds; one that calls the handler directly, or comes back UNPROVEN, is REVISE.
+   For a `path-containment` fix, check the test source alongside the Step 5.6 receipt. Verify both
+   tests execute the real entry point from the checkout under test and record the OS principal and
+   outcome actually observed for each request. For a CLI, verify its subprocess runs the checked-out
+   command under the recorded principal. Require the same two principals on both requests before
+   and after the fix. Confirm both test files belong to the fingerprinted checkout and the retained
+   pre-fix assertion text shows the intended failure. The manifest checks the stored snapshot bytes.
+   Verify separately that the snapshot came from the intended pre-fix baseline. A surrogate
+   filesystem model proves only what it models. Return REVISE when evidence is missing or
+   substituted. Apply the routed proof to any caller-dependent permission.
 3. For each P1/P2 fix, verify:
    - The fix addresses the root cause (not just the symptom)
    - No new issues were introduced
