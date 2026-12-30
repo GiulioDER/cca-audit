@@ -55,10 +55,10 @@ them. Run `cca-audit install-opencode` again to get the new command.
 **Where the fixes of a queue land is decided after `origin` is fetched.** The first fix of a queue
 decided it before the fetch, and a deferred run without one. A clone that did not know its default
 branch, or fetched only another one, could give each fix of a feature branch a branch and a pull
-request of its own, which carried the feature's commits too. Both now ask `origin` first, and find out
-which branch is its default when the clone does not know. When `origin` cannot be asked, the clone does
-not know either, and the fixes would be published on branches of their own, the start is refused and
-names the commands to run.
+request of its own, which carried the feature's commits too. Both now ask `origin` first which branch is
+its default, and set the clone's `origin/HEAD` to the one it names once the clone has that branch, also
+when it named another before or was set by hand. When the clone still does not know after that, and the
+fixes would be published, the start is refused and names the commands to run.
 
 **A queue is told that history was rewritten only when git's log shows it.** A default branch without
 the audited commit used to be reported as rewritten, also when it had never held that commit. The first
@@ -68,8 +68,33 @@ started and no longer does (for an audit closed by 0.22.1 or older, since it clo
 branch of its own was decided on at an earlier start is refused when the log shows that the default
 branch once held the audited commit and no longer does. When the log does not show that, a queue whose
 landing was decided earlier, 0.22.0 and 0.22.1 included, goes on from the commit its fixes were to
-start from, with a note; it is refused, with the reason, when it publishes and that commit was checked
-out on the default branch itself or on a detached HEAD.
+start from, with a note; it is refused, with the reason, when it publishes and what was checked out
+as the landing was decided was a detached HEAD or the branch that is the default one now.
+
+**A fix queue no longer publishes commits that `origin` never had, in two cases it missed.** An
+`origin` that was just created and is still empty has no default branch. The local `main` was taken for
+it, and the printed push would have published the whole history. And a fix that an older version had
+committed on top of unpushed commits of the default branch, or of a detached HEAD, still got its push
+and its `gh pr create`, although the next fix of that queue was refused. What may be published is now
+checked when a fix starts and again before `pipeline queue check` prints the commands. A queue that
+publishes is refused while the clone does not know `origin`'s default branch after the fetch, also when
+the fixes are commits on a feature branch. An `origin` that names no default branch, such as a
+repository deleted and created again, is refused too, whatever else this clone still holds from
+earlier, unless the branch that its `origin/HEAD` names could be fetched from it. `pipeline queue
+check` also refuses fixes that are commits on the default branch itself, because the push would put
+them there without a pull request. It refuses a fix as well when git's log shows that the default
+branch once held the commit the fix started from and no longer does, because the push could bring back
+what was removed; fixes that are commits on a feature branch are not checked for that. The refusal
+says how to go on. A queue that publishes nothing, and one without a GitHub `origin`, work as before.
+For a queue that publishes, `pipeline queue check` says when `origin` could not be fetched: before it
+refuses, and in the `note` of any answer it gives, also when the fixes are commits on the audited
+branch.
+
+**`pipeline queue update` merges the branch the pull request targets.** It merged the default branch,
+which may be another one once the default has changed on GitHub. In a clone that did not know
+`origin`'s default branch, that could be the local `main` or `master`, with commits that were never
+pushed. The target is now fetched from `origin`. When that fails, the last state this clone has of it
+is used, with a note; when it has none, the update is refused.
 
 **The fetch before a fix ends after 60 seconds.** A server that did not answer kept `pipeline start`
 waiting without a limit. It now ends as any failed fetch does: a note, and the last known state. During

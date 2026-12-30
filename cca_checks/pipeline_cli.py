@@ -32,7 +32,8 @@ _QUEUE_STEPS = {
     "opened": "record the pull request that holds a fix",
     "hold": "set aside a fix whose push or pull request was refused, until the queue is continued",
     "refresh": "list what can move now that pull requests have merged",
-    "update": "merge the default branch into an open fix that conflicts only in a changelog",
+    "update": "merge the branch an open pull request targets into it; only a changelog conflict is "
+              "resolved",
     "skip": "leave a finding out until the queue is continued",
     "pause": "let the session stop before the queue is finished",
     "resume": "carry on with a paused or stopped queue",

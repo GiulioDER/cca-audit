@@ -185,12 +185,38 @@ starts. `origin`'s default branch is fetched first:
 | uncommitted changes | nowhere until they are committed: you are asked once |
 
 The default branch is fetched before each fix with a branch of its own starts, so the fix holds every
-fix merged into that branch before it, and none whose pull request is still open. When `origin` cannot
-be fetched, or does not answer within 60 seconds, `pipeline start` prints a note and uses the last known
-state. When this clone does not know `origin`'s default branch either, a landing that would publish a
-branch per fix is refused, and the refusal names the commands that tell the clone. A clone whose
-`origin/HEAD` is missing or unusable takes the `origin/master` it holds, or else its `origin/main`, for
-the default branch and is not refused on this ground, even where `origin` uses another one.
+fix merged into that branch before it, and none whose pull request is still open. Each time, `origin` is
+asked which branch is its default one, and this clone's `origin/HEAD` is set to the one it names once
+the clone has that branch. When `origin` cannot be fetched, or does not answer within 60 seconds,
+`pipeline start` prints a note and uses the last known state. For a queue that publishes, `pipeline
+queue check` fetches it too. When that fetch fails, it does the same, and any answer it then gives says
+so in its `note` as well. After a failed fetch, a clone whose `origin/HEAD` is missing or unusable takes
+the `origin/master` it holds, or else its `origin/main`, for the default branch, even where `origin` uses
+another one.
+
+A queue that publishes is refused in two cases, because its push could carry commits that `origin` never
+had. Both are checked when a fix with a branch of its own starts, and again before `pipeline queue
+check` prints a push, so they also hold for a fix that an older version committed:
+
+- `origin`'s default branch is not known after the fetch. That is so when `origin` names no default
+  branch, as an empty one does, unless the branch that this clone's `origin/HEAD` names could be
+  fetched from it; when it names one that could not be fetched and that this clone does not have; and
+  when `origin` could not be fetched and this clone has no `origin/HEAD`, `origin/master` or
+  `origin/main`. The start that decides the landing is refused for this too, also when the fixes are
+  commits on the audited branch. The refusal names the commands that tell the clone; an empty `origin`
+  needs its default branch pushed first.
+- The default branch lacks the commit the fix starts from, and what was checked out when the landing was
+  decided was a detached HEAD or the branch that is the default one now. A branch that was the default
+  one only then is not covered.
+
+Bring the commits to `origin`, or publish nothing: start with `--no-pr`, or run `/audit-fix continue
+no-pr` when a fix is committed already.
+
+For a queue that publishes, `pipeline queue check` also refuses fixes that are commits on the audited
+branch when that branch is `origin`'s default branch, because the push would put them there without a
+pull request. Publish nothing, or push the branch under another name, which carries every commit on it
+that `origin` lacks, and open the pull request yourself; the refusal names the commands, unless it is
+for a rewrite (below).
 
 When the fixes were given branches of their own at an earlier start, and the default branch does not
 hold the audited commit, git's log of that branch in this clone decides:
@@ -201,9 +227,11 @@ hold the audited commit, git's log of that branch in this clone decides:
   the code again.
 - The log does not show that: the fix starts from the queue's `base`, the commit that was checked out
   when the landing was decided, and a note says that its branch also carries the commits the default
-  branch lacks. When the queue publishes and that commit was checked out on the default branch itself
-  or on a detached HEAD, the start is refused instead, because every pull request would carry those
-  commits.
+  branch lacks. A queue that publishes is refused instead in the second case above.
+
+For a queue that publishes, `pipeline queue check` also refuses a fix when, by that log, the default
+branch once held the commit the fix started from and no longer does. For fixes that are commits on the
+audited branch, it checks this only when that branch is the default one.
 
 The start that decides the landing is refused as rewritten when, by that log, `origin`'s default
 branch held the commit checked out now at some time since the audit started (for an audit closed by

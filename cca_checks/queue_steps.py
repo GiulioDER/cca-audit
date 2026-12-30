@@ -10,7 +10,7 @@ import json
 import pathlib
 import shlex
 
-from . import fix_queue, landing, merge_check, run_close
+from . import fix_queue, fix_runs, landing, merge_check, run_close
 from . import pipeline_state as ps
 from .bugs.github import Runner, gh
 from .bugs.gitread import remote_repo
@@ -109,14 +109,18 @@ def _check(root, finding: str, run_id: str, untested: str, run: Runner) -> dict:
         return {"finding": finding, "verdict": "local", "commands": [],
                 "note": f"nothing is pushed for this queue; the fix is {entry['commit']} on "
                         f"{entry['branch']}"}
+    fetched = fix_runs.refresh_origin(root)
+    # The P3 commit of a deferred run stores no base of its own: it started from the queue's.
+    fix_runs.refuse_unpublishable(root, queue, entry["base"] or queue["base"], fetched)
     if queue["landing"] == "commit":
-        return {"finding": finding, **_check_commit(root, queue, entry, run)}
-    note = landing.fetch(root)
+        answer = _check_commit(root, queue, entry, run)
+        notes = [note for note in (answer.get("note"), fetched.note) if note]
+        return {"finding": finding, **answer, **({"note": "; ".join(notes)} if notes else {})}
     base = landing.default_tip(root) or queue["base"]
     others = [e for e in queue["entries"] if e["status"] == "pr_open"
               and _pull_request(root, e["pr"], run, "state").get("state") == "OPEN"]
     found = merge_check.try_merge(root, entry, others, base, untested=untested)
-    said = found.note + (f"; {note}" if note else "")
+    said = found.note + (f"; {fetched.note}" if fetched.note else "")
     commands: list[str] = []
     if found.verdict in ("clean", "untested"):
         if entry["status"] == "waiting":
@@ -220,16 +224,19 @@ def refresh(root, *, no_pr: bool = False, run: Runner = gh) -> list[dict]:
     return actions
 
 
-def update(root, finding: str, *, run_id: str = "") -> dict:
-    """Merge the default branch into the branch of an open pull request, when all they conflict in
-    is a changelog. Any other conflict is reported and the branch left alone."""
+def update(root, finding: str, *, run_id: str = "", run: Runner = gh) -> dict:
+    """Merge the branch that an open pull request targets, as origin has it, into the pull request's
+    branch. Conflicting lines in a changelog are resolved by keeping both sides; any other conflict
+    is reported and the branch left alone."""
     _refuse_open_run(root)
     queue, entry = _find(root, finding, run_id, "pr_open")
     if queue["landing"] != "pr":
         raise StepError(f"{entry['branch']} is the audited branch; merging into it is its owner's")
-    note = landing.fetch(root)
-    base = landing.default_tip(root) or queue["base"]
-    files = merge_check.merge_default(root, entry["branch"], base)
+    target = _pull_request(root, entry["pr"], run, "baseRefName").get("baseRefName")
+    if not target:
+        raise StepError(f"gh did not name the branch that pull request {entry['pr']} targets")
+    tip, note = landing.fetch_tip(root, target)
+    files = merge_check.merge_default(root, entry["branch"], tip)
     if files:
         return {"finding": finding, "updated": False, "files": files, "commands": [],
                 "note": f"pull request {entry['pr']} conflicts in {', '.join(files)}, which needs "
