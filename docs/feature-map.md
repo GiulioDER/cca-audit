@@ -218,7 +218,8 @@ Every module of `cca_checks`, in alphabetical order. The layer is the one
 | `bugs.stats` | Bug ledger | counts over the ledger | `tests/test_bugs_stats.py` |
 | `bugs.store` | Bug ledger | appends rows to the ledger and writes one memo per row | `tests/test_bugs_store.py` |
 | `bugs.unlinked` | Bug ledger | records a pending run's fixes when no pull request is found | `tests/test_bugs_unlinked.py` |
-| `cargo_repro` | Checkers | confirms a Rust claim by running a generated test | `tests/test_cargo_repro.py` |
+| `cargo_repro` | Checkers | confirms a Rust claim by running a generated test | `tests/test_cargo_repro.py`, `tests/test_cargo_workspace.py` |
+| `cargo_workspace` | Checkers | where cargo may put its own files, so that git does not see them | `tests/test_cargo_workspace.py` |
 | `cca_checks` | Foundation | the package itself | none: the file is empty |
 | `checkpoint_gate` | Run state | the finding checks saved once L2 is recorded, and their gate at L2.5 | `tests/test_checkpoint_again.py`, `tests/test_pipeline_cli.py` via `run_record` |
 | `claim` | Foundation | the claim and verdict types | `tests/test_claim.py` |

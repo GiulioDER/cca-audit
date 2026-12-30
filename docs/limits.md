@@ -115,6 +115,13 @@ Where CCA-Audit is blind. Most of these limits are asserted by tests.
   which looks exactly like a clean crate. An unbuildable crate is therefore `UNCERTAIN` everywhere and
   never refuted. `test_clippy_check.py::test_a_stream_that_proves_nothing_returns_none` asserts the
   whole cascade.
+- **A Rust check does not update `Cargo.lock`.** `repro` and clippy pass `--locked`, so a crate whose
+  lock file is missing or out of date is `UNCERTAIN`. Update and commit it before a fix run. Only a
+  missing lock file that git ignores, or that is outside any repository, is created.
+  `tests/test_cargo_workspace.py` asserts this.
+- **A Rust check can still leave files in the project.** What the project's own tests and build scripts
+  write is not held back. A `repro` whose build git would see runs in a temporary directory, where a
+  test that reads the crate's `target/` can fail. No test asserts these two.
 - **A debug test cannot prove release-mode wrapping overflow.** Rust panics on overflow in debug
   builds and wraps silently in release builds, and a `cargo test` artifact can only demonstrate the
   first. The second is the more dangerous half, and it is disclosed rather than claimed.

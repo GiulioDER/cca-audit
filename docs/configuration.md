@@ -126,8 +126,8 @@ affected claim types; it never silently passes them.
 
 | variable | default | what it bounds |
 |---|---|---|
-| `CCA_TIMEOUT_S` | 120 | each pyright / semgrep / pytest invocation |
-| `CCA_RUST_TIMEOUT_S` | 600 | each `cargo clippy` invocation, a **cold** build of a crate and all its dependencies, which routinely exceeds the 120s above |
+| `CCA_TIMEOUT_S` | 120 | each pyright / semgrep / pytest invocation, and each `cargo metadata` and git call that prepares a Rust check |
+| `CCA_RUST_TIMEOUT_S` | 600 | each `cargo clippy` and `cargo test` invocation. Clippy always starts from a **cold** build of the crate and its dependencies, and a Rust `repro` does unless git ignores the crate's build directories; that routinely exceeds the 120s above |
 | `CCA_TS_TIMEOUT_S` | 600 | each TypeScript compiler run, which type checks the whole project and exceeds the 120s above on a large one |
 | `CCA_MAX_EXAMPLES` | 200 | Hypothesis examples per property |
 | `CCA_SUBSTRATE_TOL` | 1e-9 | relative divergence that confirms a numeric finding (bounded to [1e-15, 1.0]) |

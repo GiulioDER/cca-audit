@@ -351,14 +351,20 @@ python -m cca_checks repro --finding-id <ID> --test <crate>/tests/t_<ID>.rs --ex
 classes. The runner builds with `--no-run` first and escalates if the crate does not compile, so a
 build failure can never be read as a reproduction. Delete the test file afterwards, as for pytest.
 
+An `UNCERTAIN` saying "Cargo.lock is missing or out of date" says nothing about the finding. Do not
+update the file or run cargo in the checkout: in a fix run or a deferred run that is an edit before the
+plan. Adjudicate from the code, leave the verdict `UNCERTAIN` if the code does not decide it, and name
+the lock file in the evidence.
+
 > **Debug panics, release wraps.** `cargo test` builds in debug, where integer overflow panics. In
 > release it wraps silently, and no debug repro can demonstrate that. If the finding is about the
 > wrapping behaviour specifically, say so in the evidence rather than implying the artifact covers it.
 
 **An `UNCERTAIN` naming clippy is not a refutation.** "clippy could not run (cargo missing, no
-Cargo.toml, build failed, or nothing was compiled)" means the crate did not build or the
-toolchain is absent — investigate; do not drop the finding. A crate that does not compile
-produces no lint diagnostics at all, which reads exactly like a clean crate.
+Cargo.toml, Cargo.lock missing or out of date, build failed, or nothing was compiled)" means clippy
+proved nothing. Do not drop the finding, and do not run cargo in the checkout to find out why:
+adjudicate from the code. A crate that does not compile produces no lint diagnostics at all, which
+reads exactly like a clean crate.
 
 **An `UNCERTAIN` saying "the parse control did not fire" means semgrep scanned the file but did
 not understand it** — its silence about sinks is not evidence of absence. Same handling.

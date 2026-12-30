@@ -75,13 +75,14 @@ def test_a_build_failure_is_not_a_reproduction(monkeypatch):
 
 
 def test_the_build_is_checked_before_anything_runs(monkeypatch):
-    """`--no-run` must be the FIRST invocation. Reversing the order would execute the
+    """`--no-run` must be the FIRST build. Reversing the order would execute the
     target's code before establishing that the fixture even compiles."""
     seen = []
     monkeypatch.setattr(cr, "resolve_tool", lambda name: "/usr/bin/cargo")
 
     def fake_run(cmd, **kw):
-        seen.append(cmd)
+        if "test" in cmd:
+            seen.append(cmd)
         return subprocess.CompletedProcess(cmd, 0, stdout="ok", stderr="")
 
     monkeypatch.setattr(cr.subprocess, "run", fake_run)

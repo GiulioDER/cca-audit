@@ -24,6 +24,14 @@ Python code, and the tests `pipeline queue check` runs, now run with `PYTHONDONT
 because a `__pycache__` left by them read as an uncommitted change in a repository that does not
 ignore it.
 
+**A Rust check keeps cargo's own files out of git's sight.** The Rust `repro` left `target/` in a
+project that does not ignore it, and both it and clippy created or rewrote a missing or outdated
+`Cargo.lock`. A fix run could then be refused for files nobody edited. The `repro` now builds in a
+temporary directory unless git ignores the crate's own, and both checks pass `--locked`. A crate whose
+lock file is missing or out of date is therefore `UNCERTAIN`: update and commit the file, then start
+the run. A missing lock file is still created where git ignores it or there is no repository. Files
+written by the project's own tests and build scripts are not held back.
+
 **An L4 entry that names its findings in two ways answers all of them.** With both `finding` and
 `findings`, only the first was read. A fix run accepted a file that also claimed another finding, and
 a deferred run could hide a fix of a finding nobody confirmed. The fix audit now counts a fix
