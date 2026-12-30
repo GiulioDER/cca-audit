@@ -226,7 +226,8 @@ def l4_fixes(data) -> list[dict]:
                     if k not in ("id", "findings", "finding_ids", "finding", "finding_id")}
             out.extend({**base, "fix_id": fix_id, "finding": f} for f in ids)
             continue
-        out.append({**entry, "fix_id": fix_id} if fix_id is not None else entry)
+        named = {"finding": ids[0]} if fix_id is None else {"fix_id": fix_id, "finding": ids[0]}
+        out.append({**entry, **named})
     return out
 
 
