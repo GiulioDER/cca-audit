@@ -10,6 +10,11 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**`record L4` accepts an entry that names its finding `finding_id`.** That spelling was allowed, but
+the command ended in a traceback. A file that an older version stored with it, for a fix that was
+parked, could also break `pipeline deferred`, the start of a deferred or fix run, and the close of a
+run that queues fixes, even when they were about another run.
+
 **An L4 entry that names its findings in two ways answers all of them.** With both `finding` and
 `findings`, only the first was read. A fix run accepted a file that also claimed another finding, and
 a deferred run could hide a fix of a finding nobody confirmed. The fix audit now counts a fix
