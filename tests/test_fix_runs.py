@@ -188,6 +188,11 @@ def deferred_through_l26(repo, priorities, **start):
     """A no-fix audit confirmed `priorities`; its deferred run confirms them again."""
     through_l26(repo, priorities, run_id="parent", no_fix=True, **start)
     run_close.close(root=repo)
+    second_through_l26(repo, priorities)
+
+
+def second_through_l26(repo, priorities):
+    """The deferred run `second` of the closed run `parent` confirms `priorities`."""
     ids = [finding_id(i) for i in range(1, len(priorities) + 1)]
     wanted = dict(zip(ids, priorities, strict=True))
     run_start.start("STANDARD", "DEFERRED", parent="parent", run_id="second", root=repo)

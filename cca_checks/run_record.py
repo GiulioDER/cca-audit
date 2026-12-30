@@ -115,11 +115,15 @@ def _checked_work(layer: str, state: PipelineState, counts: dict, detail: str, o
 
 
 def _enter_l3(state: PipelineState, counts: dict, tree: str | None, root) -> None:
-    """Before the fixes: check out the branch of the P3 commit, then keep the tree they change."""
-    if counts.get("to_fix") and state.landing:
-        fix_runs.enter_p3_branch(state.run_id, state.landing, root)
+    """Before the fixes: keep the tree they change, then check out the branch of the P3 commit.
+
+    In this order, because keeping the tree refuses an L3 recorded again over the fixes, and a
+    refusal must leave the checkout on the branch that holds them.
+    """
     if state.fix_audit:
         ps._store_prefix_tree(state, tree, root)
+    if counts.get("to_fix") and state.landing:
+        fix_runs.enter_p3_branch(state.run_id, state.landing, root)
 
 
 def _store_work(layer: str, state: PipelineState, entry: dict, data: bytes | None,
@@ -143,7 +147,7 @@ def record(layer: str, *, status: str = "done", detail: str = "", fixes: int | N
 
     Raises RecordRefused when the run is paused, the layer is out of order, is a tool
     layer recorded by hand, carries counts that do not agree with the run, or (schema 2)
-    is one of OUTPUT_LAYERS without a readable JSON `output` file, or is an L2, L2.5 or L3 file
+    is one of OUTPUT_LAYERS without a readable JSON `output` file, or is an L2, L2.5, L3 or L4 file
     that disagrees with its counts or with the earlier files (see `_check_shape`). A layer outside
     OUTPUT_LAYERS given an `output` is refused too, so the prose cannot drift from the
     code by passing a flag that would be silently ignored.

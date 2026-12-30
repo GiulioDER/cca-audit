@@ -178,8 +178,9 @@ def _entry(n, files, **extra):
 
 
 def _to_l5(repo, tier, fixes, edit, run_id=""):
-    """A run of `tier` through L5: L3 recorded, `edit` applied, L4 storing `fixes`, L5 green."""
-    n = len(fixes)
+    """A run of `tier` through L5: L3 planning the findings `fixes` answer, `edit` applied, L4
+    storing `fixes`, L5 green."""
+    n = len({f["finding"] for f in fixes})
     state = run_start.start(tier, run_id=run_id, root=repo)
     run_record.record("L1", detail="auditors", output=write_output(repo), root=repo)
     run_record.record("L2", counts={"unique": n}, output=findings_output(repo, n), root=repo)
@@ -190,7 +191,7 @@ def _to_l5(repo, tier, fixes, edit, run_id=""):
         run_record.record("L2.6", detail="0 cells", source="tool", root=repo)
     run_record.record("L3", counts={"to_fix": n}, output=plan_output(repo, to_fix=n), root=repo)
     edit()
-    run_record.record("L4", fixes=n, output=write_output(repo, fixes), root=repo)
+    run_record.record("L4", fixes=len(fixes), output=write_output(repo, fixes), root=repo)
     run_record.record("L5", detail="green", root=repo)
     return state.run_id
 

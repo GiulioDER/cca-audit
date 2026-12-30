@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Protocol
 
-from . import fixaudit, fixaudit_record, layer_outputs, pipeline_state
+from . import fixaudit, fixaudit_record, layer_outputs, pipeline_state, plan_answer
 
 
 class Proof(Protocol):
@@ -65,17 +65,18 @@ def planned_p1() -> int:
         )
     if carried:
         mine = [row for row in mine if row.get("finding_id") == state.finding]
-    # A queued finding is fixed, and proved, in a run of its own.
+    # A queued finding is fixed, and proved, in a run of its own; one L4 declares parked is not.
     stored_plan = pipeline_state._stored_json(state, "L3", ".")
     queued = stored_plan.get("queue", []) if isinstance(stored_plan, dict) else []
-    mine = [row for row in mine if row.get("finding_id") not in queued]
+    not_here = {*queued, *plan_answer.declared(state, ".")}
+    mine = [row for row in mine if row.get("finding_id") not in not_here]
     by_ledger = sum(1 for row in mine if str(row.get("priority", "")).upper() == "P1")
     # The ledger's priority is written by hand and record L2.5 does not check it against L2,
     # so the run's own stored L2 and L2.5 are counted too, and the larger count holds.
     l2 = pipeline_state._stored_l2(state, ".")
     l25 = pipeline_state._stored_l25(state, ".", [r["id"] for r in l2])
     stored = sum(1 for r in l2 if r["priority"] == "P1" and l25.get(r["id"]) == "CONFIRMED"
-                 and r["id"] not in queued)
+                 and r["id"] not in not_here)
     return max(by_ledger, stored)
 
 
@@ -93,13 +94,16 @@ def lite_unproven(results: Sequence[Proof]) -> list[str]:
     """The findings a LITE run planned to fix that no RED proof covers, by finding or fix id.
 
     A LITE run has no architect to find an orphan fix, so the tool refuses one: every finding
-    in L3's `to_fix`, P2 included, needs a RED proof. Empty on every other tier.
+    in L3's `to_fix`, P2 included, needs a RED proof, unless L4 declares it parked. Empty on
+    every other tier.
     """
     state = pipeline_state.load(".")
     if state is None or state.tier != "LITE":
         return []
     plan = pipeline_state._stored_json(state, "L3", ".")
-    planned = plan.get("to_fix", []) if isinstance(plan, dict) else []
+    parked = plan_answer.declared(state, ".")
+    planned = [i for i in (plan.get("to_fix", []) if isinstance(plan, dict) else [])
+               if i not in parked]
     stored = pipeline_state._stored_json(state, "L4", ".")
     fixes = layer_outputs.l4_fixes(stored) if stored is not None else []
     proved = {r.finding.upper() for r in results if r.is_proof}

@@ -132,6 +132,13 @@ removes the cause; run it to see it pass. Write `.claude/audits/out/L4.json`:
 
 `python -m cca_checks pipeline record L4 --fixes <n> --output .claude/audits/out/L4.json`
 
+`record` refuses an L4 that leaves out a finding of `to_fix`. If you cannot fix or prove one, now or
+at a later step, undo its edits, its test included, and declare it parked in place of its entry:
+
+`{"fixes": [<the other entries>], "parked": [{"finding": "L-2", "reason": "<why it is not fixed>"}]}`
+
+Then record L4 again and go on from there. The finding stays open, and the report says so.
+
 Run the project's tests for the changed files, then
 `python -m cca_checks pipeline record L5 --detail "<tests run>: green"`.
 
@@ -151,6 +158,8 @@ Prove each fix's test was red before the fix:
 
 `python -m cca_checks tautology verify --proof FIX-1=<test node id> --proof FIX-2=<test node id> --record`
 
+When every finding was declared parked, run `python -m cca_checks tautology verify --no-proofs --record`.
+
 A proof that is not RED means that test does not prove the fix: rewrite the test and repeat from
 L4. Any edit after a record makes that record stale, and the gate will say so.
 
@@ -160,8 +169,10 @@ L4. Any edit after a record makes that record stale, and the gate will say so.
 
 Then print one table, `| id | file:line | sev | verdict | settled by | action |`, where
 `settled by` is the `source` of the tool that confirmed it, or `none`, and `action` is one of:
-fixed (with the test), deferred (CONFIRMED, not fixed), unverified (UNCERTAIN or DEFERRED, with its
-`tool_said` if it has one). Every finding of L2 is in the table. End with this line, unchanged:
+fixed (with the test), parked (CONFIRMED and declared parked in L4, with its reason:
+`/audit-fix deferred` can take it), deferred (CONFIRMED and not fixed: a P3, or any finding of a
+`no-fix` run), unverified (UNCERTAIN or DEFERRED, with its `tool_said` if it has one). Every
+finding of L2 is in the table. End with this line, unchanged:
 
 CCA lite: one agent, LITE gate, tool verdicts only, no independent review. Unverified findings
 are leads, not results.

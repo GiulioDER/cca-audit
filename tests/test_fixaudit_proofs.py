@@ -597,7 +597,8 @@ def test_a_reverted_fix_dropped_from_l4_is_refused_at_l5_4_with_the_remedy(git_r
     the dropped fix's row stayed owed at L5.6 with no proof possible and no remedy named.
     Red 2026-11-26 against the pass-2 snapshot of `fixaudit_record`: failed
     `assert any(r.startswith("FIX-1 (F-1) is named by a kept pass") ...)` on []. FIX-2 edits
-    only a comment, so it owes no proof of its own and `--no-proofs` stays the check."""
+    only a comment, so it owes no proof of its own and `--no-proofs` stays the check. It answers
+    F-1 too: an L4 that drops a finding's only fix is refused by `record L4` already."""
     from conftest import write_output
     from test_fixaudit_record import _commit, _edit_and_test, _entry, _fa, _put, _to_l5, _verdicts
 
@@ -608,16 +609,16 @@ def test_a_reverted_fix_dropped_from_l4_is_refused_at_l5_4_with_the_remedy(git_r
         _put(git_repo, "app.py", "x = 2\n")
         _put(git_repo, "lib.py", "y = 1  # checked\n")
 
-    _to_l5(git_repo, "STANDARD", [_entry(1, ["app.py"]), _entry(2, ["lib.py"])], edit)
+    both = [_entry(1, ["app.py"]), _entry(2, ["lib.py"], finding="F-1")]
+    _to_l5(git_repo, "STANDARD", both, edit)
     _verdicts(git_repo, 1, [_fa("FA-1-1")])
     assert fr.record(git_repo) != []
     _edit_and_test(git_repo, "app.py", "x = 1\n")  # FIX-1 reverted whole
     _verdicts(git_repo, 2, [_fa("FA-2-1", "RESOLVED", resolves="FA-1-1")])
     assert fr.record(git_repo) == []
-    run_record.record("L4", fixes=1, output=write_output(git_repo, [_entry(2, ["lib.py"])]), root=git_repo)
+    run_record.record("L4", fixes=1, output=write_output(git_repo, both[1:]), root=git_repo)
     run_record.record("L5", detail="green", root=git_repo)
     assert any(r.startswith("FIX-1 (F-1) is named by a kept pass") for r in fr.record(git_repo))
-    both = [_entry(1, ["app.py"]), _entry(2, ["lib.py"])]
     run_record.record("L4", fixes=2, output=write_output(git_repo, both), root=git_repo)
     run_record.record("L5", detail="green", root=git_repo)
     assert fr.record(git_repo) == []

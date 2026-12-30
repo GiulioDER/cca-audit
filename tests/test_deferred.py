@@ -328,6 +328,26 @@ def test_a_summary_with_malformed_prior_attempts_is_unreadable(tmp_path, prior):
     assert unreadable == [(runs / "bad" / "summary.json").as_posix()]
 
 
+@pytest.mark.parametrize("declared", [["F-1"], {"F-1": 1}], ids=["not-a-dict", "not-a-string"])
+def test_a_summary_with_malformed_declared_parked_is_unreadable(tmp_path, declared):
+    """`findings_for` indexes `declared_parked` for each pool finding, so a list would end in a
+    TypeError instead of naming the file. A summary whose value is not a map to strings is
+    reported unreadable, and one with a well formed map still loads.
+
+    Red 2026-12-30: with `_declared_fit` taken out of `load_summaries` both cases failed at the
+    first assertion (['a', 'bad'] == ['a']); without its check of the values, only not-a-string
+    did.
+    """
+    runs = tmp_path / ".claude/audits/runs"
+    for name, body in (("a", _s("a", declared_parked={"F-1": "needs a human decision"})),
+                       ("bad", _s("bad", declared_parked=declared))):
+        (runs / name).mkdir(parents=True)
+        (runs / name / "summary.json").write_text(json.dumps(body), encoding="utf-8")
+    summaries, unreadable = deferred.load_summaries(tmp_path)
+    assert [s["run_id"] for s in summaries] == ["a"]
+    assert unreadable == [(runs / "bad" / "summary.json").as_posix()]
+
+
 def test_a_bom_prefixed_ledger_still_counts_its_parked_rows(tmp_path):
     """A ledger Windows PowerShell 5.1 created starts with a BOM; its first row still counts.
 

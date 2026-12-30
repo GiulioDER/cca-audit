@@ -22,6 +22,7 @@ from conftest import (
     closed_parent,
     finding_id,
     findings_output,
+    fixes_output,
     plan_output,
     pool_output,
     refute,
@@ -54,7 +55,7 @@ def _through_l3(repo, tier, *, confirmed=1, no_fix=False):
 
 def _fix_through_l6(repo, tier, verdict="APPROVED"):
     (repo / "app.py").write_text("x = 2\n", encoding="utf-8")
-    run_record.record("L4", fixes=1, output=write_output(repo), root=repo)
+    run_record.record("L4", fixes=1, output=fixes_output(repo), root=repo)
     run_record.record("L5", detail="green", root=repo)
     run_record.record("L5.4", detail="fix audit", source="tool", root=repo)
     if tier != "FAST":
@@ -131,7 +132,7 @@ def test_l6_before_its_predecessors_is_refused_at_record_time(git_repo):
 def test_tool_layers_cannot_be_recorded_from_the_cli_source(git_repo):
     _through_l3(git_repo, "STANDARD")
     (git_repo / "app.py").write_text("x = 2\n", encoding="utf-8")
-    run_record.record("L4", fixes=1, output=write_output(git_repo), root=git_repo)
+    run_record.record("L4", fixes=1, output=fixes_output(git_repo), root=git_repo)
     run_record.record("L5", root=git_repo)
     # The refusal names the packaged command since 0.11, not the script under .claude/tools/.
     with pytest.raises(ps.RecordRefused, match="cca_checks tautology verify"):
@@ -364,7 +365,7 @@ def test_a_layer_that_stores_no_output_refuses_one(git_repo):
     """
     _through_l3(git_repo, "FAST")
     (git_repo / "app.py").write_text("x = 2\n", encoding="utf-8")
-    run_record.record("L4", fixes=1, output=write_output(git_repo), root=git_repo)
+    run_record.record("L4", fixes=1, output=fixes_output(git_repo), root=git_repo)
     with pytest.raises(ps.RecordRefused, match="L5 does not take --output"):
         run_record.record("L5", detail="green", output=write_output(git_repo), root=git_repo)
     assert "L5" not in ps.load(git_repo).layers
@@ -1502,7 +1503,7 @@ def _child_to_l5(repo, parent, *, run_id="child", n=3):
                       root=repo)
     app = repo / "app.py"
     app.write_text(app.read_text(encoding="utf-8") + f"# {run_id}\n", encoding="utf-8")
-    run_record.record("L4", fixes=n, output=write_output(repo), root=repo)
+    run_record.record("L4", fixes=n, output=fixes_output(repo), root=repo)
     run_record.record("L5", detail="green", root=repo)
     return run_record.record("L5.4", detail="fix audit", source="tool", root=repo)
 

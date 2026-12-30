@@ -1091,6 +1091,8 @@ the shell to write what the rule gives the fixer.
 Rules:
 - Minimal diffs — fix ONLY what was CONFIRMED. No refactoring of unrelated code. No test-structure
   changes unless a test is wrong. If uncertain on a high-stakes path → BLOCKED for human (never guess).
+  A finding whose fixer returns BLOCKED has no fix: declare it parked in the L4 file (below), or in
+  a fix run end it with `pipeline end-fix --as blocked`.
 
 **Every fix that changes code: red→green (STANDARD/DEEP).** A fix owes the test whatever its
 priority, P3 included, whenever its diff changes more than comments, docstrings or prose. A
@@ -1099,7 +1101,8 @@ finding's priority says how bad the defect was, not whether its fix can break so
 2. Implement the fix.
 3. Confirm the new test PASSES (green) and the baseline still passes.
 A fix that changes code and cannot fail before it lands (a refactor meant to change no behaviour)
-is parked: revert it whole and hand the finding to a human. Step 5.6 refuses a code fix without a
+is not kept: revert it whole and hand the finding to a human, declared parked in the L4 file
+(below), or in a fix run ended with `pipeline end-fix --as blocked`. Step 5.6 refuses a code fix without a
 `RED` proof. A fix of comments and docstrings only owes no test. FAST tier skips this.
 
 **An `access-control` finding is proved through the real route, as a second user.** A test that
@@ -1119,7 +1122,8 @@ data. If a surrogate filesystem model supplies the fixtures, state which behavio
 limit the proof to that model. These fixes require STANDARD or DEEP, which both require Step 5.6
 and independent architect review. Follow the evidence and outcome requirements in Step 5.6.
 
-**The L4 file** is a JSON array with one entry per fix. Step 5.4 reads these fields from the copy
+**The L4 file** is a JSON array with one entry per fix, or an object that holds it as `fixes`
+beside the findings declared `parked` (below). Step 5.4 reads these fields from the copy
 `record` stores, so after changing the file, record L4 again with the same command:
 
 ```json
@@ -1146,12 +1150,24 @@ and independent architect review. Follow the evidence and outcome requirements i
   fix for a new mechanism: a test of that mechanism's own failure.
 - `size_reason`: required when Step 5.4 reports the fix over the size threshold; L5.5 is handed it.
 
+**`record` refuses an L4 that leaves out a finding of L3's `to_fix`.** In a deferred run, a finding
+you made no fix for is declared parked, with the reason. Undo any edit made for it first, its test
+included, then write the file as:
+
+```json
+{"fixes": [<the entries above>], "parked": [{"finding": "CODE-004", "reason": "<why it is not fixed>"}]}
+```
+
+It goes to a person: report it, and append no outcome row for it at Step 6. A fix an earlier L4 of
+this run listed keeps its entry instead, even when it was reverted. A fix run declares nothing: it
+ends with `pipeline end-fix`.
+
 **→ Record, with the count.** The gate detects that code changed from the working tree, so L5, L5.4,
 L5.5 and L5.6 are owed whether or not this is recorded; `--fixes` is recorded for the report:
 
 ```bash
 python -m cca_checks pipeline record L4 --fixes <N> --detail "<N> fixes applied" \
-  --output .claude/audits/out/L4.json   # the fixes applied, one entry per fix as above
+  --output .claude/audits/out/L4.json   # the fixes applied and any finding declared parked, as above
 ```
 
 Then **re-read § Step 5, § Step 5.4, § Step 5.5 and § Step 5.6.** The tests going green here is the
@@ -1654,8 +1670,8 @@ tool refuses while a fix changes code, and checks the claim against the disposit
 and fixed anything (L3 planned fixes, L4 recorded some, or the tree changed), and refuses when the
 ledger is missing or short of L2.5's confirmed rows on a STANDARD or DEEP run. If every CONFIRMED P1 was
 parked (edit reverted, § Fix Attempt Budget), say so: `verify --no-proofs --parked <N> --record`. N
-cannot exceed the ledger's CONFIRMED P1 count; it is written into L5.6, and the architect checks it
-against FIX_JOURNAL.
+cannot exceed the CONFIRMED P1s this run has to prove, which leaves out one that is queued or
+declared parked in L4; it is written into L5.6, and the architect checks it against FIX_JOURNAL.
 
 Every CONFIRMED P1 that is not parked must carry at least one `RED` proof. A P1 whose only proof is `TAUTOLOGICAL`,
 `INCONCLUSIVE` or `UNPROVEN` is an orphan P1 at the architect gate.
@@ -1675,7 +1691,7 @@ require the mapping table. Pass it also every FALSE_POSITIVE of L2.5, each with 
 `fp_reason` and fp-check's evidence: the architect accepts or rejects each one. Pass it also the
 L5.4 material Step 5.5 was handed (the L4 entries, the sibling list, the skipped paths with their
 reasons, the kept passes) and each fix
-audit repair's Step 5.6 proof.
+audit repair's Step 5.6 proof, and every finding the L4 file declares parked, with its reason.
 ```
 subagent_type: architect-reviewer
 Review the full diff (feature + audit fixes). Assess Completeness, Quality, Correctness, Security.
@@ -1687,6 +1703,9 @@ Verdict rules:
     reported as parked, so it does not hold back the fixes that passed. Map it as "parked, not
     resolved". Check the diff yourself: a hunk of a parked fix left in the diff → REVISE, and so is
     a parked finding with no FIX_JOURNAL row saying why.
+  - A finding the L4 file declares parked has no fix, so it needs no L5.6 entry and no FIX_JOURNAL
+    row: map it as "parked, not resolved" with its declared reason. A hunk made for it left in the
+    diff → REVISE.
   - A P1 whose Step 5.6 proof came back TAUTOLOGICAL, INCONCLUSIVE or UNPROVEN → REVISE (the fix is unverified).
   - An access-control fix whose proof calls a handler directly instead of requesting its route as a
     second user → REVISE, whatever its verdict.
@@ -1724,7 +1743,7 @@ batch, which still commits the findings that did pass.
 `pipeline close`, and go on with the next finding. It is reported for a human, and `continue` does
 not try it again. BLOCKED in any other run → STOP, report the blocker, do NOT commit.
 
-After the gate resolves, append each finding's **outcome row** to `.claude/audits/AUDITOR_SCORECARD.jsonl`
+After the gate resolves, append each fix's **outcome row** to `.claude/audits/AUDITOR_SCORECARD.jsonl`
 so Step 2.6 can measure fix success, not just verification:
 `{"run_id": <run_id>, "fix_id": <FIX-id>, "result": "fixed|parked|reverted", "architect_verdict": <V>}`
 (Step 2.6 left-joins outcome rows to disposition rows on `run_id`+`fix_id`.)
@@ -1848,6 +1867,8 @@ first fix. Without a yes, commit nothing: run
      patch to apply.
    - `attempts` is not empty: the finding was parked before. Give the fixer its `attempts`, so it does not
      repeat an edit a gate rejected. It has one cycle.
+   - the entry has a `parked_reason`: an earlier run confirmed the finding and left it unfixed, and
+     this says why. Give it to the fixer.
 3. **Commit it** as Step 7 says: `git add <files>`, then `git commit`, exactly one commit.
 4. **Close its run:** `python -m cca_checks pipeline close`. A run that ended without a fix (parked,
    blocked, dropped) closes with no commit once the tree is reverted, and has no step 5: go to the
@@ -1943,6 +1964,7 @@ skipped or parked for the first time)
 ### Dropped False Positives (L2.5, with evidence)
 ### Suppressed as Prior False Positives (PRIOR_FP, each with its record's citation)
 ### Uncertain, needs human   ### Disputed false positives, needs human (L6 REJECT)
+### Declared parked at L4, needs human (each with its reason)
 ### Deferred (the pool)
 ### Backlog (fix audit findings outside the run's diff, from runs/<run_id>/fixaudit-backlog.json, each with file:line)
 
@@ -1985,7 +2007,8 @@ verify the pool against a history that does not hold the first run's work.
 `DEFERRED` finding of its L2.5 (its P3 findings of a class that claims no behaviour change, and
 every P2 and P3 on FAST) and every id its L3 deferred (its CONFIRMED P3 findings, and P2 findings
 under `p1-only`), then every finding it parked at the repair cap (§ Fix Attempt Budget), P1
-included, each carrying `prior_attempts`, the brief of the fixes that failed. A `no-fix` run has no L3, so its pool is every CONFIRMED and every `DEFERRED`
+included, each carrying `prior_attempts`, the brief of the fixes that failed, and every finding a
+LITE run declared parked, P1 included, each carrying `parked_reason`. A `no-fix` run has no L3, so its pool is every CONFIRMED and every `DEFERRED`
 finding of its L2.5, P1 included: none of them was fixed. It is a CCA run like any other: it
 owes every layer a fixing run of its tier owes, and the commit guard and the Stop hook hold it to that. What differs
 is where its findings come from and how they are verified.
@@ -2062,7 +2085,8 @@ python -m cca_checks pipeline record L1 --detail "loaded <N> from <run_id>" \
 **D.3 Step 2 (L2).** Re-anchor each finding to its current file and line: the parent's own fixes,
 and anything committed since, may have moved it. Keep every finding under its own id with the
 parent's `priority`, give it a `defect_class` (keep the parent's when it has one; a pool recorded
-before classes existed has none), keep its `prior_attempts` when it has them, and merge nothing: when two findings now share Step 2's dedup key, both stay,
+before classes existed has none), keep its `prior_attempts` and its `parked_reason` when it has them,
+and merge nothing: when two findings now share Step 2's dedup key, both stay,
 and D.4 gives the later one the verdict `DUPLICATE`. Record as Step 2 says. After a run id parent,
 `record` refuses an L2 whose ids are not exactly the parent's pool, or that changes a priority; a
 `commit:<sha>` parent left no stored pool, so nothing is compared.
@@ -2082,7 +2106,8 @@ MODE=DEFERRED. For each finding, verify against ACTUAL code via Read/Grep:
   (a) does the issue exist at the cited (re-anchored) file:line?
   (b″) is the cited code inside `git diff <base_commit>`, the code the first run audited or
        fixed? Outside it ⇒ FALSE_POSITIVE, reason "out of scope". base_commit null ⇒ say this
-       check could not run.
+       check could not run. Skip this check for a finding with a `parked_reason`: the first run
+       confirmed it and left it unfixed. Give fp-check that `parked_reason` with the finding.
   (b′) parent_mode HUNT, in place of (b″): is it ALREADY KNOWN UPSTREAM? Search the target's
        open and closed issues and PRs and `git log -- <file>`, as Step 2.5 (b′) does. A hit
        you opened and read as the same defect in the same place ⇒ DUPLICATE, citing its URL.
@@ -2130,12 +2155,15 @@ fix that changes code: every fix that changes code needs a `RED` proof, P3 inclu
 says. A queued P1 or P2 owes its proof in its own fix run, so `--no-proofs` does not count it here.
 
 **D.7 Step 6.** The architect's fix to finding mapping covers EVERY finding in `to_fix`: in this run the
-P3s are the point. The queued ones are listed as "queued". The architect is handed each finding's
+P3s are the point. The queued ones are listed as "queued", and one the L4 file declares parked as
+"parked, not resolved". The architect is handed each finding's
 `prior_attempts` as well, and sends back a fix that repeats a rejected attempt.
 
 **D.8 Step 7.** Commit the P3 fixes as one commit, then close. The commit joins the queue as the entry
 `P3`, and lands like any other fix: § The fix queue, from step 5 for `P3`, then its loop for the queued
-findings.
+findings. When every P3 was declared parked there is nothing to commit: close, and go to the queued
+findings. When none is queued either, no queue is written: if recording L3 checked out a branch, put the
+checkout back with `git switch <the branch that was checked out before>`.
 
 ```
 fix(<scope>): N deferred fixes from CCA (<TIER> tier, parent <run_id>)
@@ -2143,8 +2171,8 @@ fix(<scope>): N deferred fixes from CCA (<TIER> tier, parent <run_id>)
 Fixed:
 - <id>: <file:line>, <one line what changed>
 
-Not fixed (stale, false positive, duplicate, uncertain):
-- <id>: STALE | FALSE_POSITIVE | DUPLICATE | UNCERTAIN, <one line why>
+Not fixed (stale, false positive, duplicate, uncertain, parked):
+- <id>: STALE | FALSE_POSITIVE | DUPLICATE | UNCERTAIN | PARKED, <one line why>
 
 Audit: deferred pass over <P> findings of run <run_id> → V confirmed → Z fixed. Regression diff:
 clean. Architect: APPROVED.

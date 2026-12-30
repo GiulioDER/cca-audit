@@ -31,7 +31,15 @@ import subprocess
 import sys
 
 import pytest
-from conftest import batch_run, finding_id, load_hook, make_repo, tree_of, write_output
+from conftest import (
+    batch_run,
+    finding_id,
+    fixes_output,
+    load_hook,
+    make_repo,
+    tree_of,
+    write_output,
+)
 
 from cca_checks import pipeline_state as ps
 from cca_checks import run_record, run_start
@@ -132,8 +140,9 @@ def _run_through_l3(repo, *, rows, to_fix, tier="DEEP", filed_as=None):
 
 
 def _fix_through_l55(repo, fixes):
-    (repo / "app.py").write_text("x = 2\n", encoding="utf-8")
-    run_record.record("L4", fixes=fixes, output=write_output(repo), root=repo)
+    # Only a comment changes, so no fix owes a proof of its own and the P1 count alone decides.
+    (repo / "app.py").write_text("x = 1  # fixed\n", encoding="utf-8")
+    run_record.record("L4", fixes=fixes, output=fixes_output(repo), root=repo)
     run_record.record("L5", root=repo)
     run_record.record("L5.4", source="tool", root=repo)
     run_record.record("L5.5", root=repo)
@@ -241,7 +250,9 @@ def test_v10_l6_refused_after_a_plan_whose_l4_applied_nothing(git_repo):
     applied. Failure mode: any L4 after L3 cancelled the plan, L5 to L5.6 dropped out and
     L6 followed L4 directly (V10). Red proof: record L6 at 554c8c0 is accepted."""
     _run_through_l3(git_repo, rows=[("P1", "CONFIRMED"), ("P1", "CONFIRMED")], to_fix=2)
-    run_record.record("L4", fixes=0, output=write_output(git_repo), root=git_repo)
+    declared = [{"finding": f, "reason": "needs a decision"} for f in ("F-1", "F-2")]
+    run_record.record("L4", fixes=0, root=git_repo,
+                      output=write_output(git_repo, {"fixes": [], "parked": declared}))
     with pytest.raises(ps.RecordRefused):
         run_record.record("L6", detail="APPROVED", root=git_repo)
 
@@ -302,10 +313,10 @@ def test_v15_no_proofs_refused_when_the_run_rows_are_gone(monkeypatch, git_repo)
 
 
 def test_v04_control_a_genuinely_parked_p1_still_records(monkeypatch, git_repo):
-    """Control: one P1 and one P2 planned, only the P2 fix applied, the P1 parked:
+    """Control: one P1 and one P2 planned, the P1 fix reverted and still listed:
     --parked 1 records L5.6 with zero proofs and says so."""
     _run_through_l3(git_repo, rows=[("P1", "CONFIRMED"), ("P2", "CONFIRMED")], to_fix=2)
-    _fix_through_l55(git_repo, fixes=1)
+    _fix_through_l55(git_repo, fixes=2)
     assert _no_proofs(monkeypatch, git_repo, "--parked", "1") == 0
     assert "1 CONFIRMED P1 parked" in ps.load(git_repo).layers["L5.6"]["detail"]
 
@@ -343,7 +354,7 @@ def test_g03_control_parking_after_l4_records_with_parked(monkeypatch, git_repo)
     G-03 attempt) refuses it."""
     _run_through_l3(git_repo, rows=[("P1", "CONFIRMED")], to_fix=1)
     (git_repo / "app.py").write_text("x = 2\n", encoding="utf-8")
-    run_record.record("L4", fixes=1, output=write_output(git_repo), root=git_repo)
+    run_record.record("L4", fixes=1, output=fixes_output(git_repo), root=git_repo)
     (git_repo / "app.py").write_text("x = 1\n", encoding="utf-8")  # parked: reverted
     run_record.record("L5", root=git_repo)
     run_record.record("L5.4", source="tool", root=git_repo)
