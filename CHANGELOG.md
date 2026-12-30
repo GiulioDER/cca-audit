@@ -10,6 +10,22 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**`record L6` and `pipeline close` refuse when the verdicts of L2.5 they need are lost.** When the
+stored `runs/<run_id>/L2.5.json` was missing or unreadable, or had lost a verdict, after L2.5 was
+recorded, both read it as a run without that verdict. `pipeline record L6 --detail APPROVED` accepted
+an approval without the architect's ACCEPT or REJECT of a false positive, and `pipeline close` left the
+findings L2.5 had passed on, and the confirmed ones of a `no-fix` run, out of the pool a later
+deferred run takes. Both now read the stored L2 and L2.5 as L3 does, held to their shape and to the
+counts L2.5 was recorded with, and refuse when they do not agree; `close` refuses before it writes
+the fix queue or the run summary. The refusal names the file and a way out. Before L4 that is to record
+the named layer again, then each later layer the run owes, and, if one of those records is refused, to
+end the run with `pipeline abort` and start again. Once L4 is recorded the refusal names `pipeline
+abort` instead. After a refused `record L6` the edits are then reverted and the run started again, for
+a fix run with `/audit-fix continue`. After a refused `close` the fixes are kept and committed, and the
+same code is audited afresh, because an aborted run leaves no pool. A REVISE or BLOCKED without
+`--output` decides no false positive and is recorded as before, and a run whose L2.5 left no finding
+to a later pass, such as a fix run or a deferred run, closes as before.
+
 ## [0.22.1] - 2026-12-30
 
 **Upgrade note: reinstall every client.** After `pip install -U cca-audit`, run `cca-audit install`,
