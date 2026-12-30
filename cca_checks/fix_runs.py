@@ -143,8 +143,8 @@ def _refuse_unknown_default(root, fetched: landing.Fetched) -> None:
         "what a push of the fixes would publish is unknown. When origin has no commits yet, push "
         "that branch there first. "
         "Otherwise run `git fetch origin +refs/heads/<name>:refs/remotes/origin/<name>` and "
-        f"`git remote set-head origin <name>` with its name. Then start again, "
-        f"or {_PUBLISH_NOTHING}")
+        f"`git remote set-head origin <name>` with its name. Then run the refused command "
+        f"again, or {_PUBLISH_NOTHING}")
 
 
 def refuse_unpublishable(root, queue: dict, commit: str, fetched: landing.Fetched) -> None:

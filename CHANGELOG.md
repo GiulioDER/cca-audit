@@ -101,6 +101,11 @@ which may be another one once the default has changed on GitHub. In a clone that
 pushed. The target is now fetched from `origin`. When that fails, the last state this clone has of it
 is used, with a note; when it has none, the update is refused.
 
+**`pipeline queue check` gives advice that works when a shell cannot use the default branch's name.**
+It said to rename the branch, or to work on another one, and start again, which does not help a fix
+that is committed already. The refusal now says to rename the default branch on `origin` and run the
+refused command again, or to publish nothing.
+
 **The fetch before a fix ends after 60 seconds.** A server that did not answer kept `pipeline start`
 waiting without a limit. It now ends as any failed fetch does: a note, and the last known state. During
 that fetch git does not ask for a username or password on the terminal, and Git Credential Manager is

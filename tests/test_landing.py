@@ -71,10 +71,13 @@ def test_a_branch_name_a_shell_would_run_is_refused(git_repo, name):
     """The name is printed inside `git push`, which the client runs as it reads it.
 
     Red 2026-12-25 with `decide` not checking the name: DID NOT RAISE LandingError, for each.
+    Red 2026-12-30 with "then run the refused command again" in `_shell_safe`: the first pattern did
+    not match, for each.
     """
     published(git_repo)
     _git(git_repo, "switch", "-qc", name)
-    with pytest.raises(landing.LandingError, match="cannot be used in a shell command"):
+    with pytest.raises(landing.LandingError, match="cannot be used in a shell command.*"
+                       "work on a branch with a plain name, and start again"):
         landing.decide(git_repo)
     commit(git_repo)
     with pytest.raises(landing.LandingError, match="cannot be used in a shell command"):
