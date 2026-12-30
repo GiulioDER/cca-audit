@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 
 from . import (
     checkpoint_gate,
@@ -22,6 +23,9 @@ from .pipeline_state import PipelineState, RecordRefused, core
 
 #: How many changed files a refusal names.
 NAMED_PATHS = 20
+
+#: A full git object id, SHA-1 or SHA-256, which git cannot read as an option.
+_OBJECT_ID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 
 
 def _open_state(layer: str, root) -> PipelineState:
@@ -76,8 +80,10 @@ def _refuse_early_edits(layer: str, state: PipelineState, tree: str | None, root
         return
     again = ('end the run with `python -m cca_checks pipeline abort --reason "<why>"` and start '
              "again (a fix run with `/audit-fix continue`)")
-    done = ps._git(root, "diff", "--name-only", "--no-renames", "--no-relative", "-z", base,
-                   tree) if base and tree else None
+    done = None
+    if tree and isinstance(base, str) and _OBJECT_ID.fullmatch(base):
+        done = ps._git(root, "diff", "--name-only", "--no-renames", "--no-relative",
+                       "--ignore-submodules=none", "-z", base, tree)
     if done is None or done.returncode != 0:
         raise RecordRefused(
             f"{layer} cannot be recorded: the working tree could not be compared with the one this "
@@ -89,13 +95,14 @@ def _refuse_early_edits(layer: str, state: PipelineState, tree: str | None, root
     more = f" and {len(paths) - NAMED_PATHS} more" if len(paths) > NAMED_PATHS else ""
     why, then = ("it judges the code the fixes start from", again) if layer == "L2.5" else (
         "a fix made before the plan would not be measured",
-        "record L3 again and make the fixes after it")
+        "record L3 again and make the fixes after it. If a change the user committed or pulled "
+        f"stays on this branch, {again} instead")
     raise RecordRefused(
         f"{layer} cannot be recorded: {', '.join(paths[:NAMED_PATHS])}{more} changed since this "
-        f"run started, and {why}. Never undo a change that is not this run's: ask the user to set "
-        "it aside, for example in a commit on another branch. Undo this run's own: from the top of "
-        f"the repository, `git restore --source {base} --staged --worktree -- <file>` puts a file "
-        f"back; delete a new one git does not track. Then {then}"
+        f"run started, and {why}. Undo this run's own edits to them by hand, and unstage those it "
+        "staged. Never undo a change that is not this run's, nor restore a whole file that holds "
+        "one: ask the user to set it aside, for example in a commit on another branch. "
+        f"Then {then}"
     )
 
 

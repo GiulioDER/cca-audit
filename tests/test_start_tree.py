@@ -16,7 +16,7 @@ import pathlib
 import re
 
 import pytest
-from conftest import append_ledger, verdicts_output
+from conftest import append_ledger, findings_output, verdicts_output, write_output
 from test_fix_runs import (
     closed_audit,
     deferred_through_l26,
@@ -72,11 +72,11 @@ def test_a_fix_made_before_its_verdict_is_refused(git_repo, verdict):
     assert set(recorded(git_repo)) == {"L1", "L2"}
 
 
-def undo(repo, refused):
-    """Run the `git restore` a refusal names, for app.py."""
-    command = re.search(r"`git (restore [^`]*) <file>`", str(refused.value))
-    assert command is not None
-    git(repo, *command.group(1).split(), "app.py")
+def undo(repo):
+    """Undo `edit` by hand and unstage it, as a refusal says."""
+    app = repo / "app.py"
+    app.write_text(app.read_text(encoding="utf-8").replace("# half a fix\n", ""), encoding="utf-8")
+    git(repo, "reset", "-q", "--", "app.py")
 
 
 def test_following_the_refusal_ends_in_a_fix_that_is_measured(git_repo):
@@ -85,9 +85,9 @@ def test_following_the_refusal_ends_in_a_fix_that_is_measured(git_repo):
     append_ledger(git_repo, "fix-F-1", 1, verdict="STALE")
     edit(git_repo)
     git(git_repo, "add", "app.py")
-    with pytest.raises(ps.RecordRefused, match="pipeline abort.*/audit-fix continue") as refused:
+    with pytest.raises(ps.RecordRefused, match="pipeline abort.*/audit-fix continue"):
         judge(git_repo, "stale")
-    undo(git_repo, refused)
+    undo(git_repo)
     assert git(git_repo, "status", "--porcelain") == ""
     run_close.abort("fixed too early", root=git_repo)
     queue_steps.refresh(git_repo)
@@ -132,11 +132,11 @@ def deferred_run(repo):
 def test_a_deferred_run_refuses_a_fix_made_before_the_plan(git_repo):
     deferred_run(git_repo)
     edit(git_repo)
-    with pytest.raises(ps.RecordRefused, match="L3 cannot be recorded: app.py") as refused:
+    with pytest.raises(ps.RecordRefused, match="L3 cannot be recorded: app.py"):
         plan(git_repo, to_fix=["F-1"])
     assert "L3" not in recorded(git_repo)
     assert git(git_repo, "branch", "--show-current") == "master"
-    undo(git_repo, refused)
+    undo(git_repo)
     plan(git_repo, to_fix=["F-1"])
     edit(git_repo)
     assert "L4" in record_l4(git_repo, "F-1").layers
@@ -224,6 +224,83 @@ def test_a_file_outside_the_runs_directory_is_named(git_repo):
     edit(git_repo)
     with pytest.raises(ps.RecordRefused, match="app.py"):
         run_record._refuse_early_edits("L2.5", state, ps.current_tree(state, git_repo), sub)
+
+
+def test_a_start_tree_that_is_no_object_id_never_reaches_git(git_repo):
+    """Invariant: a `base_tree` that git would read as an option is refused, and git never sees it.
+
+    Red 2026-12-30: with the object id check of `base` in `_refuse_early_edits` reduced to
+    `if tree and base:`, failed at `victim.read_text(...) == "keep me"`: git had written
+    `victim.txt` and a NUL into it.
+    """
+    deferred_run(git_repo)
+    victim = git_repo / "victim.txt"
+    victim.write_text("keep me", encoding="utf-8")
+    state = ps.load(git_repo)
+    assert state is not None
+    state.base_tree = "--output=victim.txt"
+    ps._write(state, git_repo)
+    with pytest.raises(ps.RecordRefused) as refused:
+        plan(git_repo, to_fix=["F-1"])
+    assert victim.read_text(encoding="utf-8") == "keep me"
+    assert "could not be compared" in str(refused.value)
+
+
+def test_a_moved_submodule_is_named(git_repo):
+    """Invariant: git's `diff.ignoreSubmodules` does not hide a moved submodule from the refusal.
+
+    Red 2026-12-30: with `--ignore-submodules=none` taken out of the diff call of
+    `_refuse_early_edits`, failed at "Regex pattern did not match": the refusal named no file.
+    """
+    (git_repo / "sub").mkdir()
+    git(git_repo, "update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},sub")
+    git(git_repo, "commit", "-qm", "a submodule")
+    deferred_run(git_repo)
+    git(git_repo, "config", "diff.ignoreSubmodules", "all")
+    git(git_repo, "update-index", "--cacheinfo", f"160000,{'2' * 40},sub")
+    with pytest.raises(ps.RecordRefused, match="L3 cannot be recorded: sub changed since"):
+        plan(git_repo, to_fix=["F-1"])
+
+
+def test_no_git_command_is_given_to_undo_an_early_edit(git_repo):
+    """Invariant: the refusal gives no git command, and says to ask the user about their own change.
+    One that rewrites a file discards the user's lines in it, and one that lists changes would not
+    compare as the gate does.
+
+    Red 2026-12-30: with "`git restore --source <tree> --staged --worktree -- <file>` puts a file
+    back" in place of "Undo this run's own edits to them by hand" in `_refuse_early_edits`, failed
+    at `re.findall(...) == []`.
+    """
+    deferred_run(git_repo)
+    edit(git_repo, "# the user's own line\n")
+    edit(git_repo)
+    with pytest.raises(ps.RecordRefused, match="L3 cannot be recorded: app.py") as refused:
+        plan(git_repo, to_fix=["F-1"])
+    assert re.findall(r"`git [^`]*`", str(refused.value)) == []
+    assert "ask the user" in str(refused.value)
+
+
+def test_a_change_the_user_committed_has_a_way_out(git_repo):
+    """Invariant: the exit L3 names for a change that stays on the branch ends in a recorded plan.
+
+    Red 2026-12-30: with the abort taken out of L3's closing sentence in `_refuse_early_edits`,
+    failed at "Regex pattern did not match": the refusal named no `pipeline abort`.
+    """
+    deferred_run(git_repo)
+    edit(git_repo, "# the user's own line\n")
+    git(git_repo, "commit", "-qam", "the user's own work")
+    publish(git_repo)
+    with pytest.raises(ps.RecordRefused, match="L3 cannot be recorded: app.py.*pipeline abort"):
+        plan(git_repo, to_fix=["F-1"])
+    run_close.abort("the code moved on", root=git_repo)
+    run_start.start("STANDARD", "DEFERRED", parent="parent", run_id="again", root=git_repo)
+    run_record.record("L1", output=write_output(git_repo), root=git_repo)
+    run_record.record("L2", counts={"unique": 1}, root=git_repo,
+                      output=findings_output(git_repo, 1, priorities={"F-1": "P3"}))
+    append_ledger(git_repo, "again", 1)
+    judge(git_repo)
+    run_record.record("L2.6", detail="0 cells", source="tool", root=git_repo)
+    assert "L3" in plan(git_repo, to_fix=["F-1"]).layers
 
 
 @pytest.mark.parametrize("lost", ["start", "now"])
