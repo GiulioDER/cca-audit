@@ -10,6 +10,12 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**`record L3` is refused in a `no-fix` run.** Such a run closes after L2.5 (L2.6 on STANDARD and
+DEEP) and leaves its CONFIRMED and DEFERRED findings to a later deferred pass, but it accepted a fix
+plan. When the plan had a queue, `pipeline close` opened a fix queue for a run that was told not to
+fix. The same finding was also in the pool of the deferred pass, so it could be fixed a second time
+while the first fix waited to be merged. The refusal names `pipeline close` as the next step.
+
 **`record L4` refuses to leave out a finding the plan holds.** A deferred run that planned three
 fixes could record one and close: the other two confirmed findings were then in no pool, no queue
 and no report. The same held for a `/cca-lite` run until its proofs, and for `L4 --fixes 0`. Now

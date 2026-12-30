@@ -992,13 +992,14 @@ Print the checker's `Scorecard: …` summary line in the run output.
 
 ## Step 3: Layer 3 — Fix Plan
 
-(Reachable only when `no-fix` is absent.) From CONFIRMED findings only: queue every P1, then every P2,
-each in L2 order; under `p1-only` defer the P2s instead; defer a CONFIRMED P3, so the deferred pass
-fixes it. A queued finding is fixed in a run of its own (§ The fix queue), so `to_fix` is empty here:
-`record` refuses a P1 or P2 in it. Every CONFIRMED finding is in exactly one list: `record` refuses an
-L3 whose `--to-fix`, `--queue` and `--deferred` do not add up to L2.5's `--confirmed`. (In a normal
-run, the only P3 findings that reach this step as CONFIRMED are those Step 2.5 verified for
-claiming a behaviour change. In a deferred run, D.5 plans the P3 findings and queues the rest.)
+(Reachable only when `no-fix` is absent: `record L3` is refused in a no-fix run.) From CONFIRMED
+findings only: queue every P1, then every P2, each in L2 order; under `p1-only` defer the P2s instead;
+defer a CONFIRMED P3, so the deferred pass fixes it. A queued finding is fixed in a run of its own
+(§ The fix queue), so `to_fix` is empty here: `record` refuses a P1 or P2 in it. Every CONFIRMED
+finding is in exactly one list: `record` refuses an L3 whose `--to-fix`, `--queue` and `--deferred` do
+not add up to L2.5's `--confirmed`. (In a normal run, the only P3 findings that reach this step as
+CONFIRMED are those Step 2.5 verified for claiming a behaviour change. In a deferred run, D.5 plans
+the P3 findings and queues the rest.)
 
 **→ Record.** The file is `{"to_fix": [], "queue": [<ids>], "deferred": [<ids>]}`, every id CONFIRMED
 at L2.5.
