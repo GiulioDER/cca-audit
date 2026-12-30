@@ -190,20 +190,24 @@ be fetched, or does not answer within 60 seconds, `pipeline start` prints a note
 state. When this clone does not know `origin`'s default branch either, a landing that would publish a
 branch per fix is refused, and the refusal names the commands that tell the clone.
 
-When the default branch does not hold the audited commit, what happens depends on whether it ever did,
-which git's log of that branch in this clone tells:
+When the fixes were given branches of their own at an earlier start, and the default branch does not
+hold the audited commit, git's log of that branch in this clone decides:
 
-- It held the commit and lost it, because its history was rewritten: the start is refused, and the
-  queue file stays as it was. End the queue and audit the code again.
-- That log does not show that it ever held the commit, and the landing was decided earlier, for example
-  in a clone that did not know its default branch: the fix starts from the queue's `base`, the commit
-  that was checked out when the landing was decided, and a note says that its branch also carries the
-  commits the default branch lacks. When the queue publishes and that commit was checked out on the
-  default branch itself, the start is refused instead, because every pull request would carry commits
-  that were never on `origin`'s default branch or are no longer there.
+- The log shows that the branch once held the commit, as after a rewrite of its history: the start is
+  refused, and the queue file stays as it was. End the queue and audit the code again.
+- The log does not show that: the fix starts from the queue's `base`, the commit that was checked out
+  when the landing was decided, and a note says that its branch also carries the commits the default
+  branch lacks. When the queue publishes and that commit was checked out on the default branch itself,
+  the start is refused instead, because every pull request would carry commits that were never on
+  `origin`'s default branch or are no longer there.
+
+The start that decides the landing is refused as rewritten when, by that log, `origin`'s default
+branch held the commit checked out now at some time since the audit started (for an audit closed by
+0.22.1 or older, since it closed) and no longer does. A loss before that does not count. The start of
+a deferred run does not check this.
 
 Git's log of a branch can be switched off, and git drops old entries. A rewrite it does not show goes
-unnoticed: a landing decided earlier goes on as in the second case, and a new one is decided on the
+unnoticed: a landing decided earlier is handled as in the second case, and a new one is decided on the
 default branch as it is.
 
 The P3 commit of a deferred run starts from the commit that was checked out when that run started,

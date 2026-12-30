@@ -19,11 +19,15 @@ not know either, and the fixes would be published on branches of their own, the 
 names the commands to run.
 
 **A queue is told that history was rewritten only when git's log shows it.** A default branch without
-the audited commit used to be reported as rewritten, also when it had never held that commit. The start
-is refused as rewritten when this clone's log of the default branch shows that it held the commit and no
-longer does. When the log does not show that, a queue whose landing was decided earlier, 0.22.0 and
-0.22.1 included, goes on from the commit its fixes were to start from, with a note; it is refused, with
-the reason, when it publishes and that commit was checked out on the default branch itself.
+the audited commit used to be reported as rewritten, also when it had never held that commit. The first
+fix of an audit, whose start decides where the fixes land, is refused as rewritten when this clone's
+log of `origin`'s default branch shows that it held the checked out commit at some time since the audit
+started and no longer does (for an audit closed by 0.22.1 or older, since it closed). A fix whose
+branch of its own was decided on at an earlier start is refused when the log shows that the default
+branch once held the audited commit and no longer does. When the log does not show that, a queue whose
+landing was decided earlier, 0.22.0 and 0.22.1 included, goes on from the commit its fixes were to
+start from, with a note; it is refused, with the reason, when it publishes and that commit was checked
+out on the default branch itself.
 
 **The fetch before a fix ends after 60 seconds.** A server that did not answer kept `pipeline start`
 waiting without a limit. It now ends as any failed fetch does: a note, and the last known state. Git
