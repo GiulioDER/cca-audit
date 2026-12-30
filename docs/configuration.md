@@ -259,8 +259,12 @@ checked out when the first one started, the `base` of the queue.
 Pushing needs an `origin` on GitHub, `gh` signed in, and write permission on the repository. With any
 of them missing, or with the `no-pr` argument, every fix stays a local commit and the report says so.
 `/audit-fix continue no-pr` does the same for a queue that was publishing, from then on.
-A branch whose name a shell would read as more than a name (it holds `$`, `;`, a quote or the like) is
-refused before the first fix starts, because the commands that push it name it.
+
+The start that decides where the fixes land is refused, also with `no-pr`, when the branch checked out
+has a name that a shell would read as more than a name (it holds `$`, `;`, a quote or the like), because
+the commands that switch to that branch and push it name it. When `origin`'s default branch has such a
+name and is not the branch checked out, that start is not refused for it; `pipeline queue check` is, but
+only where it would print the command that opens a pull request, which names the default branch.
 
 ### Fix audit files (L5.4)
 
