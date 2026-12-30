@@ -10,6 +10,12 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**The refusal of a `path-containment` finding on FAST and LITE says how to go on.** `record L2` said
+only that the class requires STANDARD or DEEP, and an open run cannot change tier, so the easy way
+past it was to relabel the finding or drop it. The refusal now names the run's tier, the command that
+ends the run and the tiers that accept the finding. `audit-fix.md` and the LITE command say how to go
+on. Run `cca-audit install-opencode` again to get the new LITE command.
+
 **The refusal of a deferral at L2.5 states the rule of the run's own tier.** It said that only FAST
 may pass any P2 or P3 on unverified. LITE may too, so an agent on LITE could give up a deferral it
 was allowed. The refusal now names the tier and what L2.5 may pass on unverified there, and says how

@@ -384,8 +384,13 @@ Dedup key = `(file, line, category)`. This makes consolidation deterministic ins
 
 Every finding names ONE `defect_class` from this list. It is the field that can be counted across
 runs and repositories; `category` stays the free-text slug that dedup, false-positive matching and
-the scorecard key on. `record L2` refuses a finding whose `defect_class` is not one of these, and
-an `other` without a `defect_class_reason`.
+the scorecard key on. `record L2` refuses a finding whose `defect_class` is not one of these, an
+`other` without a `defect_class_reason`, and, on FAST and LITE, a `path-containment` finding. Never
+relabel or drop that one to pass: run `python -m cca_checks pipeline abort --reason "<why>"` with
+its id and place in the reason, tell the user, and open the same audit again from Step 0.6 at
+STANDARD, or at DEEP when HIGH_STAKES is set; when `fast` was given, ask before you start the larger
+audit. The new auditors start afresh: if none raises it, add it to the new L2 yourself, with the
+auditor that raised it and an id no other finding there has.
 
 Classify by the **mechanism the fix changes**, not by the consequence: a race that loses data is
 `race`, because the fix adds the lock. When a finding fits more than one class, take the **first**
@@ -705,7 +710,8 @@ Output table: `| ID | Finding | Auditors | Severity | P | high-stakes? | File:li
 **The L2 file** is a JSON array of the consolidated finding objects (Findings Schema), one per
 unique finding, each with its `id`, a `priority`, a `defect_class`, a `file` and a `line` (0 for the
 whole file). `record` refuses a file whose
-length is not `--unique`, and a finding whose `defect_class` is not in § Defect classes. A later deferred pass reads findings back from this file by id.
+length is not `--unique`, and a finding whose `defect_class` is not in § Defect classes, or is
+`path-containment` on FAST or LITE (§ Defect classes says how to go on). A later deferred pass reads findings back from this file by id.
 
 **→ Record.**
 
