@@ -20,6 +20,13 @@ _NO_DEFERRAL = (
     "then fixed, or left UNCERTAIN for a human"
 )
 
+_NO_FIX_PLAN = (
+    "L3 is refused: this run was opened with `--no-fix`, so it plans no fix. The next step is "
+    "`python -m cca_checks pipeline close`, which names anything that still keeps the run open. "
+    "Once it is closed, every finding L2.5 left CONFIRMED or DEFERRED is in the pool that "
+    "`/audit-fix deferred` can take"
+)
+
 #: Ledger verdict to the L2.5 count it tallies against. DEFERRED is absent on purpose: a
 #: finding passed on unverified received no verdict, so it gets no ledger row. STALE is
 #: present: a DEFERRED run's verifier gives it, and it gets a row like any other verdict.
@@ -181,6 +188,8 @@ def _check_l25_counts(state: PipelineState, counts: dict, root) -> None:
 
 
 def _check_l3_counts(state: PipelineState, counts: dict) -> None:
+    if state.no_fix:
+        raise RecordRefused(_NO_FIX_PLAN)
     layer = "L3"
     to_fix = _need(counts, "to_fix", layer)
     # `n_deferred`, not `deferred`: that name is kept free for the deferred-pass module
@@ -358,6 +367,7 @@ def _check_shape(layer: str, state: PipelineState, counts: dict, data: bytes, ro
         if layer == "L2":
             findings = layer_outputs.l2_findings(value, counts["unique"])
             layer_outputs.l2_defect_classes(findings, state.tier)
+            layer_outputs.l2_places(findings)
             if state.mode == "DEFERRED" and not (state.parent or "").startswith("commit:"):
                 _held_to_pool(state, findings, root)
         elif layer == "L2.5":

@@ -93,7 +93,8 @@ def _findings(n, **priority):
     for i in range(1, n + 1):
         level = priority.get(f"U{i:02d}", "P2")
         rows.append({"id": f"U{i:02d}", "priority": level,
-                     "defect_class": "maintainability" if level == "P3" else "logic-error"})
+                     "defect_class": "maintainability" if level == "P3" else "logic-error",
+                     "file": "app.py", "line": 1})
     return rows
 
 

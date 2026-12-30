@@ -19,6 +19,7 @@ import tempfile
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import NamedTuple
 
 from .bugs.github import GhError, Runner, gh
 from .bugs.gitread import GitError, default_ref, git, remote_repo, trusted_git
@@ -54,6 +55,14 @@ class Landing:
     start_branch: str | None
     #: Nothing is pushed: `no-pr`, no GitHub remote, no `gh`, or no write permission.
     local_only: bool
+
+
+class Fetched(NamedTuple):
+    #: Why origin could not be fetched; empty when it was, or when there is none.
+    note: str
+    #: Origin answered, and named no default branch or one this clone does not have. What this clone
+    #: still holds then says nothing about what a push would publish.
+    no_default: bool = False
 
 
 def _git(root, *args: str) -> str:
@@ -235,35 +244,68 @@ def _known_name(root) -> str | None:
     return ref.removeprefix(_ORIGIN) if known else None
 
 
-def _fetch_default(root, deadline: float) -> None:
-    known = _known_name(root)
-    if known is not None:
-        # One that origin no longer has is asked for again below.
-        with contextlib.suppress(LandingError):
-            return _fetch_branch(root, known, deadline)
+def _fetch_default(root, deadline: float) -> bool:
+    """Fetch the branch origin names as its default one or, when it names none, the one this clone
+    knows; False when neither is there to fetch, or when the one origin names could not be fetched
+    and is not in this clone."""
     heads = [left.removeprefix("ref: refs/heads/") for left, _, name in (
         line.partition("\t") for line in _ask_origin(
             root, deadline, "ls-remote", "--symref", "origin", "HEAD").splitlines())
         if name == "HEAD" and left.startswith("ref: refs/heads/")]
-    if not heads:  # an empty origin, or one whose HEAD names no branch
-        _ask_origin(root, deadline, "fetch", "--quiet", "origin")
-        return None
-    _fetch_branch(root, heads[0], deadline)
-    _git(root, "symbolic-ref", f"{_ORIGIN}HEAD", f"{_ORIGIN}{heads[0]}")
-    return None
+    if heads:
+        name, failed = heads[0], None
+        try:
+            _fetch_branch(root, name, deadline)
+        except LandingError as exc:
+            failed = exc
+        if not _succeeds(root, "rev-parse", "--verify", "--quiet", f"{_ORIGIN}{name}"):
+            return False
+        # Origin has answered, so a failed fetch does not leave the old name in place.
+        if _known_name(root) != name:
+            _git(root, "symbolic-ref", f"{_ORIGIN}HEAD", f"{_ORIGIN}{name}")
+        if failed is not None:
+            raise failed
+        return True
+    known = _known_name(root)  # an empty origin, or one whose HEAD names no branch
+    if known is not None:
+        with contextlib.suppress(LandingError):
+            _fetch_branch(root, known, deadline)
+            return True
+    return False
 
 
-def fetch(root) -> str:
-    """Bring origin's default branch up to date, and find out which one it is when this clone does
-    not know. A failure is returned as a note: the caller then works with the last known state.
-    Without an origin there is nothing to fetch."""
+def _last_known(exc: LandingError) -> str:
+    return f"origin could not be fetched, so its last known state was used ({exc})"
+
+
+def fetch(root) -> Fetched:
+    """Ask origin which branch is its default one, and bring that up to date. A failure is returned
+    as a note: the caller then works with the last known state. Without an origin there is nothing
+    to fetch."""
     if not _succeeds(root, "remote", "get-url", "origin"):
-        return ""
+        return Fetched("")
+    deadline, no_default = time.monotonic() + FETCH_LIMIT_S, False
     try:
-        _fetch_default(root, time.monotonic() + FETCH_LIMIT_S)
+        no_default = not _fetch_default(root, deadline)
+        if no_default:
+            _ask_origin(root, deadline, "fetch", "--quiet", "origin")
     except LandingError as exc:
-        return f"origin could not be fetched, so its last known state was used ({exc})"
-    return ""
+        return Fetched(_last_known(exc), no_default)
+    return Fetched("", no_default)
+
+
+def fetch_tip(root, name: str) -> tuple[str, str]:
+    """The tip of origin's branch `name`, and a note when it could not be fetched and the last one
+    known here is given. Refused when this clone has none; a local branch is never used."""
+    ref, note = f"{_ORIGIN}{name}", ""
+    try:
+        _fetch_branch(root, name, time.monotonic() + FETCH_LIMIT_S)
+    except LandingError as exc:
+        if not _succeeds(root, "rev-parse", "--verify", "--quiet", ref):
+            raise LandingError(f"origin's branch {name} could not be fetched, and this clone does "
+                               f"not have it ({exc})") from exc
+        note = _last_known(exc)
+    return _git(root, "rev-parse", ref), note
 
 
 def _may_push(root, run: Runner) -> bool:

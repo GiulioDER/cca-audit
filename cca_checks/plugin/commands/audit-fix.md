@@ -703,7 +703,8 @@ Re-map each auditor `priority` to the canonical framework (auditors propose; orc
 Output table: `| ID | Finding | Auditors | Severity | P | high-stakes? | File:line |`
 
 **The L2 file** is a JSON array of the consolidated finding objects (Findings Schema), one per
-unique finding, each with its `id`, a `priority` and a `defect_class`. `record` refuses a file whose
+unique finding, each with its `id`, a `priority`, a `defect_class`, a `file` and a `line` (0 for the
+whole file). `record` refuses a file whose
 length is not `--unique`, and a finding whose `defect_class` is not in § Defect classes. A later deferred pass reads findings back from this file by id.
 
 **→ Record.**
@@ -761,9 +762,12 @@ the open run, the current L2 record and the working tree. A finished checkpoint 
 with its original verdict row from `pipeline status` or `pipeline resume`.
 
 Finish independent finding checks before attempting to record L2.5. A pending or stale
-checkpoint pauses L2.5. A blocked checkpoint also pauses it unless the tier and mode allow
-that finding through as `DEFERRED`. The usual counts, ledger, and evidence checks still apply.
-The run retains its checkpoints alongside the accepted layer output.
+checkpoint pauses a first L2.5, and a later one is refused without a pause. A blocked checkpoint
+does the same unless the tier and mode allow that finding through as `DEFERRED`. The usual
+counts, ledger, and evidence checks still apply. The run retains its checkpoints alongside the
+accepted layer output. When L2 is recorded again, every checkpoint is stale: check each finding
+again, starting with `pipeline checkpoint <id> --begin`, and record L2.5 again. A checkpoint
+saved after L2.5 changes nothing until L2.5 is recorded again.
 
 Verify P1/P2 are real before any fix, and every P3 whose `defect_class` claims a behaviour change:
 a P3 of any class except `performance`, `test-weakness`, `doc-drift`, `duplication` and
@@ -994,13 +998,14 @@ Print the checker's `Scorecard: …` summary line in the run output.
 
 ## Step 3: Layer 3 — Fix Plan
 
-(Reachable only when `no-fix` is absent.) From CONFIRMED findings only: queue every P1, then every P2,
-each in L2 order; under `p1-only` defer the P2s instead; defer a CONFIRMED P3, so the deferred pass
-fixes it. A queued finding is fixed in a run of its own (§ The fix queue), so `to_fix` is empty here:
-`record` refuses a P1 or P2 in it. Every CONFIRMED finding is in exactly one list: `record` refuses an
-L3 whose `--to-fix`, `--queue` and `--deferred` do not add up to L2.5's `--confirmed`. (In a normal
-run, the only P3 findings that reach this step as CONFIRMED are those Step 2.5 verified for
-claiming a behaviour change. In a deferred run, D.5 plans the P3 findings and queues the rest.)
+(Reachable only when `no-fix` is absent: `record L3` is refused in a no-fix run.) From CONFIRMED
+findings only: queue every P1, then every P2, each in L2 order; under `p1-only` defer the P2s instead;
+defer a CONFIRMED P3, so the deferred pass fixes it. A queued finding is fixed in a run of its own
+(§ The fix queue), so `to_fix` is empty here: `record` refuses a P1 or P2 in it. Every CONFIRMED
+finding is in exactly one list: `record` refuses an L3 whose `--to-fix`, `--queue` and `--deferred` do
+not add up to L2.5's `--confirmed`. (In a normal run, the only P3 findings that reach this step as
+CONFIRMED are those Step 2.5 verified for claiming a behaviour change. In a deferred run, D.5 plans
+the P3 findings and queues the rest.)
 
 **→ Record.** The file is `{"to_fix": [], "queue": [<ids>], "deferred": [<ids>]}`, every id CONFIRMED
 at L2.5.
@@ -1886,7 +1891,9 @@ first fix. Without a yes, commit nothing: run
 5. **Check how it lands:** `python -m cca_checks pipeline queue check <id>`. It merges the fix with the
    current default branch and with every fix of this queue whose pull request is open, runs their tests
    on the result, and puts the checkout back. When the tests cannot run in this checkout (they
-   run on another host, say), pass `--tests-unavailable "<why>"`. Do what its `verdict` says:
+   run on another host, say), pass `--tests-unavailable "<why>"`. When it refuses because of the
+   default branch, publish nothing by hand: stop and give the user the refusal. Otherwise do what its
+   `verdict` says:
 
    | `verdict` | What to do |
    |---|---|
@@ -1931,8 +1938,9 @@ be started and the refusal says to skip it; each is named in the report.
    once, and prints one action per finding that can move now. Run each action's `command`: `fix` opens a
    fix run (the loop, from step 1), `check` tests a waiting fix again, because it was put on hold or a
    pull request it waited for has merged or closed (the loop, from step 5), and `update` merges the
-   default branch into an open pull request that conflicts only in a changelog, and prints the push. A
-   conflict in any other file is reported and left to a person.
+   branch that an open pull request targets into the pull request's branch, and prints the push.
+   Conflicting lines in a changelog are resolved by keeping both sides; any other conflict is reported
+   and left to a person. When `update` is refused, report the refusal and go on with the next action.
 4. The loop, until `pipeline queue` prints no `next`, then § Output Summary, for the queue alone.
 
 ## Output Summary
@@ -2081,7 +2089,8 @@ An aborted deferred run takes nothing.
 `.claude/audits/out/L1.json` as Findings Schema objects. Each item carries
 `"source": "commit-message"`, a unique id `DEF-<n>`, `auditor` and `category` set to `"unknown"`
 when the line does not give them, a `defect_class` chosen from the line by § Defect classes
-(`other`, with the reason, when the line cannot tell), and a `priority` (P3 unless the line says P2). Start with
+(`other`, with the reason, when the line cannot tell), `file` `.` and `line` 0 when the line names no
+place, and a `priority` (P3 unless the line says P2). Start with
 `--from commit:<sha>`. The scope check of D.4 cannot run then; say so in the report and in the
 commit message (the `Source:` line of D.8).
 

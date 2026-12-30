@@ -39,7 +39,7 @@ def repo(git_repo, monkeypatch):
     _git(git_repo, "branch", "-M", "master")
     _git(git_repo, "remote", "add", "origin", "https://github.com/owner/name.git")
     _git(git_repo, "update-ref", "refs/remotes/origin/master", "HEAD")
-    monkeypatch.setattr(landing, "fetch", lambda root: "")
+    monkeypatch.setattr(landing, "fetch", lambda root: landing.Fetched(""))
     return git_repo
 
 
@@ -57,13 +57,14 @@ def outcome(monkeypatch, verdict, against=(), files=()):
 
 
 def queue(repo, *statuses, run_id="audit", landing="pr", local_only=False, **fields) -> dict:
-    """A queue of F-1, F-2, ... with these statuses, each with a commit on a branch of its own."""
+    """A queue of F-1, F-2, ... with these statuses, each with a commit on a branch of its own.
+    The audited branch is `feature` when the fixes land as commits on it."""
     head = _git(repo, "rev-parse", "HEAD")
     made = fix_queue.create(
         repo, run_id, [{"id": f"F-{n}", "priority": "P2"} for n, _ in enumerate(statuses, 1)],
         no_pr=False, owner_session=None,
-        landing={"kind": landing, "base": head, "start_branch": "master",
-                 "local_only": local_only})
+        landing={"kind": landing, "base": head, "local_only": local_only,
+                 "start_branch": "feature" if landing == "commit" else "master"})
     for entry, status in zip(made["entries"], statuses, strict=True):
         entry.update({"status": status, "fix_run": f"fix-{entry['id']}", "commit": head,
                       "branch": f"cca/{run_id}/{entry['id']}", "verdict": "APPROVED", **fields})
@@ -165,9 +166,9 @@ def test_commits_on_the_audited_branch_go_to_its_pull_request(repo):
     queue(repo, "committed", "pending", landing="commit")
     github = GitHub()
     assert queue_steps.check(repo, "F-1", run=github)["verdict"] == "wait"
-    github.open_for["master"] = 9
+    github.open_for["feature"] = 9
     assert queue_steps.check(repo, "F-1", run=github)["commands"] == [
-        "git push origin master",
+        "git push origin feature",
         "python -m cca_checks pipeline queue opened F-1 --run audit --pr 9"]
 
 
@@ -180,7 +181,7 @@ def test_a_forks_branch_of_the_same_name_is_not_the_audited_one(repo):
     github = GitHub()
     github.forks = [9]
     assert queue_steps.check(repo, "F-1", run=github)["verdict"] == "wait"
-    github.open_for["master"] = 4
+    github.open_for["feature"] = 4
     assert queue_steps.check(repo, "F-1", run=github)["commands"][-1].endswith("--pr 4")
 
 
@@ -200,7 +201,7 @@ def test_the_audited_branch_gets_a_pull_request_when_the_queue_is_finished(repo)
     """Red 2026-12-25: with the entry's own branch published, the push named `cca/audit/F-1`."""
     queue(repo, "committed", "parked", landing="commit")
     commands = queue_steps.check(repo, "F-1", run=GitHub())["commands"]
-    assert commands[0] == "git push --set-upstream origin master"
+    assert commands[0] == "git push --set-upstream origin feature"
     assert commands[1].startswith("gh pr create --repo owner/name")
 
 
@@ -376,12 +377,20 @@ def test_refresh_names_the_open_pull_requests_in_conflict(repo):
 
 
 def test_update_pushes_only_a_branch_it_could_merge(repo, monkeypatch):
-    """Red 2026-12-25: with the conflicting files ignored in `update`, it printed the push."""
+    """Red 2026-12-25: with the conflicting files ignored in `update`, it printed the push.
+    Red 2026-12-30: with the default branch merged there, the tip was not that of the target.
+    """
     queue(repo, "pr_open")
-    monkeypatch.setattr(merge_check, "merge_default", lambda *a: [])
-    assert queue_steps.update(repo, "F-1")["commands"] == ["git push origin cca/audit/F-1"]
+    merged: list[str] = []
+    monkeypatch.setattr(landing, "fetch_tip", lambda root, name: (f"tip of {name}", ""))
+    monkeypatch.setattr(merge_check, "merge_default",
+                        lambda root, branch, tip: merged.append(tip) or [])
+    pulls = GitHub(n1={"baseRefName": "master"})
+    assert queue_steps.update(repo, "F-1", run=pulls)["commands"] == [
+        "git push origin cca/audit/F-1"]
+    assert merged == ["tip of master"]
     monkeypatch.setattr(merge_check, "merge_default", lambda *a: ["app.py"])
-    stuck = queue_steps.update(repo, "F-1")
+    stuck = queue_steps.update(repo, "F-1", run=pulls)
     assert (stuck["updated"], stuck["files"], stuck["commands"]) == (False, ["app.py"], [])
 
 

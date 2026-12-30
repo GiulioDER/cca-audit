@@ -253,11 +253,14 @@ flagged, record its block and leave it pending for review. If the flag cannot be
 unfinished checkpoints and report the interruption without assigning a cause to a finding.
 Start a fresh check for stale evidence before recording a new result.
 
-After all independent checks are saved, attempt `pipeline record L2.5`. It pauses if a required
-finding is blocked, or if a checkpoint is unfinished or stale, even if the combined verdict file
-is incomplete. Report the paused gate and affected IDs. A blocked finding may be recorded as
-`DEFERRED` only if the existing tier and mode allow it. Build the combined file from the exact
-completed checkpoint rows and follow the existing ledger and gate rules.
+After all independent checks are saved, attempt `pipeline record L2.5`. A first one pauses, and
+a later one is refused without a pause, if a required finding is blocked, or if a checkpoint is
+unfinished or stale, even if the combined verdict file is incomplete. Report the paused gate and
+affected IDs. A blocked finding may be recorded as `DEFERRED` only if the existing tier and mode
+allow it. Build the combined file from the exact completed checkpoint rows and follow the existing
+ledger and gate rules. When L2 is recorded again, every checkpoint is stale: check each finding
+again, starting with `pipeline checkpoint <id> --begin`, and record L2.5 again. A checkpoint
+saved after L2.5 changes nothing until L2.5 is recorded again.
 
 Keep verification independent:
 

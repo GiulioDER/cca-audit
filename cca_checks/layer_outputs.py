@@ -93,6 +93,21 @@ def l2_defect_classes(data: list, tier: str | None = None) -> None:
             )
 
 
+def l2_places(data: list) -> None:
+    """Every L2 finding names its place, which later layers read.
+
+    Checked when L2 is recorded, like `l2_defect_classes` and for the same reason.
+    """
+    for row in data:
+        file, line = row.get("file"), row.get("line")
+        if (not isinstance(file, str) or not file.strip()
+                or not isinstance(line, int) or isinstance(line, bool) or line < 0):
+            raise ShapeError(
+                f'L2 finding {row["id"]} needs "file", a path, and "line", an integer of 0 or '
+                'more (0 for the whole file)'
+            )
+
+
 def l25_verdicts(data, counts: dict, l2_ids) -> dict[str, str]:
     """One verdict per L2 finding, tallying exactly to the recorded counts (id to verdict)."""
     if not isinstance(data, list):
@@ -157,6 +172,26 @@ def l3_plan(data, to_fix: int, deferred: int, l25: dict[str, str],
     return plan
 
 
+def _l4_finding_ids(n: int, entry: dict) -> list[str]:
+    """Every finding that L4 entry `n` names in any spelling, each once.
+
+    A null spelling counts as absent, and so does a blank `finding` or `finding_id`; a blank id
+    inside a list is refused.
+    """
+    ids = [entry[k] for k in ("finding", "finding_id") if entry.get(k) not in (None, "")]
+    lists = [entry[k] for k in ("findings", "finding_ids") if entry.get(k) is not None]
+    readable = all(isinstance(listed, list) for listed in lists)
+    if readable:
+        ids += [f for listed in lists for f in listed]
+    if not readable or not all(isinstance(f, str) and f for f in ids):
+        raise ShapeError(f'L4 entry {n} needs "findings" and "finding_ids" to be lists, and each '
+                         'finding id a non-empty string')
+    if not ids:
+        raise ShapeError(f'L4 entry {n} names no finding ("finding", "finding_id", '
+                         '"findings" or "finding_ids")')
+    return list(dict.fromkeys(ids))
+
+
 def l4_fixes(data) -> list[dict]:
     """The applied fixes as one entry per finding, each with `fix_id` and `finding`.
 
@@ -171,7 +206,8 @@ def l4_fixes(data) -> list[dict]:
     A list of findings may also be spelt `finding_ids`. The fix id is never read as the finding:
     until 2026-12-05 an entry naming no finding was, and 24 ledger rows from runs of 2026-10-28 to
     2026-11-18 recorded a fix group (`FIX-005`) or a tests-only entry (`TESTS`) as a bug in place
-    of the findings it fixed.
+    of the findings it fixed. An entry that uses several spellings answers every finding they name,
+    each once.
     """
     entries = data.get("fixes") if isinstance(data, dict) else data
     if not isinstance(entries, list):
@@ -183,18 +219,13 @@ def l4_fixes(data) -> list[dict]:
         if not isinstance(entry, dict):
             raise ShapeError(f"L4 entry {n} is not an object")
         fix_id = entry.get("fix_id") or entry.get("id")
-        finding = entry.get("finding") or entry.get("finding_id")
-        listed = entry.get("findings", entry.get("finding_ids"))
-        if isinstance(listed, list) and not finding:
-            if not listed or not all(isinstance(f, str) and f for f in listed):
-                raise ShapeError(f'L4 entry {n} needs "findings" to list finding id strings')
+        ids = _l4_finding_ids(n, entry)
+        listed = any(entry.get(k) is not None for k in ("findings", "finding_ids"))
+        if len(ids) > 1 or listed:
             base = {k: v for k, v in entry.items()
                     if k not in ("id", "findings", "finding_ids", "finding", "finding_id")}
-            out.extend({**base, "fix_id": fix_id, "finding": f} for f in listed)
+            out.extend({**base, "fix_id": fix_id, "finding": f} for f in ids)
             continue
-        if not isinstance(finding, str) or not finding:
-            raise ShapeError(f'L4 entry {n} names no finding ("finding", "finding_id", '
-                             '"findings" or "finding_ids")')
         out.append({**entry, "fix_id": fix_id} if fix_id is not None else entry)
     return out
 

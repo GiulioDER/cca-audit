@@ -17,12 +17,33 @@ had already edited put the fix into that tree, the fix audit saw an empty diff, 
 proof. A deferred run had the same gap between its start and L3. Both start from committed work, so
 `record L2.5` of a fix run, and `record L2.5` and `record L3` of a deferred run until its plan is
 recorded, now refuse while the tree is not the one the run started from. The refusal names the files,
-up to 20, and says how to undo the run's edits and go on. A `/cca-lite` run may still start over
+up to 20, and says what to undo and how to go on. A `/cca-lite` run may still start over
 uncommitted work and is not held to this. `fp-check` now writes the property file of a numeric finding
 under `.claude/audits/out/`, where it does not read as such an edit. The `repro` and `numeric` checks of
 Python code, and the tests `pipeline queue check` runs, now run with `PYTHONDONTWRITEBYTECODE=1`,
 because a `__pycache__` left by them read as an uncommitted change in a repository that does not
 ignore it.
+
+**An L4 entry that names its findings in two ways answers all of them.** With both `finding` and
+`findings`, only the first was read. A fix run accepted a file that also claimed another finding, and
+a deferred run could hide a fix of a finding nobody confirmed. The fix audit now counts a fix
+once, however many findings it names, both when it checks the fix's size and when it chooses the
+auditors.
+
+**`record L2` refuses a finding that names no place.** A finding without a `file` or a `line` was
+accepted, and a later step could end in a traceback: L2.5 on LITE, or every start of its fix run. The
+refusal says what the two fields hold. `line` 0 means the whole file.
+
+**A finding checkpoint can be saved again after L2.5 is recorded.** Recording L2 again makes every
+checkpoint stale and L2.5 owed, but `pipeline checkpoint` refused to renew them, so the run could
+only be aborted. A checkpoint's evidence can now also be corrected after L2.5. The refusal of
+`record L2.5` says how to renew a stale checkpoint.
+
+**`record L3` is refused in a `no-fix` run.** Such a run closes after L2.5 (L2.6 on STANDARD and
+DEEP) and leaves its CONFIRMED and DEFERRED findings to a later deferred pass, but it accepted a fix
+plan. When the plan had a queue, `pipeline close` opened a fix queue for a run that was told not to
+fix. The same finding was also in the pool of the deferred pass, so it could be fixed a second time
+while the first fix waited to be merged. The refusal names `pipeline close` as the next step.
 
 **`record L4` refuses to leave out a finding the plan holds.** A deferred run that planned three
 fixes could record one and close: the other two confirmed findings were then in no pool, no queue
@@ -43,10 +64,10 @@ them. Run `cca-audit install-opencode` again to get the new command.
 **Where the fixes of a queue land is decided after `origin` is fetched.** The first fix of a queue
 decided it before the fetch, and a deferred run without one. A clone that did not know its default
 branch, or fetched only another one, could give each fix of a feature branch a branch and a pull
-request of its own, which carried the feature's commits too. Both now ask `origin` first, and find out
-which branch is its default when the clone does not know. When `origin` cannot be asked, the clone does
-not know either, and the fixes would be published on branches of their own, the start is refused and
-names the commands to run.
+request of its own, which carried the feature's commits too. Both now ask `origin` first which branch is
+its default, and set the clone's `origin/HEAD` to the one it names once the clone has that branch, also
+when it named another before or was set by hand. When the clone still does not know after that, and the
+fixes would be published, the start is refused and names the commands to run.
 
 **A queue is told that history was rewritten only when git's log shows it.** A default branch without
 the audited commit used to be reported as rewritten, also when it had never held that commit. The first
@@ -56,8 +77,33 @@ started and no longer does (for an audit closed by 0.22.1 or older, since it clo
 branch of its own was decided on at an earlier start is refused when the log shows that the default
 branch once held the audited commit and no longer does. When the log does not show that, a queue whose
 landing was decided earlier, 0.22.0 and 0.22.1 included, goes on from the commit its fixes were to
-start from, with a note; it is refused, with the reason, when it publishes and that commit was checked
-out on the default branch itself or on a detached HEAD.
+start from, with a note; it is refused, with the reason, when it publishes and what was checked out
+as the landing was decided was a detached HEAD or the branch that is the default one now.
+
+**A fix queue no longer publishes commits that `origin` never had, in two cases it missed.** An
+`origin` that was just created and is still empty has no default branch. The local `main` was taken for
+it, and the printed push would have published the whole history. And a fix that an older version had
+committed on top of unpushed commits of the default branch, or of a detached HEAD, still got its push
+and its `gh pr create`, although the next fix of that queue was refused. What may be published is now
+checked when a fix starts and again before `pipeline queue check` prints the commands. A queue that
+publishes is refused while the clone does not know `origin`'s default branch after the fetch, also when
+the fixes are commits on a feature branch. An `origin` that names no default branch, such as a
+repository deleted and created again, is refused too, whatever else this clone still holds from
+earlier, unless the branch that its `origin/HEAD` names could be fetched from it. `pipeline queue
+check` also refuses fixes that are commits on the default branch itself, because the push would put
+them there without a pull request. It refuses a fix as well when git's log shows that the default
+branch once held the commit the fix started from and no longer does, because the push could bring back
+what was removed; fixes that are commits on a feature branch are not checked for that. The refusal
+says how to go on. A queue that publishes nothing, and one without a GitHub `origin`, work as before.
+For a queue that publishes, `pipeline queue check` says when `origin` could not be fetched: before it
+refuses, and in the `note` of any answer it gives, also when the fixes are commits on the audited
+branch.
+
+**`pipeline queue update` merges the branch the pull request targets.** It merged the default branch,
+which may be another one once the default has changed on GitHub. In a clone that did not know
+`origin`'s default branch, that could be the local `main` or `master`, with commits that were never
+pushed. The target is now fetched from `origin`. When that fails, the last state this clone has of it
+is used, with a note; when it has none, the update is refused.
 
 **The fetch before a fix ends after 60 seconds.** A server that did not answer kept `pipeline start`
 waiting without a limit. It now ends as any failed fetch does: a note, and the last known state. During
