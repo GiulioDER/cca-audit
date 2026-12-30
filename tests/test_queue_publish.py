@@ -22,6 +22,7 @@ from cca_checks import fix_queue, landing, queue_steps
 from cca_checks import pipeline_state as ps
 
 __all__ = ["develop", "origin", "repo"]  # fixtures
+UNFETCHED = "origin could not be fetched, so its last known state was used"
 
 
 @pytest.fixture
@@ -89,6 +90,42 @@ def test_a_fix_committed_for_an_empty_origin_is_not_published(repo, empty, kind)
     with pytest.raises(ps.RecordRefused, match="origin's default branch is not known"):
         queue_steps.check(repo, "F-1", untested="none here", run=lambda args: "[]")
     assert fix_queue.path(repo, "audit").read_bytes() == before
+
+
+def test_a_refused_check_says_that_origin_could_not_be_fetched(repo, empty, capsys):
+    """Red 2026-12-30: against 0718c1a, and with `landing.fetch` called directly in
+    `queue_steps._check`, stderr was empty.
+    """
+    committed(repo, "main")
+    empty.rename(empty.with_name("gone.git"))
+    with pytest.raises(ps.RecordRefused, match="origin's default branch is not known"):
+        check(repo)
+    assert f"note: {UNFETCHED}" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("waits", [False, True])
+def test_the_check_of_a_commit_landing_notes_that_origin_could_not_be_fetched(repo, origin, waits):
+    """`waits`: another finding is still to be fixed, so the answer has a note of its own.
+
+    Red 2026-12-30: against 0718c1a, and with `fetched.note` left out of `notes` in
+    `queue_steps._check`, neither answer held the fetch note; with `_check_commit`'s own left out,
+    the second lost that; with `note` always set there, the first held one after a clean fetch.
+    """
+    committed(repo, "master")
+    later = [old_entry("F-2", "pending")] if waits else []
+    fix_queue.update(repo, "audit", landing="commit", start_branch="cca/audit/F-1",
+                     entries=[entry(repo), *later])
+
+    def answer() -> dict:
+        return queue_steps.check(repo, "F-1", untested="none here", run=lambda args: "[]")
+
+    fetched = answer()
+    assert (fetched["verdict"], "note" in fetched) == ("wait" if waits else "push", waits)
+    origin.bare.rename(origin.bare.with_name("gone.git"))
+    found = answer()
+    own, said, _ = found.pop("note", "").partition(UNFETCHED)
+    assert (own, said) == (f"{fetched.pop('note')}; " if waits else "", UNFETCHED)
+    assert found == fetched
 
 
 def test_a_stored_landing_starts_no_fix_for_an_empty_origin(repo, empty):

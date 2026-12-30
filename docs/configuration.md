@@ -187,7 +187,8 @@ starts. `origin`'s default branch is fetched first:
 The default branch is fetched before each fix with a branch of its own starts, so the fix holds every
 fix merged into that branch before it, and none whose pull request is still open. When `origin` cannot
 be fetched, or does not answer within 60 seconds, `pipeline start` prints a note and uses the last known
-state.
+state. For a queue that publishes, `pipeline queue check` fetches it too. When that fetch fails, it does
+the same, and any answer it then gives says so in its `note` as well.
 
 A queue that publishes is refused in two cases, because its push could carry commits that `origin` never
 had. Both are checked when a fix with a branch of its own starts, and again before `pipeline queue

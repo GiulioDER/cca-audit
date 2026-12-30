@@ -38,7 +38,10 @@ publishes is refused while the clone does not know `origin`'s default branch aft
 the fixes are commits on a feature branch. An `origin` that names no default branch, such as a
 repository deleted and created again, is refused too, whatever else this clone still holds from
 earlier, unless the branch that its `origin/HEAD` names could be fetched from it. The refusal says how
-to go on. A queue that publishes nothing, and one without a GitHub `origin`, work as before.
+to go on. A queue that publishes nothing, and one without a GitHub `origin`, work as before. For a
+queue that publishes, `pipeline queue check` says when `origin` could not be fetched: before it
+refuses, and in the `note` of any answer it gives, also when the fixes are commits on the audited
+branch.
 
 **The fetch before a fix ends after 60 seconds.** A server that did not answer kept `pipeline start`
 waiting without a limit. It now ends as any failed fetch does: a note, and the last known state. During

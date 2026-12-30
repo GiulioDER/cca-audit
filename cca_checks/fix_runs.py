@@ -103,7 +103,8 @@ def _refuse_other_code(root, queue: dict) -> None:
             "start again")
 
 
-def _refresh(root) -> landing.Fetched:
+def refresh_origin(root) -> landing.Fetched:
+    """Fetch origin's default branch, and say so on stderr when that failed."""
     fetched = landing.fetch(root)
     if fetched.note:
         print(f"note: {fetched.note}", file=sys.stderr)
@@ -179,7 +180,7 @@ def landing_of_deferred(run_id: str, *, no_pr: bool, root) -> dict:
     _refuse_uncommitted(root)
     try:
         landing.branch_name(root, run_id, "P3")
-        return asdict(_decide(root, _refresh(root), no_pr=no_pr))
+        return asdict(_decide(root, refresh_origin(root), no_pr=no_pr))
     except landing.LandingError as exc:
         raise ps.RecordRefused(str(exc)) from exc
 
@@ -293,7 +294,7 @@ def open_run(run_id: str, parent: str, finding: str, *, tier: str, started: str,
         decided = {}
         if queue["landing"] is None:
             _refuse_other_code(root, queue)
-        fetched = _refresh(root) if queue["landing"] != "commit" else landing.Fetched("")
+        fetched = refresh_origin(root) if queue["landing"] != "commit" else landing.Fetched("")
         if queue["landing"] is None:
             where = _decide(root, fetched, no_pr=no_pr or queue["no_pr"], queue=queue,
                             since=summary.get("started_utc") or summary["completed_utc"])
