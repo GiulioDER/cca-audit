@@ -77,7 +77,9 @@ For each finding, check against the ACTUAL code with Read/Grep:
      say so and keep the finding.
    - **MODE=DEFERRED** (a deferred pass over findings an earlier run deferred): is the cited
      code inside `git diff <base_commit>`, the code that run audited or fixed? Outside it is
-     FALSE_POSITIVE, reason "out of scope". When no `base_commit` is given, say this check
+     FALSE_POSITIVE, reason "out of scope". Do not apply this check to a finding that carries a
+     `parked_reason`: that run confirmed it and left it unfixed, and `record` refuses it as
+     out of scope. When no `base_commit` is given, say this check
      could not run. A fifth verdict exists in this mode only: **STALE**, when the issue is
      present in the tree that run audited (`git show <base_tree>:<file>`) and absent now
      because later work moved, rewrote or fixed it, that run's own fixes included. If no

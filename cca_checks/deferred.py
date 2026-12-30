@@ -172,12 +172,14 @@ def load_summaries(root) -> tuple[list[dict], list[str]]:
         # over its directory would let one run's summary read another run's L2 file. Nor is
         # one whose pool holds a non-string or whose `human_pending` is not an int (`bool`
         # is not one): the rules below would raise TypeError on it. Nor one whose
-        # `prior_attempts` are not attempt rows of pool findings: `findings_for` hands them on.
+        # `prior_attempts` are not attempt rows of pool findings, or whose `declared_parked` is
+        # not a map to reasons: `findings_for` hands both on.
         if not isinstance(raw, dict) or not isinstance(raw.get("run_id"), str) \
                 or not isinstance(raw.get("pool"), list) \
                 or not all(isinstance(i, str) for i in raw["pool"]) \
                 or type(raw.get("human_pending")) is not int \
                 or not _prior_attempts_fit(raw) \
+                or not _declared_fit(raw) \
                 or raw["run_id"] != path.parent.name or raw.get("schema") != SUMMARY_SCHEMA:
             unreadable.append(path.as_posix())
             continue
@@ -191,6 +193,12 @@ def _prior_attempts_fit(raw: dict) -> bool:
     prior = raw.get("prior_attempts", {})
     return isinstance(prior, dict) and all(
         i in raw["pool"] and _attempt_rows(rows) for i, rows in prior.items())
+
+
+def _declared_fit(raw: dict) -> bool:
+    """Whether a summary's `declared_parked`, absent before it existed, map ids to reasons."""
+    said = raw.get("declared_parked", {})
+    return isinstance(said, dict) and all(isinstance(why, str) for why in said.values())
 
 
 def consumed_by(parent: str, summaries) -> str | None:
@@ -226,7 +234,8 @@ def why_not_offered(summary: dict, summaries) -> str | None:
 
 def findings_for(root, summary: dict) -> list[dict]:
     """The run's stored L2 objects for exactly its pool ids, in pool order; a finding parked at
-    the repair cap also carries `prior_attempts`, the brief of what its fix tried.
+    the repair cap also carries `prior_attempts`, the brief of what its fix tried, and one its run
+    declared parked at L4 carries `parked_reason`.
 
     Parsed from bytes, as `record` parsed the file: `json.loads` on bytes accepts a UTF-8
     BOM (Windows PowerShell 5.1 writes one) and on text it does not, and `_store_output`
@@ -248,8 +257,9 @@ def findings_for(root, summary: dict) -> list[dict]:
     if missing:
         raise LookupError(f"run {summary['run_id']}'s L2 file lacks pool ids {', '.join(missing)}")
     prior = summary.get("prior_attempts", {})
-    return [{**by_id[i], "prior_attempts": prior[i]} if i in prior else by_id[i]
-            for i in summary["pool"]]
+    said = summary.get("declared_parked", {})
+    return [{**by_id[i], **({"prior_attempts": prior[i]} if i in prior else {}),
+             **({"parked_reason": said[i]} if i in said else {})} for i in summary["pool"]]
 
 
 @dataclass
@@ -280,7 +290,9 @@ def assess(summary: dict, summaries, findings: list[dict], *, commit_reachable: 
            unreadable=()) -> Offer:
     """Whether a second pass over this run's pool is offered, and RUN or SKIP with reasons."""
     counts = {p: sum(1 for f in findings if f.get("priority") == p) for p in ("P1", "P2", "P3")}
-    pool = [{k: f.get(k) for k in ("id", "priority", "file", "line", "claim")} for f in findings]
+    pool = [{**{k: f.get(k) for k in ("id", "priority", "file", "line", "claim")},
+             **({"parked_reason": f["parked_reason"]} if "parked_reason" in f else {})}
+            for f in findings]
     human = int(summary.get("human_pending", 0) or 0)
     others = [s["run_id"] for s in summaries
               if s["run_id"] != summary["run_id"] and why_not_offered(s, summaries) is None]

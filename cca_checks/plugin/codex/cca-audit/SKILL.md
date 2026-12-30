@@ -285,8 +285,9 @@ and any applicable journal rows or prior attempts. Run fixes with disjoint files
 through the subagent queue. Run fixes that share a file in sequence, with a separate fixer for
 each fix. Review the finished fixer's diff before dispatching another fixer that touches those
 files. Use the canonical red then green regression proof for every fix that changes code,
-whatever its priority; a fix that cannot fail before it lands is parked, and a parked fix is
-declared beside the live proofs with `--parked-fix FIX-ID`. The proof of
+whatever its priority. A fix that cannot fail before it lands is reverted and its finding declared
+in L4's `parked`, or in a fix run ended with `pipeline end-fix --as blocked`. A fix parked after L4
+stays in `fixes` and is named beside the live proofs with `--parked-fix FIX-ID`. The proof of
 an `access-control` fix requests the real route as a user who must be refused, with a control test
 where the owner's same request succeeds, and `tautology verify` declares them with `--route`,
 `--intruder`, `--owner` and `--control`; without a route harness it reads UNPROVEN, never passed.

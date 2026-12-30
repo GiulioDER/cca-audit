@@ -150,6 +150,19 @@ _VERDICT_ORDER = (("confirmed", "CONFIRMED"), ("fp", "FALSE_POSITIVE"),
                   ("unverified", "DEFERRED"), ("stale", "STALE"))
 
 
+def fixes_output(root) -> str:
+    """An L4 file with one fix of app.py, FIX-0, FIX-1, ..., for each finding the open run planned."""
+    from cca_checks import pipeline_state
+
+    state = pipeline_state.load(root)
+    assert state is not None
+    plan = pipeline_state._stored_json(state, "L3", root)
+    planned = plan["to_fix"] if isinstance(plan, dict) else []
+    return write_output(root, [{"fix_id": f"FIX-{n}", "finding": f, "files": ["app.py"],
+                                "sibling_patterns": [], "sibling_reason": "one site"}
+                               for n, f in enumerate(planned)])
+
+
 def finding_id(i: int) -> str:
     return f"F-{i}"
 
@@ -303,8 +316,7 @@ def closed_parent(repo, *, run_id="parent", p2_deferred=0, p3=3, human=0, parked
                       output=plan_output(repo, to_fix=1, deferred=p2_deferred), root=repo)
     app = pathlib.Path(repo) / "app.py"
     app.write_text(app.read_text(encoding="utf-8") + f"# fixed by {run_id}\n", encoding="utf-8")
-    l4 = [{"fix_id": "FIX-0", "finding": finding_id(1)}] if parked else None
-    run_record.record("L4", fixes=1, output=write_output(repo, l4), root=repo)
+    run_record.record("L4", fixes=1, output=fixes_output(repo), root=repo)
     run_record.record("L5", detail="green", root=repo)
     run_record.record("L5.4", detail="fix audit", source="tool", root=repo)
     run_record.record("L5.5", detail="all SAFE", root=repo)

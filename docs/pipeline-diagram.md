@@ -190,7 +190,7 @@ priority on a line the fix diff changed (or at a listed sibling site) goes back 
 anywhere else goes to the run's backlog, never into the loop. The loop is capped at 3 cycles
 per finding, counted by code; a finding at the cap has its fix reverted and stays in the queue as
 `parked`, and `/audit-fix continue` gives it one more cycle with a brief of its attempts. After that,
-or when a P3 reaches the cap in a deferred run, it goes to a human.
+or when a P3 reaches the cap or is declared parked in a deferred run, it goes to a human.
 `python -m cca_checks fixaudit record` records the layer only when every check holds.
 
 ### Step 5.5: Regression Diff (anti-regression) — STANDARD / DEEP

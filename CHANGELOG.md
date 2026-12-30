@@ -10,6 +10,22 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**`record L4` refuses to leave out a finding the plan holds.** A deferred run that planned three
+fixes could record one and close: the other two confirmed findings were then in no pool, no queue
+and no report. The same held for a `/cca-lite` run until its proofs, and for `L4 --fixes 0`. Now
+every finding of L3's `to_fix` has a fix in the L4 file or is declared parked there with a reason:
+`{"fixes": [...], "parked": [{"finding": "<id>", "reason": "<why it is not fixed>"}]}`. A declared
+finding is never counted as fixed. The run's summary lists it under `declared_parked`; from a LITE
+run it joins the pool `/audit-fix deferred` takes, with its reason and a full repair budget, and from
+a deferred run it waits for a person. So a LITE run that cannot fix a confirmed finding, a P1
+included, can now close and say so, where it could only be aborted. Outside LITE a fix that an
+earlier L4 of the run listed keeps its entry when it is reverted, as before, and a fix run still ends
+with `pipeline end-fix`. `pipeline close` refuses when the stored plan or L4 file is lost, and a run
+whose L4 an older version recorded reports what that file left out. `record L2.5` refuses to dismiss
+a declared finding as out of scope, because the first run confirmed it. Recording L3 again over fixes
+that are already made is refused as before, but no longer leaves the checkout on a new branch without
+them. Run `cca-audit install-opencode` again to get the new command.
+
 **On LITE no tool dismisses a finding any more.** A `/cca-lite` run dropped a finding as a false
 positive when the check the agent named found nothing at its line. A check finds only problems of its
 own kind, so one that had nothing to do with the finding could drop a real P1, and no later step of a
@@ -25,7 +41,7 @@ file were compared with nothing, so a fix could answer a finding that was UNCERT
 or passed on unverified, or one that does not exist. A LITE run has no architect to notice, so it
 could close with that fix in it. The ids are now compared with the verdicts L2.5 stored, and the refusal
 names each wrong one and its verdict. When those verdicts are lost, `record L4` refuses as well, and
-says to undo the run's edits, abort the run and start again. An L4 without fixes is recorded as before.
+says to undo the run's edits, abort the run and start again.
 
 **`record L6` and `pipeline close` refuse when the verdicts of L2.5 they need are lost.** When the
 stored `runs/<run_id>/L2.5.json` was missing or unreadable, or had lost a verdict, after L2.5 was

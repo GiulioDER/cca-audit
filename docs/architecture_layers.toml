@@ -49,7 +49,7 @@ name = "Run state"
 holds = "what an audit run has recorded, and what outlives it"
 modules = [
     "checkpoint_gate", "deferred", "deferred_offer", "false_positives", "landing", "layer_checks",
-    "pipeline_state", "run_pause",
+    "pipeline_state", "plan_answer", "run_pause",
 ]
 
 [[layer]]

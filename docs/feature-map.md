@@ -112,7 +112,7 @@ and [opencode.md](opencode.md) says what the LITE tier owes.
 | `L2.5` | verify findings | `run_record`, `layer_checks`, `false_positives`, `checkpoint_gate`, `layer_outputs` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py`, `tests/test_fp_pipeline.py` via `run_record`, `tests/test_layer_outputs.py` |
 | `L2.6` | the auditor scorecard, STANDARD and DEEP | `plugin.tools.cca_scorecard`, `plugin.hooks.cca_gate_core` | `cca_checks/plugin/commands/audit-fix.md` | `cca_checks/plugin/tools/test_cca_scorecard.py`, `tests/test_gate_core.py` |
 | `L3` | the fix plan: P1 and P2 queued for a fix run each, P3 deferred | `run_record`, `layer_checks`, `fix_queue`, `deferred` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py`, `tests/test_lite_tier.py`, `tests/test_fix_queue.py`, `tests/test_deferred.py` |
-| `L4` | implement the fix: one finding in a fix run, the P3 findings together in a deferred run | `run_record`, `fix_runs` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py`, `tests/test_fix_runs.py` |
+| `L4` | implement the fix: one finding in a fix run, the P3 findings together in a deferred run; a planned finding is fixed or declared parked | `run_record`, `fix_runs`, `layer_checks`, `plan_answer` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py`, `tests/test_fix_runs.py`, `tests/test_l4_plan.py` |
 | `L5` | re-verify | `run_record`, `plugin.hooks.cca_gate_core` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py`, `tests/test_gate_core.py` |
 | `L5.4` | the fix audit | `fixaudit`, `fixaudit_record` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_fixaudit_checks.py`, `tests/test_fixaudit_record.py` |
 | `L5.5` | the regression diff, STANDARD and DEEP | `plugin.hooks.cca_pipeline_guard`, `plugin.hooks.cca_gate_core` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_guard.py` |
@@ -248,6 +248,7 @@ Every module of `cca_checks`, in alphabetical order. The layer is the one
 | `owed_proofs` | Run steps | which proofs the open run still owes before L5.6 is recorded | `tests/test_code_fix_proofs.py` via `plugin.tools.cca_tautology_check` |
 | `pipeline_cli` | Command lines | the `pipeline` commands | `tests/test_pipeline_cli.py` via `__main__` |
 | `pipeline_state` | Run state | the state of a run: what is recorded, owed and stale | `tests/test_pipeline_state.py` |
+| `plan_answer` | Run state | whether L4 fixes or declares parked each finding L3 planned | `tests/test_l4_plan.py` |
 | `plugin` | Command lines | the installers' public names | `tests/test_plugin_install.py` |
 | `plugin.cli` | Command lines | the `cca-audit` commands | `tests/test_plugin_cli.py` |
 | `plugin.hooks.cca_gate_core` | Standalone | the rules both hooks and `pipeline_state` share | `tests/test_gate_core.py` |

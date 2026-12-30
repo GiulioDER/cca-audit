@@ -862,7 +862,7 @@ def _verify_no_proofs(a: argparse.Namespace) -> int:
         return 2
     if a.parked < 0 or a.parked > planned:
         print(f"cannot record L5.6: --parked {a.parked} is not a count of parked P1s; "
-              f"the ledger holds {planned} CONFIRMED P1 finding(s) for this run",
+              f"this run has {planned} CONFIRMED P1 finding(s) to prove",
               file=sys.stderr)
         return 2
     if planned > a.parked:
