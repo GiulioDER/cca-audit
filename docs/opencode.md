@@ -95,7 +95,7 @@ The command asks for a narrower scope past 400 changed lines or 8 files.
 
 | Layer | On LITE |
 |---|---|
-| L1, L2 | the agent's findings, recorded with the schema `/audit-fix` uses |
+| L1, L2 | the agent's findings, recorded with the schema `/audit-fix` uses; `record L2` refuses a `path-containment` finding, which needs STANDARD or DEEP |
 | L2.5 | each CONFIRMED row names the `check` claim or `repro` test that confirmed it in `settled_by`; `record L2.5` runs that tool again and refuses a row it does not confirm again, or that names none. FALSE_POSITIVE and DUPLICATE are refused. A finding no tool confirmed is UNCERTAIN (P1) or DEFERRED (P2, P3) |
 | L2.6, L5.5 | not owed: there is no auditor ledger and no regression reviewer |
 | L3 | only CONFIRMED findings are planned |

@@ -72,7 +72,11 @@ identity-mismatch, data-integrity, numeric, logic-error, input-validation, error
 resource-leak, performance, config-drift, packaging-deploy, test-weakness, doc-drift,
 duplication, maintainability. Use a STANDARD or DEEP audit for identity-independent filesystem
 namespace or root policy findings. Their `path-containment` proof needs independent architect
-review. File requests governed by caller permissions are `access-control`.
+review. File requests governed by caller permissions are `access-control`. `record L2` refuses
+`path-containment` here: never relabel or drop such a finding to pass. Run
+`python -m cca_checks pipeline abort --reason "<its id and file:line>"`, report every finding you
+have, say that this one needs `/audit-fix deep` with the same arguments (`/audit-fix hunt <path>`,
+with `no-fix` if it was given, for code the diff does not touch), then stop.
 
 Then record both layers (N is the number of findings):
 
