@@ -703,7 +703,8 @@ Re-map each auditor `priority` to the canonical framework (auditors propose; orc
 Output table: `| ID | Finding | Auditors | Severity | P | high-stakes? | File:line |`
 
 **The L2 file** is a JSON array of the consolidated finding objects (Findings Schema), one per
-unique finding, each with its `id`, a `priority` and a `defect_class`. `record` refuses a file whose
+unique finding, each with its `id`, a `priority`, a `defect_class`, a `file` and a `line` (0 for the
+whole file). `record` refuses a file whose
 length is not `--unique`, and a finding whose `defect_class` is not in § Defect classes. A later deferred pass reads findings back from this file by id.
 
 **→ Record.**
@@ -2075,7 +2076,8 @@ An aborted deferred run takes nothing.
 `.claude/audits/out/L1.json` as Findings Schema objects. Each item carries
 `"source": "commit-message"`, a unique id `DEF-<n>`, `auditor` and `category` set to `"unknown"`
 when the line does not give them, a `defect_class` chosen from the line by § Defect classes
-(`other`, with the reason, when the line cannot tell), and a `priority` (P3 unless the line says P2). Start with
+(`other`, with the reason, when the line cannot tell), `file` `.` and `line` 0 when the line names no
+place, and a `priority` (P3 unless the line says P2). Start with
 `--from commit:<sha>`. The scope check of D.4 cannot run then; say so in the report and in the
 commit message (the `Source:` line of D.8).
 

@@ -10,6 +10,10 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**`record L2` refuses a finding that names no place.** A finding without a `file` or a `line` was
+accepted, and a later step could end in a traceback: L2.5 on LITE, or every start of its fix run. The
+refusal says what the two fields hold. `line` 0 means the whole file.
+
 **A finding checkpoint can be saved again after L2.5 is recorded.** Recording L2 again makes every
 checkpoint stale and L2.5 owed, but `pipeline checkpoint` refused to renew them, so the run could
 only be aborted. A checkpoint's evidence can now also be corrected after L2.5. The refusal of
