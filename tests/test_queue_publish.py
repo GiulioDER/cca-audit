@@ -9,6 +9,7 @@ from conftest import _git as git
 from test_fix_runs import commit_fix, entry, start_fix
 from test_queue_base import (
     audit,
+    audited_after_a_rewrite,
     develop,
     fixed,
     github,
@@ -262,13 +263,40 @@ def test_a_committed_fix_that_may_be_published_still_is(repo, develop, held):
     assert entry(repo)["status"] == "committed"
 
 
-def test_a_committed_fix_whose_base_was_rewritten_away_is_refused_for_that(repo, origin):
-    """Red 2026-12-30: with `_refuse_rewritten` not called in `refuse_unpublishable`, the message said
-    that master held commits origin's lacks; with no refusal in `queue_steps._check`, git refused
-    to merge unrelated histories.
+def test_a_fix_on_a_commit_the_default_branch_lost_before_the_audit_is_pushed(repo, origin):
+    """The start allows it, so a refusal here would send the user round from audit to audit.
+
+    Red 2026-12-30: with `_refuse_rewritten` called for every landing in `refuse_unpublishable`, the
+    check was refused.
     """
+    audited_after_a_rewrite(repo, origin)
+    fixed(repo)
+    pulls = json.dumps([{"number": 9, "isCrossRepository": False}])
+    found = queue_steps.check(repo, "F-1", untested="none here", run=lambda args: pulls)
+    assert found["commands"][0] == "git push origin same"
+
+
+@pytest.mark.parametrize("branch, kind", [
+    ("master", "pr"), ("feature", "pr"), ("master", "commit")])
+def test_a_committed_fix_whose_base_was_rewritten_away_is_refused_for_that(
+        repo, origin, branch, kind):
+    """`branch` was checked out at the audit, at a commit the default branch held. A clone that took
+    another branch for the default stored the landing `commit` on master.
+
+    Red 2026-12-30: against f15c263, and with the landing `pr` left out of the condition for
+    `_refuse_rewritten` in `refuse_unpublishable`, the feature case DID NOT RAISE. Against f15c263,
+    with the default branch left out of that condition, and with the call after the next refusal,
+    the last case was told to push under another name. With no call, the first was told that master
+    held commits origin's lacks; with no refusal in `queue_steps._check`, it DID NOT RAISE.
+    """
+    if branch != "master":
+        git(repo, "switch", "-qc", branch)
     audit(repo)
     fixed(repo)
-    origin.rewrite()
+    queue = fix_queue.required(repo, "audit")
+    assert (queue["landing"], queue["start_branch"]) == ("pr", branch)
+    fix_queue.update(repo, "audit", landing=kind)
+    git(origin.clone, "reset", "-q", "--hard", "HEAD~1")
+    origin.commit("third.py", "z = 1\n")
     with pytest.raises(ps.RecordRefused, match="its history was rewritten"):
         check(repo)

@@ -209,7 +209,8 @@ no-pr` when a fix is committed already.
 For a queue that publishes, `pipeline queue check` also refuses fixes that are commits on the audited
 branch when that branch is `origin`'s default branch, because the push would put them there without a
 pull request. Publish nothing, or push the branch under another name, which carries every commit on it
-that `origin` lacks, and open the pull request yourself; the refusal names the commands.
+that `origin` lacks, and open the pull request yourself; the refusal names the commands, unless it is
+for a rewrite (below).
 
 When the fixes were given branches of their own at an earlier start, and the default branch does not
 hold the audited commit, git's log of that branch in this clone decides:
@@ -219,6 +220,10 @@ hold the audited commit, git's log of that branch in this clone decides:
 - The log does not show that: the fix starts from the queue's `base`, the commit that was checked out
   when the landing was decided, and a note says that its branch also carries the commits the default
   branch lacks. A queue that publishes is refused instead in the second case above.
+
+For a queue that publishes, `pipeline queue check` also refuses a fix when, by that log, the default
+branch once held the commit the fix started from and no longer does. For fixes that are commits on the
+audited branch, it checks this only when that branch is the default one.
 
 The start that decides the landing is refused as rewritten when, by that log, `origin`'s default
 branch held the commit checked out now at some time since the audit started (for an audit closed by

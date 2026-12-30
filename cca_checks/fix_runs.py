@@ -149,9 +149,15 @@ def refuse_unpublishable(root, queue: dict, commit: str, fetched: landing.Fetche
 
     Refused too are fixes that are commits on the default branch itself: the clone took another
     branch for the default when that landing was decided, or the default branch has changed since.
+
+    Refused as rewritten is a `commit` that the default branch once held and no longer does, but not
+    for fixes that are commits on a feature branch: the default branch may have lost it before the
+    audit, which `_decide` allows.
     """
     _refuse_unknown_default(root, fetched)
     branch, run_id = queue["start_branch"], queue["run_id"]
+    if queue["landing"] == "pr" or landing.is_origins_default(root, branch):
+        _refuse_rewritten(root, run_id, commit)
     if queue["landing"] == "commit" and landing.is_origins_default(root, branch):
         raise ps.RecordRefused(
             f"{branch} is origin's default branch and the fixes are commits on it, so a push would "
@@ -163,7 +169,6 @@ def refuse_unpublishable(root, queue: dict, commit: str, fetched: landing.Fetche
     if landing.is_ancestor(root, commit, str(landing.default_tip(root))) \
             or branch is not None and not landing.is_origins_default(root, branch):
         return
-    _refuse_rewritten(root, run_id, commit)
     target = f"origin's {branch}" if branch else "the default branch"
     raise ps.RecordRefused(
         f"{branch or 'a detached HEAD'} was checked out when it was decided where the fixes "

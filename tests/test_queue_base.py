@@ -486,12 +486,8 @@ def test_a_rewrite_something_else_fetched_first_is_refused_all_the_same(repo, or
             start_fix(repo)
 
 
-def test_a_commit_the_default_branch_lost_before_the_audit_is_a_branchs_own(repo, origin):
-    """What the refusal of a rewrite asks for, another audit, must not be refused again.
-
-    Red 2026-12-30: with every entry of the log counted, whatever its time, the start was refused;
-    without `started_utc` in the summary, KeyError here.
-    """
+def audited_after_a_rewrite(repo, origin) -> None:
+    """A closed audit, on the branch `same`, of a commit the default branch lost before it."""
     git(repo, "switch", "-qc", "same")
     origin.rewrite()
     git(repo, "fetch", "-q", "origin")
@@ -500,6 +496,15 @@ def test_a_commit_the_default_branch_lost_before_the_audit_is_a_branchs_own(repo
     told = json.loads(summary.read_bytes())
     assert "2020" < told["started_utc"] <= told["completed_utc"]
     summary.write_text(json.dumps({**told, "started_utc": "2090-01-01T00:00:00Z"}), encoding="utf-8")
+
+
+def test_a_commit_the_default_branch_lost_before_the_audit_is_a_branchs_own(repo, origin):
+    """What the refusal of a rewrite asks for, another audit, must not be refused again.
+
+    Red 2026-12-30: with every entry of the log counted, whatever its time, the start was refused;
+    without `started_utc` in the summary, KeyError in `audited_after_a_rewrite`.
+    """
+    audited_after_a_rewrite(repo, origin)
     start_fix(repo)
     assert fix_queue.required(repo, "audit")["landing"] == "commit"
 
