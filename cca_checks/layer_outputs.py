@@ -93,6 +93,21 @@ def l2_defect_classes(data: list, tier: str | None = None) -> None:
             )
 
 
+def l2_places(data: list) -> None:
+    """Every L2 finding names its place, which later layers read.
+
+    Checked when L2 is recorded, like `l2_defect_classes` and for the same reason.
+    """
+    for row in data:
+        file, line = row.get("file"), row.get("line")
+        if (not isinstance(file, str) or not file.strip()
+                or not isinstance(line, int) or isinstance(line, bool) or line < 0):
+            raise ShapeError(
+                f'L2 finding {row["id"]} needs "file", a path, and "line", an integer of 0 or '
+                'more (0 for the whole file)'
+            )
+
+
 def l25_verdicts(data, counts: dict, l2_ids) -> dict[str, str]:
     """One verdict per L2 finding, tallying exactly to the recorded counts (id to verdict)."""
     if not isinstance(data, list):
@@ -163,7 +178,7 @@ def l4_fixes(data) -> list[dict]:
     Two shapes reach here. The canonical one is a JSON array of entries carrying `fix_id` and
     `finding` (or `finding_id`). Runs on 2026-10-21 to 2026-10-27, from both clients, stored an
     object instead: `{"fixes": [...]}`, whose entries are canonical or `{"id": "FIX-1",
-    "findings": [...]}`, beside keys such as `parked` or `not_fixed` that hold no applied fix.
+    "findings": [...]}`, beside keys such as `parked` (`l4_parked`) that hold no applied fix.
     The ledger reader iterated that object as a list, found no entries, and every such run's
     fixes were lost as "no ledger rows could be built". Both shapes are read here, the second
     expanded to one entry per finding; anything else is refused, so it is refused at record time.
@@ -197,6 +212,18 @@ def l4_fixes(data) -> list[dict]:
                              '"findings" or "finding_ids")')
         out.append({**entry, "fix_id": fix_id} if fix_id is not None else entry)
     return out
+
+
+def l4_parked(data) -> dict[str, str]:
+    """The planned findings an L4 file declares parked instead of fixed, each with its reason."""
+    rows = data.get("parked", []) if isinstance(data, dict) else []
+    if not isinstance(rows, list) or not all(
+            isinstance(r, dict) and all(isinstance(r.get(k), str) and r[k].strip()
+                                        for k in ("finding", "reason")) for r in rows) \
+            or len({r["finding"] for r in rows}) != len(rows):
+        raise ShapeError('L4\'s "parked" must be an array of {"finding": "<id>", "reason": "<why '
+                         'it is not fixed>"} objects, neither value blank and each finding once')
+    return {r["finding"]: r["reason"].strip() for r in rows}
 
 
 FA_VERDICTS = ("CONFIRMED", "FALSE_POSITIVE", "UNCERTAIN", "RESOLVED", "OUT_OF_SCOPE")

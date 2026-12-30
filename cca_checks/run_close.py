@@ -10,7 +10,15 @@ import os
 import pathlib
 import sys
 
-from . import deferred, false_positives, fix_queue, fix_runs, layer_outputs, run_brief
+from . import (
+    deferred,
+    false_positives,
+    fix_queue,
+    fix_runs,
+    layer_outputs,
+    plan_answer,
+    run_brief,
+)
 from . import pipeline_state as ps
 from .pipeline_state import PipelineState, RecordRefused, core
 
@@ -75,6 +83,19 @@ def _pooled_verdicts(state: PipelineState, root) -> list[dict]:
     return [{"id": i, "verdict": verdict} for i, verdict in verdicts.items()]
 
 
+def _unfixed(state: PipelineState, root) -> dict[str, str]:
+    """The planned findings this run did not fix, each with its reason; refuses when a lost file
+    hides which they are."""
+    try:
+        return plan_answer.unfixed(state, root)
+    except layer_outputs.ShapeError as exc:
+        raise RecordRefused(
+            f"this run cannot be closed: {exc}, so which planned findings were fixed is unknown. "
+            "Record that layer again with the same file, then each later layer this run owes, and "
+            "close; if one of those records is refused, keep the fixes and end the run with "
+            '`python -m cca_checks pipeline abort --reason "<why>"`') from exc
+
+
 def _write_summary(state: PipelineState, root) -> None:
     """Write runs/<run_id>/summary.json: what a later deferred pass reads about this run.
 
@@ -85,8 +106,10 @@ def _write_summary(state: PipelineState, root) -> None:
 
     A finding parked at the repair cap joins the pool of a first run, with the attempts its fix
     made as `prior_attempts`, and no longer waits on a human. A deferred run is never offered
-    another pass, so what it parks still does. A fix run's stays in its queue.
+    another pass, so what it parks still does. A fix run's stays in its queue. A finding L4
+    declares parked goes the same two ways, with its reason in `declared_parked`.
     """
+    unfixed = _unfixed(state, root)
     pool = deferred.pool_ids(_pooled_verdicts(state, root),
                              ps._stored_json(state, "L3", root), no_fix=state.no_fix)
     parked: dict[str, list[dict]] = {}
@@ -97,6 +120,7 @@ def _write_summary(state: PipelineState, root) -> None:
                 root, state.run_id, pool, layer_outputs.l4_fixes(l4) if l4 is not None else [])
         except ValueError as exc:
             raise RecordRefused(str(exc)) from exc
+        pool = list(dict.fromkeys([*pool, *unfixed]))
     summary = {
         "schema": deferred.SUMMARY_SCHEMA, "run_id": state.run_id, "tier": state.tier,
         "mode": state.mode, "no_fix": state.no_fix, "base_commit": state.base_commit,
@@ -105,8 +129,10 @@ def _write_summary(state: PipelineState, root) -> None:
         "started_utc": state.started_utc, "completed_utc": core.now(),
         "pool": pool,
         "prior_attempts": parked,
+        "declared_parked": unfixed,
         "human_pending": (ps._layer_count(state, "L2.5", "uncertain") or 0)
-        + (deferred.parked_count(root, state.run_id) if state.mode == "DEFERRED" else 0)
+        + (deferred.parked_count(root, state.run_id) + len(unfixed)
+           if state.mode == "DEFERRED" else 0)
         + len(false_positives.disputed_fps(state, root)),
         # False positives the L6 architect rejected: reported as disputed, UNCERTAIN → human.
         "disputed_fp": false_positives.disputed_fps(state, root),
@@ -153,9 +179,10 @@ def _write_queue(state: PipelineState, root) -> None:
     rows = {r["id"]: r for r in ps._stored_l2(state, root)}
     summaries, _ = deferred.load_summaries(root)
     parent = next((s for s in summaries if s["run_id"] == state.parent), {})
-    prior = parent.get("prior_attempts", {})
+    prior, said = parent.get("prior_attempts", {}), parent.get("declared_parked", {})
     fix_queue.create(
-        root, state.run_id, [{**rows[i], "prior_attempts": prior.get(i)} for i in queued],
+        root, state.run_id, [{**rows[i], "prior_attempts": prior.get(i),
+                              "parked_reason": said.get(i)} for i in queued],
         no_pr=state.no_pr, owner_session=state.owner_session, audited=state.start_commit,
         batch=batch, landing=state.landing)
 
@@ -183,7 +210,8 @@ def close(root: str | pathlib.Path = ".") -> pathlib.Path | None:
             + ". Finish it, or retire it with `python -m cca_checks pipeline abort --reason`."
         )
     if not state.legacy:
-        _pooled_verdicts(state, root)  # refuses before the queue is written
+        _pooled_verdicts(state, root)  # both refuse before the queue is written
+        _unfixed(state, root)
         if ps._queues(state):
             _write_queue(state, root)
         _write_summary(state, root)

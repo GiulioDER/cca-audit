@@ -10,7 +10,7 @@ import argparse
 import json
 import pathlib
 
-from . import checkpoint_gate, deferred, false_positives, layer_outputs, settle
+from . import checkpoint_gate, deferred, false_positives, layer_outputs, plan_answer, settle
 from . import pipeline_state as ps
 from .pipeline_state import PipelineState, RecordRefused, core
 
@@ -18,6 +18,13 @@ _NO_DEFERRAL = (
     "a DEFERRED or FIX run cannot defer: its findings are the ones left to it, so each is "
     "verified and "
     "then fixed, or left UNCERTAIN for a human"
+)
+
+_NO_FIX_PLAN = (
+    "L3 is refused: this run was opened with `--no-fix`, so it plans no fix. The next step is "
+    "`python -m cca_checks pipeline close`, which names anything that still keeps the run open. "
+    "Once it is closed, every finding L2.5 left CONFIRMED or DEFERRED is in the pool that "
+    "`/audit-fix deferred` can take"
 )
 
 #: Ledger verdict to the L2.5 count it tallies against. DEFERRED is absent on purpose: a
@@ -135,6 +142,16 @@ def _check_fp_reasons(state: PipelineState, root) -> None:
             "has no diff to be out of; check whether each is known upstream instead (Step 2.5, "
             "criterion b′)"
         )
+    summary = next((s for s in deferred.load_summaries(root)[0] if s["run_id"] == origin), {})
+    held = [i for i in scoped if i in (summary.get("declared_parked") or {})]
+    if held:
+        raise RecordRefused(
+            f"FALSE_POSITIVE row(s) {', '.join(held)} give fp_reason out_of_scope, but run "
+            f"{origin} confirmed each of them and left it unfixed, so it is in scope. Another row "
+            "cannot repair this: end the run with `python -m cca_checks pipeline abort --reason "
+            "\"<why>\"` and start again (a fix run with `/audit-fix continue`), and judge them by "
+            "the other criteria (§ Second Pass, D.4)"
+        )
 
 
 def _check_l25_counts(state: PipelineState, counts: dict, root) -> None:
@@ -171,6 +188,8 @@ def _check_l25_counts(state: PipelineState, counts: dict, root) -> None:
 
 
 def _check_l3_counts(state: PipelineState, counts: dict) -> None:
+    if state.no_fix:
+        raise RecordRefused(_NO_FIX_PLAN)
     layer = "L3"
     to_fix = _need(counts, "to_fix", layer)
     # `n_deferred`, not `deferred`: that name is kept free for the deferred-pass module
@@ -304,10 +323,12 @@ def _check_queue_priorities(plan: dict[str, list[str]], priority: dict[str, str]
             f"L3 queues {', '.join(queued)}; only a P1 or P2 gets a fix run of its own")
 
 
-def _check_l4_confirmed(state: PipelineState, fixes: list[dict], root) -> None:
-    """Refuse an L4 that answers a finding L2.5 did not confirm; `[]` needs no verdict."""
+def _check_l4(state: PipelineState, value, fixes: list[dict], root) -> None:
+    """Refuse an L4 that answers a finding L2.5 did not confirm, or that does not answer L3's plan
+    (`plan_answer`). An empty one over an empty plan needs no verdict."""
     answered = sorted({f["finding"] for f in fixes})
-    if not answered:
+    unplanned = state.mode != "FIX" and not ps._layer_count(state, "L3", "to_fix")
+    if unplanned and not answered and not layer_outputs.l4_parked(value):
         return
     verdicts = false_positives.stored_verdicts(
         state, root, "L4 cannot be recorded",
@@ -326,11 +347,13 @@ def _check_l4_confirmed(state: PipelineState, fixes: list[dict], root) -> None:
                        f'end-fix --as {kind} --reason "<why>"` and close it')
         raise layer_outputs.ShapeError(
             f"L4 answers {', '.join(wrong)}, but a fix answers a finding L2.5 CONFIRMED; {way_out}")
+    plan_answer.check(state, value, fixes, verdicts, root)
 
 
 def _check_shape(layer: str, state: PipelineState, counts: dict, data: bytes, root) -> None:
     """Refuse an L2, L2.5 or L3 file that disagrees with its counts or with the earlier files,
-    and an L4 file the ledger could not read back or that answers a finding L2.5 did not confirm.
+    and an L4 file the ledger could not read back, that answers a finding L2.5 did not confirm, or
+    that leaves out a finding L3 planned without declaring it parked.
 
     Also the one place a deferral is held to its priority: a P1 is never passed on
     unverified (L2.5) or left unfixed (L3), a P2 may only be DEFERRED on FAST, the tier
@@ -344,6 +367,7 @@ def _check_shape(layer: str, state: PipelineState, counts: dict, data: bytes, ro
         if layer == "L2":
             findings = layer_outputs.l2_findings(value, counts["unique"])
             layer_outputs.l2_defect_classes(findings, state.tier)
+            layer_outputs.l2_places(findings)
             if state.mode == "DEFERRED" and not (state.parent or "").startswith("commit:"):
                 _held_to_pool(state, findings, root)
         elif layer == "L2.5":
@@ -388,7 +412,7 @@ def _check_shape(layer: str, state: PipelineState, counts: dict, data: bytes, ro
                 raise layer_outputs.ShapeError(
                     f"L4 answers {', '.join(others)}, but this run fixes {state.finding} only; "
                     "another finding is fixed in a run of its own")
-            _check_l4_confirmed(state, fixes, root)
+            _check_l4(state, value, fixes, root)
     except layer_outputs.ShapeError as exc:
         raise RecordRefused(str(exc)) from exc
 

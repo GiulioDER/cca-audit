@@ -66,9 +66,10 @@ here import it and change a run through it, one per thing a run does:
 |---|---|---|
 | `pipeline_state` | the state file, the work files, the ledger rows, the pinned trees, and what is owed | 4 |
 | `run_pause` | pause and resume | 4 |
-| `checkpoint_gate` | the finding checks saved between L2 and L2.5 | 4 |
+| `checkpoint_gate` | the finding checks saved once L2 is recorded, and their gate at L2.5 | 4 |
 | `false_positives` | what a run may say about a false positive, at L2.5 and at L6 | 4 |
 | `layer_checks` | what a layer's counts and its work file must agree with | 4 |
+| `plan_answer` | whether L4 fixes or declares parked each finding L3 planned | 4 |
 | `deferred_offer` | what a closed run deferred, and whether a second pass is offered | 4 |
 | `run_brief` | the prior bugs brief: its gate at L1 and what the auditors were given | 5 |
 | `run_start` | opening a run | 5 |

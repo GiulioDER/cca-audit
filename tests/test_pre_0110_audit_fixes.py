@@ -33,7 +33,7 @@ import subprocess
 import sys
 
 import pytest
-from conftest import batch_run, load_hook, tree_of, write_output
+from conftest import batch_run, fixes_output, load_hook, tree_of, write_output
 
 from cca_checks import pipeline_state as ps
 from cca_checks import run_record, run_start
@@ -93,7 +93,8 @@ def _findings(n, **priority):
     for i in range(1, n + 1):
         level = priority.get(f"U{i:02d}", "P2")
         rows.append({"id": f"U{i:02d}", "priority": level,
-                     "defect_class": "maintainability" if level == "P3" else "logic-error"})
+                     "defect_class": "maintainability" if level == "P3" else "logic-error",
+                     "file": "app.py", "line": 1})
     return rows
 
 
@@ -300,8 +301,9 @@ def _run_to_l5(repo, *, p1_confirmed: bool, to_fix: int, ledger_priority: str | 
     batch_run(repo)
     run_record.record("L3", counts={"to_fix": to_fix, "deferred": 1 - to_fix},
                       output=write_output(repo, _plan(["U01"][:to_fix], ["U01"][to_fix:])), root=repo)
-    (repo / "app.py").write_text("x = 2\n", encoding="utf-8")
-    run_record.record("L4", fixes=1, output=write_output(repo), root=repo)
+    # Only a comment changes, so no fix owes a proof of its own and the P1 count alone decides.
+    (repo / "app.py").write_text("x = 1  # fixed\n", encoding="utf-8")
+    run_record.record("L4", fixes=1, output=fixes_output(repo), root=repo)
     run_record.record("L5", root=repo)
     run_record.record("L5.4", source="tool", root=repo)
 

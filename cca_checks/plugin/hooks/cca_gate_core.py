@@ -578,7 +578,7 @@ def _fixes_planned(state: dict) -> bool:
 
     Whatever L4 later reports: an `L4 --fixes 0` used to cancel the plan, so L5 to L5.6
     dropped out and L6 followed L4 directly. A plan whose fixes were all parked still
-    passes through L5.6, where `--no-proofs --parked` accounts for them.
+    passes through L5.6, where `--no-proofs` accounts for them.
     """
     plan = _layers(state).get("L3")
     if not isinstance(plan, dict):

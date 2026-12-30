@@ -10,6 +10,37 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**`record L2` refuses a finding that names no place.** A finding without a `file` or a `line` was
+accepted, and a later step could end in a traceback: L2.5 on LITE, or every start of its fix run. The
+refusal says what the two fields hold. `line` 0 means the whole file.
+
+**A finding checkpoint can be saved again after L2.5 is recorded.** Recording L2 again makes every
+checkpoint stale and L2.5 owed, but `pipeline checkpoint` refused to renew them, so the run could
+only be aborted. A checkpoint's evidence can now also be corrected after L2.5. The refusal of
+`record L2.5` says how to renew a stale checkpoint.
+
+**`record L3` is refused in a `no-fix` run.** Such a run closes after L2.5 (L2.6 on STANDARD and
+DEEP) and leaves its CONFIRMED and DEFERRED findings to a later deferred pass, but it accepted a fix
+plan. When the plan had a queue, `pipeline close` opened a fix queue for a run that was told not to
+fix. The same finding was also in the pool of the deferred pass, so it could be fixed a second time
+while the first fix waited to be merged. The refusal names `pipeline close` as the next step.
+
+**`record L4` refuses to leave out a finding the plan holds.** A deferred run that planned three
+fixes could record one and close: the other two confirmed findings were then in no pool, no queue
+and no report. The same held for a `/cca-lite` run until its proofs, and for `L4 --fixes 0`. Now
+every finding of L3's `to_fix` has a fix in the L4 file or is declared parked there with a reason:
+`{"fixes": [...], "parked": [{"finding": "<id>", "reason": "<why it is not fixed>"}]}`. A declared
+finding is never counted as fixed. The run's summary lists it under `declared_parked`; from a LITE
+run it joins the pool `/audit-fix deferred` takes, with its reason and a full repair budget, and from
+a deferred run it waits for a person. So a LITE run that cannot fix a confirmed finding, a P1
+included, can now close and say so, where it could only be aborted. Outside LITE a fix that an
+earlier L4 of the run listed keeps its entry when it is reverted, as before, and a fix run still ends
+with `pipeline end-fix`. `pipeline close` refuses when the stored plan or L4 file is lost, and a run
+whose L4 an older version recorded reports what that file left out. `record L2.5` refuses to dismiss
+a declared finding as out of scope, because the first run confirmed it. Recording L3 again over fixes
+that are already made is refused as before, but no longer leaves the checkout on a new branch without
+them. Run `cca-audit install-opencode` again to get the new command.
+
 **Where the fixes of a queue land is decided after `origin` is fetched.** The first fix of a queue
 decided it before the fetch, and a deferred run without one. A clone that did not know its default
 branch, or fetched only another one, could give each fix of a feature branch a branch and a pull
@@ -58,7 +89,8 @@ is used, with a note; when it has none, the update is refused.
 waiting without a limit. It now ends as any failed fetch does: a note, and the last known state. During
 that fetch git does not ask for a username or password on the terminal, and Git Credential Manager is
 told not to ask either. Another credential helper, an askpass program or `ssh` may still ask; the
-fetch is ended at the limit all the same.
+fetch is ended at the limit all the same. When that fetch has failed, `gh` gets 30 seconds instead
+of 60 to say whether you may push, because the clients cut a command off after two minutes.
 
 **The `queue stop` and `queue resume` commands that `pipeline start` prints name their queue** with
 `--run`, so they act on the queue the message is about.
@@ -78,7 +110,7 @@ file were compared with nothing, so a fix could answer a finding that was UNCERT
 or passed on unverified, or one that does not exist. A LITE run has no architect to notice, so it
 could close with that fix in it. The ids are now compared with the verdicts L2.5 stored, and the refusal
 names each wrong one and its verdict. When those verdicts are lost, `record L4` refuses as well, and
-says to undo the run's edits, abort the run and start again. An L4 without fixes is recorded as before.
+says to undo the run's edits, abort the run and start again.
 
 **`record L6` and `pipeline close` refuse when the verdicts of L2.5 they need are lost.** When the
 stored `runs/<run_id>/L2.5.json` was missing or unreadable, or had lost a verdict, after L2.5 was

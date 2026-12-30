@@ -11,14 +11,19 @@ import json
 import shlex
 import sys
 from dataclasses import asdict
+from functools import partial
 
 from . import deferred, fix_queue, landing, layer_outputs
 from . import pipeline_state as ps
+from .bugs.github import gh
 
 #: The layers an audit run settles once for all its findings.
 CARRIED = ("L0.4", "L1", "L2", "L2.6", "L3")
 #: How a fix run may end without a fix; each is the status its finding takes in the queue.
 ENDS = ("parked", "blocked", "dropped")
+#: Seconds for `gh` when the fetch before it failed, perhaps only after `landing.FETCH_LIMIT_S`: the
+#: clients cut a shell command off after two minutes.
+GH_AFTER_FAILED_FETCH_S = 30
 _SHELL = set("();<>|&")
 _KEEP_LOCAL = ("`python -m cca_checks pipeline queue refresh --no-pr`, which does it for every "
                "queue that was not stopped")
@@ -187,7 +192,8 @@ def _decide(root, fetched: landing.Fetched, *, no_pr: bool, queue: dict | None =
     """
     if queue is not None and landing.knows_origins_default(root):
         _refuse_rewritten(root, queue["run_id"], landing.head(root), since=since)
-    where = landing.decide(root, no_pr=no_pr)
+    run = partial(gh, timeout=GH_AFTER_FAILED_FETCH_S) if fetched.note else None
+    where = landing.decide(root, no_pr=no_pr, run=run)
     if not where.local_only:
         _refuse_unknown_default(root, fetched)
     return where

@@ -253,11 +253,14 @@ flagged, record its block and leave it pending for review. If the flag cannot be
 unfinished checkpoints and report the interruption without assigning a cause to a finding.
 Start a fresh check for stale evidence before recording a new result.
 
-After all independent checks are saved, attempt `pipeline record L2.5`. It pauses if a required
-finding is blocked, or if a checkpoint is unfinished or stale, even if the combined verdict file
-is incomplete. Report the paused gate and affected IDs. A blocked finding may be recorded as
-`DEFERRED` only if the existing tier and mode allow it. Build the combined file from the exact
-completed checkpoint rows and follow the existing ledger and gate rules.
+After all independent checks are saved, attempt `pipeline record L2.5`. A first one pauses, and
+a later one is refused without a pause, if a required finding is blocked, or if a checkpoint is
+unfinished or stale, even if the combined verdict file is incomplete. Report the paused gate and
+affected IDs. A blocked finding may be recorded as `DEFERRED` only if the existing tier and mode
+allow it. Build the combined file from the exact completed checkpoint rows and follow the existing
+ledger and gate rules. When L2 is recorded again, every checkpoint is stale: check each finding
+again, starting with `pipeline checkpoint <id> --begin`, and record L2.5 again. A checkpoint
+saved after L2.5 changes nothing until L2.5 is recorded again.
 
 Keep verification independent:
 
@@ -285,8 +288,9 @@ and any applicable journal rows or prior attempts. Run fixes with disjoint files
 through the subagent queue. Run fixes that share a file in sequence, with a separate fixer for
 each fix. Review the finished fixer's diff before dispatching another fixer that touches those
 files. Use the canonical red then green regression proof for every fix that changes code,
-whatever its priority; a fix that cannot fail before it lands is parked, and a parked fix is
-declared beside the live proofs with `--parked-fix FIX-ID`. The proof of
+whatever its priority. A fix that cannot fail before it lands is reverted and its finding declared
+in L4's `parked`, or in a fix run ended with `pipeline end-fix --as blocked`. A fix parked after L4
+stays in `fixes` and is named beside the live proofs with `--parked-fix FIX-ID`. The proof of
 an `access-control` fix requests the real route as a user who must be refused, with a control test
 where the owner's same request succeeds, and `tautology verify` declares them with `--route`,
 `--intruder`, `--owner` and `--control`; without a route harness it reads UNPROVEN, never passed.

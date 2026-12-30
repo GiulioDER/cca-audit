@@ -9,6 +9,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 
 import pytest
 from conftest import _git as git
@@ -16,9 +17,12 @@ from test_fix_runs import closed_audit, commit_fix, entry, start_fix, through_l2
 
 from cca_checks import fix_queue, landing, queue_steps, run_close, run_start
 from cca_checks import pipeline_state as ps
+from cca_checks.bugs import github as bugs_github
 
 IDENTITY = ("-c", "user.name=t", "-c", "user.email=t@example.invalid")
 FILES = {"F-1": "app.py", "F-2": "other.py", "F-3": "app.py"}
+#: As it is before `repo` replaces it.
+MAY_PUSH = landing._may_push
 
 
 class Origin:
@@ -588,6 +592,34 @@ def test_a_fetch_that_never_answers_ends_as_a_failed_one(repo, origin, monkeypat
     said = capsys.readouterr().err
     assert "origin could not be fetched, so its last known state was used" in said
     assert "it did not answer within 1 s" in said
+
+
+@pytest.mark.parametrize("fetched, limit", [(True, 60), (False, 30)])
+def test_gh_gets_less_time_only_after_a_failed_fetch(repo, origin, monkeypatch, fetched, limit):
+    """A start waits for the fetch and then for `gh`. After a fetch that failed, perhaps only at its
+    limit, `gh` gets less time, because the clients cut a command off after two minutes. A `gh` that
+    is ended stores a landing that never publishes, so after a good fetch it keeps its full time.
+
+    Red 2026-12-30: against 404ba68 the limit after a failed fetch was 60, not 30; with the shorter
+    one passed after every fetch, the limit after a good one was 30, not 60.
+    """
+    audit(repo)
+    git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master")
+    if not fetched:
+        origin.bare.rename(origin.bare.with_name("gone.git"))
+    asked = []
+
+    def run(argv, **kwargs):
+        asked.append((argv[1:4], kwargs["timeout"]))
+        return subprocess.CompletedProcess(argv, 0, '{"viewerPermission": "WRITE"}', "")
+
+    monkeypatch.setattr(landing, "_may_push", MAY_PUSH)
+    monkeypatch.setattr(bugs_github, "resolve_tool", lambda name, cwd: name)
+    monkeypatch.setattr(bugs_github, "subprocess", types.SimpleNamespace(
+        run=run, TimeoutExpired=subprocess.TimeoutExpired))
+    start_fix(repo)
+    assert asked == [(["repo", "view", "owner/name"], limit)]
+    assert fix_queue.required(repo, "audit")["local_only"] is False
 
 
 def test_a_fetch_does_not_ask_for_a_password(repo, tmp_path_factory, monkeypatch):

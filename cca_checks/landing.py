@@ -138,6 +138,8 @@ def is_origins_default(root, branch: str | None) -> bool:
 
 
 def knows_origins_default(root) -> bool:
+    """Whether this clone has a ref to take for origin's default branch. Without a usable
+    `origin/HEAD` that is `origin/master`, or else `origin/main`, so it may be a guess."""
     return default_ref(pathlib.Path(root)) is not None
 
 

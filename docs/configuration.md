@@ -190,7 +190,9 @@ asked which branch is its default one, and this clone's `origin/HEAD` is set to 
 the clone has that branch. When `origin` cannot be fetched, or does not answer within 60 seconds,
 `pipeline start` prints a note and uses the last known state. For a queue that publishes, `pipeline
 queue check` fetches it too. When that fetch fails, it does the same, and any answer it then gives says
-so in its `note` as well.
+so in its `note` as well. After a failed fetch, a clone whose `origin/HEAD` is missing or unusable takes
+the `origin/master` it holds, or else its `origin/main`, for the default branch, even where `origin` uses
+another one.
 
 A queue that publishes is refused in two cases, because its push could carry commits that `origin` never
 had. Both are checked when a fix with a branch of its own starts, and again before `pipeline queue
@@ -220,7 +222,9 @@ When the fixes were given branches of their own at an earlier start, and the def
 hold the audited commit, git's log of that branch in this clone decides:
 
 - The log shows that the branch once held the commit, as after a rewrite of its history: the start is
-  refused, and the queue file stays as it was. End the queue and audit the code again.
+  refused, and the queue file stays as it was. In a shallow clone, run `git fetch --unshallow` and
+  start again. When the clone is not shallow, or the start is refused again, end the queue and audit
+  the code again.
 - The log does not show that: the fix starts from the queue's `base`, the commit that was checked out
   when the landing was decided, and a note says that its branch also carries the commits the default
   branch lacks. A queue that publishes is refused instead in the second case above.

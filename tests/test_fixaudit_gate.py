@@ -9,6 +9,7 @@ import pytest
 from conftest import (
     append_ledger,
     findings_output,
+    fixes_output,
     load_hook,
     plan_output,
     verdicts_output,
@@ -116,7 +117,7 @@ def test_recording_l3_again_keeps_the_first_prefix_tree(git_repo):
     _record_l3(git_repo)
     state = ps.load(git_repo)
     assert state.prefix_tree == first
-    run_record.record("L4", fixes=1, output=write_output(git_repo), root=git_repo)
+    run_record.record("L4", fixes=1, output=fixes_output(git_repo), root=git_repo)
     with pytest.raises(ValueError, match="after L4 at a different tree"):
         _record_l3(git_repo)
     state = ps.load(git_repo)
@@ -151,6 +152,7 @@ def test_close_removes_the_runs_refs(git_repo, monkeypatch):
     `''`: failed at the for-each-ref assertion (the prefix ref was left).
     """
     _through_l3(git_repo)
+    run_record.record("L4", fixes=1, output=fixes_output(git_repo), root=git_repo)
     # close's completeness rules are tested elsewhere; this test is about its cleanup only
     monkeypatch.setattr(ps, "outstanding", lambda *a, **k: [])
     run_close.close(root=git_repo)
@@ -202,7 +204,7 @@ def test_l55_cannot_be_recorded_before_l54_in_a_new_run(git_repo):
     """
     _through_l3(git_repo)
     (git_repo / "app.py").write_text("x = 2\n", encoding="utf-8")
-    run_record.record("L4", fixes=1, output=write_output(git_repo), root=git_repo)
+    run_record.record("L4", fixes=1, output=fixes_output(git_repo), root=git_repo)
     run_record.record("L5", detail="green", root=git_repo)
     with pytest.raises(ValueError, match=r"L5\.4"):
         run_record.record("L5.5", detail="all SAFE", root=git_repo)

@@ -296,10 +296,11 @@ def test_an_altered_verdict_is_refused(git_repo, monkeypatch):
         record_l4(git_repo, "F-1", "F-2")
 
 
-def test_an_l4_without_fixes_needs_no_verdict(git_repo, monkeypatch):
-    """Control, green before and after: `[]` is recorded whatever L2.5 says, its file lost
-    included."""
-    lite_run(git_repo, monkeypatch)
+def test_an_l4_without_fixes_needs_no_verdict(git_repo):
+    """Control, green before and after: over an empty plan `[]` is recorded whatever L2.5 says,
+    its file lost included."""
+    through_l26(git_repo, ["P2"], run_id="lite")
+    plan(git_repo, queue=["F-1"])
     stored_file(git_repo).unlink()
     state = run_record.record("L4", fixes=0, output=write_output(git_repo, []), root=git_repo)
     assert "L4" in state.layers

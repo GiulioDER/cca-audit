@@ -99,9 +99,9 @@ The command asks for a narrower scope past 400 changed lines or 8 files.
 | L2.5 | each CONFIRMED row names the `check` claim or `repro` test that confirmed it in `settled_by`; `record L2.5` runs that tool again and refuses a row it does not confirm again, or that names none. FALSE_POSITIVE and DUPLICATE are refused. A finding no tool confirmed is UNCERTAIN (P1) or DEFERRED (P2, P3) |
 | L2.6, L5.5 | not owed: there is no auditor ledger and no regression reviewer |
 | L3 | only CONFIRMED findings are planned |
-| L4, L5 | the fixes and their tests; `record L4` refuses a fix whose finding L2.5 did not confirm |
+| L4, L5 | the fixes and their tests; `record L4` refuses a fix whose finding L2.5 did not confirm, and a file that leaves out a planned finding without declaring it `parked` with a reason |
 | L5.4 | the deterministic fix audit (`fixaudit check` and `record`), as on FAST |
-| L5.6 | owed whenever the run fixes; `tautology verify --record` refuses until every planned fix, P2 included, has a RED proof |
+| L5.6 | owed whenever the run fixes; `tautology verify --record` refuses until every planned finding, P2 included, has a RED proof or is declared parked |
 | L6 | not owed: no architect. L2.5 takes no FALSE_POSITIVE, so there is none for an architect to accept |
 
 If a tool ran on a finding it did not confirm, the command asks the agent to keep its words in
@@ -118,6 +118,8 @@ root: the checkers resolve the findings' files against the working directory.
   P2 or P3 joins the pool `/audit-fix deferred` can take. That pass judges only code inside the diff
   against the run's base commit: a finding in unchanged code, which `files` can raise, it drops as
   out of scope.
+- No promise that a CONFIRMED P1 or P2 is fixed. One the agent could not fix is declared parked: the
+  report lists it with its reason, and it joins the same pool, where that scope check is skipped.
 - No proof that a CONFIRMED is the defect described. It says that the named check reported a problem
   of its kind at that line, or for `clock_leak` in the function around it, or that the named test
   failed; nothing checks that this is the problem the finding describes.
