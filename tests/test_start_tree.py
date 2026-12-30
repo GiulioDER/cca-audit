@@ -1,8 +1,9 @@
 """A fix is made after the plan for it is recorded: one made earlier would be in the tree every fix
 is measured from, so the fix audit would not see it.
 
-Red 2026-12-30 for each test that is no control: with `cca_checks/run_record.py` of commit 7a4bf0b the
-refusals ended in "DID NOT RAISE RecordRefused". Only the case `now` of
+Red 2026-12-30 for each test that is no control and records no red of its own: with
+`cca_checks/run_record.py` of commit 7a4bf0b the refusals ended in "DID NOT RAISE RecordRefused".
+Only the case `now` of
 `test_an_unknown_tree_is_never_taken_for_the_start` was refused there too, with another reason, and
 failed at "Regex pattern did not match". `test_a_file_outside_the_runs_directory_is_named` failed there
 too with `--no-relative` taken out of `_refuse_early_edits`: the refusal named no file.
@@ -10,6 +11,7 @@ too with `--no-relative` taken out of `_refuse_early_edits`: the refusal named n
 
 from __future__ import annotations
 
+import pathlib
 import re
 
 import pytest
@@ -28,6 +30,9 @@ from test_fix_runs import (
 
 from cca_checks import fixaudit, queue_steps, run_close, run_record, run_start
 from cca_checks import pipeline_state as ps
+
+FP_CHECK = (pathlib.Path(__file__).resolve().parents[1]
+            / "cca_checks/plugin/agents/cca-fp-check.md").read_text(encoding="utf-8")
 
 
 def owed_verdict(repo):
@@ -142,6 +147,24 @@ def test_a_deferred_run_does_not_judge_an_early_fix(git_repo):
     with pytest.raises(ps.RecordRefused, match="L2.5 cannot be recorded: app.py"):
         judge(git_repo)
     assert recorded(git_repo) == before
+
+
+def test_the_property_file_of_a_numeric_check_is_no_early_fix(git_repo):
+    """Invariant: the file fp-check is told to write for `numeric`, and to keep, does not refuse the
+    verdict it was written for.
+
+    Red 2026-12-30: with `cca-fp-check.md` of commit cf02b62, whose command names
+    `t_<ID>_props.py`, `judge` raised "RecordRefused: L2.5 cannot be recorded: t_F-1_props.py
+    changed since this run started".
+    """
+    command = re.search(r"cca_checks numeric --finding-id <ID> --test ([^\s`]+)", FP_CHECK)
+    assert command is not None
+    deferred_run(git_repo)
+    props = git_repo / command.group(1).replace("<ID>", "F-1")
+    props.parent.mkdir(parents=True, exist_ok=True)
+    props.write_text("def test_property(): pass\n", encoding="utf-8")
+    assert "L2.5" in judge(git_repo).layers
+    assert props.is_file()
 
 
 def test_a_file_outside_the_runs_directory_is_named(git_repo):

@@ -788,7 +788,9 @@ an empty list). A layer with nothing to do is recorded, never skipped.
 `{"id": "<finding id>", "verdict": "CONFIRMED|FALSE_POSITIVE|UNCERTAIN|DUPLICATE|DEFERRED|STALE|PRIOR_FP"}`,
 plus any evidence keys you keep (a `PRIOR_FP` adds the matcher's `record_id`; an `UNCERTAIN` that
 `fp-check` routed to the owner as real but unreachable today keeps its `"lane": "design"`, and the
-report lists it under the owner's decisions). `DEFERRED` marks a finding counted with
+report lists it under the owner's decisions). The row of a finding `numeric` confirmed must keep
+`source` and `evidence` word for word as `fp-check` returned them: the fix run builds its regression
+test from them. `DEFERRED` marks a finding counted with
 `--unverified`. `STALE`
 belongs to a deferred run (§ Second Pass) and is refused in any other. `record` refuses a file
 whose tally per verdict disagrees with the counts, or that names an id L2 did not record.
@@ -1098,6 +1100,9 @@ Rules:
 priority, P3 included, whenever its diff changes more than comments, docstrings or prose. A
 finding's priority says how bad the defect was, not whether its fix can break something:
 1. Write a test that REPRODUCES the bug and currently FAILS (red), next to the module's existing tests.
+   When `numeric` confirmed the finding, build that test from its L2.5 evidence: call the code with
+   the falsifying input and assert the violated relation. Import only what the project's own tests
+   can import, so not `cca_checks`, and not `hypothesis` unless the project has it.
 2. Implement the fix.
 3. Confirm the new test PASSES (green) and the baseline still passes.
 A fix that changes code and cannot fail before it lands (a refactor meant to change no behaviour)
