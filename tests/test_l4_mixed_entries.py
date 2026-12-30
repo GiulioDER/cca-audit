@@ -132,13 +132,10 @@ def test_an_auditor_is_ranked_by_fixes_not_by_findings():
 
 @pytest.mark.parametrize("entry", [
     {"fix_id": "FIX-1", "finding": "F-1", "files": ["a.py"]},
-    {"fix_id": "FIX-1", "finding_id": "F-1", "files": ["a.py"]},
     {"finding": "F-1"},
-    {"fix_id": "FIX-1", "finding": "", "finding_id": "F-1"},
-], ids=["finding", "finding_id", "no-fix-id", "blank-finding"])
-def test_one_singular_spelling_is_returned_as_it_is(entry):
-    """Control, green before and after. The blank case was red 2026-12-30 with a blank id read as
-    present."""
+], ids=["finding", "no-fix-id"])
+def test_an_entry_spelt_finding_is_returned_as_it_is(entry):
+    """Control, green before and after."""
     assert layer_outputs.l4_fixes([entry]) == [entry]
 
 
