@@ -20,6 +20,9 @@ from . import (
 from . import pipeline_state as ps
 from .pipeline_state import PipelineState, RecordRefused, core
 
+#: How many changed files a refusal names.
+NAMED_PATHS = 20
+
 
 def _open_state(layer: str, root) -> PipelineState:
     """The open, unpaused run that `layer` is recorded in."""
@@ -60,6 +63,42 @@ def _refuse_arguments(layer: str, state: PipelineState, output, test_cmds: list[
         )
 
 
+def _refuse_early_edits(layer: str, state: PipelineState, tree: str | None, root) -> None:
+    """Refuse `layer` unless the tree is the one the run started from.
+
+    An early fix would be judged as if it were the code with the bug, and be part of the tree every
+    fix is measured from, where the fix audit does not see it.
+    Only a run that starts from committed work can be held to this: the user may go on working
+    while a diff is audited, and the repro test of a LITE run can leave `__pycache__` behind.
+    """
+    base = state.base_tree
+    if tree is not None and tree == base:
+        return
+    again = ('end the run with `python -m cca_checks pipeline abort --reason "<why>"` and start '
+             "again (a fix run with `/audit-fix continue`)")
+    done = ps._git(root, "diff", "--name-only", "--no-renames", "--no-relative", "-z", base,
+                   tree) if base and tree else None
+    if done is None or done.returncode != 0:
+        raise RecordRefused(
+            f"{layer} cannot be recorded: the working tree could not be compared with the one this "
+            "run started from (git missing from PATH, older than 2.31, or timed out, now or at the "
+            "start), so a fix made too early would not be seen. Fix git and record again; if that "
+            f"is refused too, undo this run's edits, {again}"
+        )
+    paths = [p for p in done.stdout.decode("utf-8", "replace").split("\0") if p]
+    more = f" and {len(paths) - NAMED_PATHS} more" if len(paths) > NAMED_PATHS else ""
+    why, then = ("it judges the code the fixes start from", again) if layer == "L2.5" else (
+        "a fix made before the plan would not be measured",
+        "record L3 again and make the fixes after it")
+    raise RecordRefused(
+        f"{layer} cannot be recorded: {', '.join(paths[:NAMED_PATHS])}{more} changed since this "
+        f"run started, and {why}. Never undo a change that is not this run's: ask the user to set "
+        "it aside, for example in a commit on another branch. Undo this run's own: from the top of "
+        f"the repository, `git restore --source {base} --staged --worktree -- <file>` puts a file "
+        f"back; delete a new one git does not track. Then {then}"
+    )
+
+
 def _check_order(layer: str, state: PipelineState, fixes: int | None, tree: str | None,
                  root) -> None:
     """Refuse `layer` before the layers it follows, and a verdict no fingerprint can hold."""
@@ -71,6 +110,9 @@ def _check_order(layer: str, state: PipelineState, fixes: int | None, tree: str 
             f"{layer} cannot be recorded before {', '.join(missing)}; re-read "
             f"{core.HEADINGS[missing[0]]} of audit-fix.md and run it first"
         )
+    if (layer == "L2.5" and state.mode == "FIX") or (
+            layer in ("L2.5", "L3") and state.mode == "DEFERRED" and state.prefix_tree is None):
+        _refuse_early_edits(layer, state, tree, root)
     if layer in core.FIX_VERDICT_LAYERS and tree is None:
         raise RecordRefused(
             f"{layer} cannot be recorded: the working tree could not be fingerprinted "

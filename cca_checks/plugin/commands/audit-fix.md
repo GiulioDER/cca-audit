@@ -1150,6 +1150,11 @@ beside the findings declared `parked` (below). Step 5.4 reads these fields from 
   fix for a new mechanism: a test of that mechanism's own failure.
 - `size_reason`: required when Step 5.4 reports the fix over the size threshold; L5.5 is handed it.
 
+**No fix before its plan.** A fix run and a deferred run start from committed work, and their fixes are
+measured from that tree. So `record L2.5` of a fix run, and `record L2.5` and `record L3` of a deferred
+run until its plan is recorded, refuse while the tree differs from the start. Files git ignores and
+`.claude/audits/` do not count. The refusal names the files and says how to go on.
+
 **`record` refuses an L4 that leaves out a finding of L3's `to_fix`.** In a deferred run, a finding
 you made no fix for is declared parked, with the reason. Undo any edit made for it first, its test
 included, then write the file as:
@@ -1855,7 +1860,7 @@ first fix. Without a yes, commit nothing: run
    `base_commit`, and as `parent_mode` the mode of the run the chain began with). Read all three in
    `.claude/audits/runs/<audit run>/summary.json`; when its `mode` is DEFERRED, take `parent_mode` from
    the summary of the run its `parent` names (a `commit:<sha>` parent has none: give no `parent_mode`).
-   Append the finding's ledger row and record L2.5. When the verdict is STALE,
+   Append the finding's ledger row and record L2.5, before any fixer starts. When the verdict is STALE,
    FALSE_POSITIVE or DUPLICATE, end the run with `pipeline end-fix --as dropped --reason "<why>"` and
    `pipeline close`; when it is UNCERTAIN, with `--as blocked`.
 2. **Fix it: Steps 4 to 6,** each as written, for this finding alone. A bug you notice beside it is

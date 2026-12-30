@@ -122,6 +122,13 @@ Where CCA-Audit is blind. Most of these limits are asserted by tests.
   whether a value the caller controls can reach it: `.unwrap()` on a value built two lines above is
   correct code. Like `taint`, these two refute a false premise and inform adjudication, and a
   confirmation has to come from a repro that actually panics.
+- **`record` catches a fix made before its plan in fix runs and deferred runs only.** Both start from
+  committed work, so a tree that differs from the start is refused, but for files git ignores and
+  `.claude/audits/` (`tests/test_start_tree.py` holds the rule). A diff audit may start
+  over uncommitted work that the user goes on editing, and the tree cannot say who made a change. So a
+  LITE run whose agent edits before L3 has that edit in the tree its fix audit measures from, and the
+  fix audit does not see it; the RED proof of every planned fix is owed all the same, unless its finding is
+  declared parked.
 - **The commit guard reads bash and PowerShell closely, not exactly.** It parses the command and
   walks it to find every directory a `git commit` in it could run in; a value it cannot know makes
   the directory unknown, and an unknown directory is judged against every open run. These commands

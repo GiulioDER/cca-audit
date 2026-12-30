@@ -10,6 +10,16 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**A fix made before its plan is recorded is refused, in fix runs and deferred runs.** Every fix is
+measured from a tree CCA keeps when L3 is recorded, and that tree was compared with nothing. When the
+file a finding cites had changed since the audit, its fix run opens with the verdict owed: a fixer that
+had already edited put the fix into that tree, the fix audit saw an empty diff, and a P2 owed no red
+proof. A deferred run had the same gap between its start and L3. Both start from committed work, so
+`record L2.5` of a fix run, and `record L2.5` and `record L3` of a deferred run until its plan is
+recorded, now refuse while the tree is not the one the run started from. The refusal names the files,
+up to 20, and says how to undo the run's edits and go on. A `/cca-lite` run may still start over
+uncommitted work and is not held to this.
+
 **`record L4` refuses to leave out a finding the plan holds.** A deferred run that planned three
 fixes could record one and close: the other two confirmed findings were then in no pool, no queue
 and no report. The same held for a `/cca-lite` run until its proofs, and for `L4 --fixes 0`. Now
