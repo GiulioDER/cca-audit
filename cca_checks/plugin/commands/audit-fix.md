@@ -761,9 +761,12 @@ the open run, the current L2 record and the working tree. A finished checkpoint 
 with its original verdict row from `pipeline status` or `pipeline resume`.
 
 Finish independent finding checks before attempting to record L2.5. A pending or stale
-checkpoint pauses L2.5. A blocked checkpoint also pauses it unless the tier and mode allow
-that finding through as `DEFERRED`. The usual counts, ledger, and evidence checks still apply.
-The run retains its checkpoints alongside the accepted layer output.
+checkpoint pauses a first L2.5, and a later one is refused without a pause. A blocked checkpoint
+does the same unless the tier and mode allow that finding through as `DEFERRED`. The usual
+counts, ledger, and evidence checks still apply. The run retains its checkpoints alongside the
+accepted layer output. When L2 is recorded again, every checkpoint is stale: check each finding
+again, starting with `pipeline checkpoint <id> --begin`, and record L2.5 again. A checkpoint
+saved after L2.5 changes nothing until L2.5 is recorded again.
 
 Verify P1/P2 are real before any fix, and every P3 whose `defect_class` claims a behaviour change:
 a P3 of any class except `performance`, `test-weakness`, `doc-drift`, `duplication` and

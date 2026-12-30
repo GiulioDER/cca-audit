@@ -1,4 +1,4 @@
-"""Finding checkpoints: checks saved one at a time between L2 and L2.5, and their gate at L2.5."""
+"""Finding checkpoints: checks saved one at a time once L2 is recorded, and their gate at L2.5."""
 
 from __future__ import annotations
 
@@ -22,10 +22,12 @@ def _deferrable(tier: str, finding: dict) -> bool:
 
 def checkpoint_finding(finding_id: str, *, blocked: str | None = None, output=None,
                        root: str | pathlib.Path = ".") -> dict:
-    """Save an in-flight check, a platform block, or the final L2.5 verdict row."""
+    """Save an in-flight check, a platform block, or the final L2.5 verdict row; after L2.5 too,
+    since it may be recorded again."""
     state = ps.load(root)
-    if state is None or state.legacy or "L2" not in state.layers or "L2.5" in state.layers:
-        raise RecordRefused("finding checkpoints require an open run between L2 and L2.5")
+    if state is None or state.legacy or "L2" not in state.layers:
+        raise RecordRefused("finding checkpoints need an open run that recorded L2, started by "
+                            "cca_checks 0.11 or later")
     if state.paused:
         raise RecordRefused(ps._PAUSED)
     try:
@@ -74,7 +76,9 @@ def _check_checkpoint_gate(state: PipelineState, tree: str | None, root) -> None
         )
     ]
     if waiting:
-        reason = f"L2.5 is waiting for finding checkpoints: {', '.join(waiting)}"
+        reason = (f"L2.5 is waiting for finding checkpoints: {', '.join(waiting)}. A stale one "
+                  "needs a fresh check: `python -m cca_checks pipeline checkpoint <id> --begin`, "
+                  "after `python -m cca_checks pipeline resume` if the run is paused")
         if "L2.5" not in state.layers:
             run_pause._pause(state, reason, tree, root)
         raise RecordRefused(reason)
