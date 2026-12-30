@@ -56,3 +56,11 @@ def pytest_argv(python: str, args: list[str], *, with_cca: bool = False) -> list
         return [python, "-m", "pytest", *args]
     cca_root = str(Path(__file__).resolve().parent.parent)
     return [python, "-c", _PYTEST_WITH_EXTRA_PATH, cca_root, *args]
+
+
+def pytest_env() -> dict[str, str]:
+    """The environment the project's tests run in: no bytecode, also from a process a test starts.
+
+    A `.pyc` left in a project that does not ignore it reads as an edit made during the run.
+    """
+    return {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}

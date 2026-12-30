@@ -233,6 +233,19 @@ def test_uncommitted_work_is_never_thrown_away(repo):
     assert (repo / "app.py").read_text(encoding="utf-8") == "mine\n"
 
 
+def test_the_combined_tests_do_not_stop_the_merge_after_them(repo, monkeypatch):
+    """Invariant: tests that import the project leave nothing the next step refuses.
+
+    Red 2026-12-30: with `_run` passing no `env`, `merge_default` raised "LandingError: the working
+    tree has uncommitted changes (__pycache__/app.cpython-312.pyc); commit them first".
+    """
+    monkeypatch.delenv("PYTHONDONTWRITEBYTECODE", raising=False)
+    entry = fix(repo, "F-1", {"app.py": FIRST}, cmds=[python("import app; assert app.a == 2")])
+    found = merge_check.try_merge(repo, entry, [], "base")
+    assert (found.verdict, found.note) == ("clean", "merged and tested")
+    assert merge_check.merge_default(repo, entry["branch"], "master") == []
+
+
 def test_merging_the_default_branch_changes_the_branch_or_leaves_it(repo):
     """Red 2026-12-25: with `merge_default` merging nothing, the branch lacked the second entry."""
     added = "# Changes\n\n## Next\n\n- %s\n\n## 1.0\n"

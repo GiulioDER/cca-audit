@@ -69,7 +69,7 @@ def _refuse_early_edits(layer: str, state: PipelineState, tree: str | None, root
     An early fix would be judged as if it were the code with the bug, and be part of the tree every
     fix is measured from, where the fix audit does not see it.
     Only a run that starts from committed work can be held to this: the user may go on working
-    while a diff is audited, and the repro test of a LITE run can leave `__pycache__` behind.
+    while a diff is audited, and a LITE run may start over uncommitted work.
     """
     base = state.base_tree
     if tree is not None and tree == base:

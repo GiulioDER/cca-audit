@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from . import landing
 from . import pipeline_state as ps
 from .bugs.gitread import GitError, git
+from .interpreter import pytest_env
 from .toolpath import resolve_tool
 
 
@@ -162,7 +163,7 @@ def _run(root, commands: list[list[str]], timeout: int) -> tuple[str, str]:
         try:
             done = subprocess.run([exe, *words[1:]], cwd=root, stdin=subprocess.DEVNULL,
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                  timeout=timeout, check=False)
+                                  timeout=timeout, check=False, env=pytest_env())
         except (OSError, subprocess.TimeoutExpired) as exc:
             untested = f"`{shown}` did not run to its end: {exc.__class__.__name__}"
             continue

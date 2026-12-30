@@ -19,7 +19,10 @@ proof. A deferred run had the same gap between its start and L3. Both start from
 recorded, now refuse while the tree is not the one the run started from. The refusal names the files,
 up to 20, and says how to undo the run's edits and go on. A `/cca-lite` run may still start over
 uncommitted work and is not held to this. `fp-check` now writes the property file of a numeric finding
-under `.claude/audits/out/`, where it does not read as such an edit.
+under `.claude/audits/out/`, where it does not read as such an edit. The `repro` and `numeric` checks of
+Python code, and the tests `pipeline queue check` runs, now run with `PYTHONDONTWRITEBYTECODE=1`,
+because a `__pycache__` left by them read as an uncommitted change in a repository that does not
+ignore it.
 
 **`record L4` refuses to leave out a finding the plan holds.** A deferred run that planned three
 fixes could record one and close: the other two confirmed findings were then in no pool, no queue

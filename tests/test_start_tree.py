@@ -30,6 +30,8 @@ from test_fix_runs import (
 
 from cca_checks import fixaudit, queue_steps, run_close, run_record, run_start
 from cca_checks import pipeline_state as ps
+from cca_checks.property_check import run_properties
+from cca_checks.repro_runner import run_repro
 
 FP_CHECK = (pathlib.Path(__file__).resolve().parents[1]
             / "cca_checks/plugin/agents/cca-fp-check.md").read_text(encoding="utf-8")
@@ -165,6 +167,49 @@ def test_the_property_file_of_a_numeric_check_is_no_early_fix(git_repo):
     props.write_text("def test_property(): pass\n", encoding="utf-8")
     assert "L2.5" in judge(git_repo).layers
     assert props.is_file()
+
+
+REPRO = "from target import rate\n\n\ndef test_rate():\n    rate(0)\n"
+PROPS = """from hypothesis import given, strategies as st
+
+from cca_checks.hypo import cca_settings
+from cca_checks.properties import assert_monotonic_in
+from target import rate
+
+
+@cca_settings
+@given(x=st.floats(1, 9))
+def test_rate_rises(x):
+    assert_monotonic_in(rate, (x,), index=0, direction="increasing", delta=0.5)
+"""
+
+
+@pytest.mark.parametrize("check", ["repro", "numeric"])
+def test_running_the_target_for_a_verdict_is_no_early_fix(git_repo, monkeypatch, check):
+    """Invariant: the checks that run the target's code leave the tree as the run started from it.
+
+    Red 2026-12-30: with `cca_checks/repro_runner.py` and `cca_checks/property_check.py` of commit
+    7bc26f5, `judge` raised "RecordRefused: L2.5 cannot be recorded:", naming
+    `__pycache__/target.cpython-312.pyc` for both checks and the `.pyc` of the test too for `repro`.
+    """
+    monkeypatch.delenv("PYTHONDONTWRITEBYTECODE", raising=False)
+    monkeypatch.chdir(git_repo)
+    (git_repo / "target.py").write_text("def rate(x):\n    return 1 / x\n", encoding="utf-8")
+    git(git_repo, "add", "target.py")
+    git(git_repo, "commit", "-qm", "the target")
+    deferred_run(git_repo)
+    if check == "repro":
+        test = git_repo / "t_F-1.py"
+        test.write_text(REPRO, encoding="utf-8")
+        verdict = run_repro("F-1", test.name, "ZeroDivisionError")
+        test.unlink()
+    else:
+        props = git_repo / ".claude/audits/out/t_F-1_props.py"
+        props.parent.mkdir(parents=True, exist_ok=True)
+        props.write_text(PROPS, encoding="utf-8")
+        verdict = run_properties("F-1", str(props))
+    assert verdict.verdict == "CONFIRMED", verdict.evidence
+    assert "L2.5" in judge(git_repo).layers
 
 
 def test_a_file_outside_the_runs_directory_is_named(git_repo):
