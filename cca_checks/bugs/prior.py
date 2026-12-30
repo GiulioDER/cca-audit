@@ -414,7 +414,7 @@ def render_lessons(selected: list[dict]) -> str:
 
 def printed_ids(bugs: list[dict], lessons: list[dict], repo: str = "",
                 code: list[dict] | None = None) -> list[str]:
-    """The ids the PRIOR BUGS and LESSONS blocks print, in printed order.
+    """The ids the LESSONS and PRIOR BUGS blocks print, in printed order.
 
     Bug entries show `recall_record.bug_id` and lessons `recall_record.id`, each cut to
     BUG_ID_MAX, and entries past the BLOCK_MAX cut are not printed: the ids are those of the
@@ -423,9 +423,9 @@ def printed_ids(bugs: list[dict], lessons: list[dict], repo: str = "",
     """
     out: list[str] = []
     for heading, selected, text_of, id_of in (
+        (LESSONS_HEADING, lessons, _lesson_entry, lambda r: r["recall_record"].get("id", "")),
         (RECORDS_HEADING, bugs, lambda r: _record_entry(r, code, repo),
          lambda r: r["recall_record"].get("bug_id", "")),
-        (LESSONS_HEADING, lessons, _lesson_entry, lambda r: r["recall_record"].get("id", "")),
     ):
         if not selected:
             continue

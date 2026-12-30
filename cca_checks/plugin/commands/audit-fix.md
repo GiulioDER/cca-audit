@@ -509,7 +509,7 @@ The rest of this paragraph describes the hosted or legacy path, not the local re
 In DIFF mode it prints the PRIOR BUGS block: bugs CCA fixed at the code the change touches, matched
 by code anchor, those at a changed symbol (`exact`, `symbol_changed`) before those elsewhere in a
 changed file (`file_only`), each marked when its fix later caused a regression. When the owner has
-accepted lessons for the changed code, a LESSONS block follows it from the same answer: at most
+accepted lessons for the changed code, a LESSONS block leads the brief from the same answer: at most
 three patterns from past CCA bugs, each with the bugs it comes from, worded as something to check.
 It is printed only when a lesson applies, and it is part of `{PRIOR_BUGS}`. In HUNT mode it
 prints the PRIOR FIXES block from the local ledger. Either way it prints the empty form when there

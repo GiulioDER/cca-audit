@@ -6,6 +6,19 @@ with real tools (pyright, semgrep, clippy, tsc, `ast`), records every layer of a
 and ships the agent prompts, the command and the installer. This file is for anyone, human or
 agent, about to change it.
 
+## Before coding and before the first PR
+
+Write a short implementer brief in the task record before editing. Say where the change
+applies, the invariant it must hold, and how to verify the affected entry points and supported
+variants. Include the relevant refusal, interruption, or retry cases. If a check comes from
+RE-call evidence, keep its source and stated memo scope. State where the rule holds before
+naming an exception.
+
+Before opening the first PR, compare that brief with the candidate commit and its target
+diff. Revisit routes brought in by the diff and record the observed result for each applicable
+check. Mark the PR checklist from that record. For a CCA repair, use the fix plan and the
+verified repair evidence to do the same check before publishing the branch.
+
 ## Where things live
 
 | Path | What it holds |

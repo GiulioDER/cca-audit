@@ -136,10 +136,13 @@ def _run(repo, findings, verdicts, *, hosted=True, records=None, code=None) -> d
 
 
 def test_hosted_brief_records_its_ids(git_repo):
-    """Invariant: a hosted run's `prior_brief.ids` lists the records the block rendered, bugs
-    first and lessons after, so a citation can be compared with what the auditors saw."""
+    """The hosted run records the IDs in prompt order, lessons first.
+
+    Red 2026-12-30: the old order in `prior.printed_ids` puts BUG_ID before LESSON_ID
+    and fails the equality on `summary["prior_brief"]`.
+    """
     summary = _run(git_repo, [], {})
-    assert summary["prior_brief"] == {"source": "hosted", "ids": [BUG_ID, LESSON_ID]}
+    assert summary["prior_brief"] == {"source": "hosted", "ids": [LESSON_ID, BUG_ID]}
 
 
 def test_a_record_without_an_id_does_not_block_close(git_repo):
@@ -150,7 +153,7 @@ def test_a_record_without_an_id_does_not_block_close(git_repo):
         if record["kind"] == "bug":
             del record["id"]
     summary = _run(git_repo, [], {}, records=records)
-    assert summary["prior_brief"] == {"source": "hosted", "ids": [BUG_ID, LESSON_ID]}
+    assert summary["prior_brief"] == {"source": "hosted", "ids": [LESSON_ID, BUG_ID]}
 
 
 def _clones(symbol_len: int) -> list[dict]:
@@ -213,7 +216,7 @@ def test_the_printed_bug_id_is_listed_not_the_outer_id(git_repo):
         if record["kind"] == "bug":
             record["recall_record"]["bug_id"] = "PRINTED:bug-1"
     summary = _run(git_repo, [], {}, records=records)
-    assert summary["prior_brief"] == {"source": "hosted", "ids": ["PRINTED:bug-1", LESSON_ID]}
+    assert summary["prior_brief"] == {"source": "hosted", "ids": [LESSON_ID, "PRINTED:bug-1"]}
 
 
 def test_attribution_counts_citations_by_verdict(git_repo):

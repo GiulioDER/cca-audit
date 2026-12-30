@@ -10,6 +10,10 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**CCA briefs lead with applicable accepted lessons and symbol matches.** The hosted brief
+prints lessons before prior bugs. The dispatch summary lists IDs in that order. The shared
+RE-call local renderer also puts exact and changed-symbol matches before file-only history.
+
 **The refusal of a `path-containment` finding on FAST and LITE says how to go on.** `record L2` said
 only that the class requires STANDARD or DEEP, and an open run cannot change tier, so the easy way
 past it was to relabel the finding or drop it. The refusal now names the run's tier, the command that
