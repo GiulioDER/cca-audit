@@ -33,7 +33,8 @@ out on the default branch itself or on a detached HEAD.
 waiting without a limit. It now ends as any failed fetch does: a note, and the last known state. During
 that fetch git does not ask for a username or password on the terminal, and Git Credential Manager is
 told not to ask either. Another credential helper, an askpass program or `ssh` may still ask; the
-fetch is ended at the limit all the same.
+fetch is ended at the limit all the same. When that fetch has failed, `gh` gets 30 seconds instead
+of 60 to say whether you may push, because the clients cut a command off after two minutes.
 
 **The `queue stop` and `queue resume` commands that `pipeline start` prints name their queue** with
 `--run`, so they act on the queue the message is about.
