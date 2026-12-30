@@ -319,9 +319,12 @@ def test_a_lost_plan_recorded_again_leaves_the_checkout_on_the_fixes(git_repo):
 
 
 def test_a_no_fix_run_that_recorded_a_plan_may_close(git_repo, monkeypatch):
-    """Red 2026-12-30 with `state.no_fix` taken out of `plan_answer.unfixed`: close was refused for
+    """The plan is one an older version recorded; `record L3` now refuses it.
+
+    Red 2026-12-30 with `state.no_fix` taken out of `plan_answer.unfixed`: close was refused for
     an L4 such a run does not owe."""
     monkeypatch.setattr(layer_checks, "_settle_again", lambda *_: None)
+    monkeypatch.setattr(layer_checks, "_check_l3_counts", lambda *_: None)
     through_l26(git_repo, ["P1"], tier="LITE", no_fix=True)
     plan(git_repo, to_fix=["F-1"])
     run_close.close(root=git_repo)
