@@ -109,16 +109,16 @@ def _check(root, finding: str, run_id: str, untested: str, run: Runner) -> dict:
         return {"finding": finding, "verdict": "local", "commands": [],
                 "note": f"nothing is pushed for this queue; the fix is {entry['commit']} on "
                         f"{entry['branch']}"}
-    note = landing.fetch(root)
+    fetched = landing.fetch(root)
     # The P3 commit of a deferred run stores no base of its own: it started from the queue's.
-    fix_runs.refuse_unpublishable(root, queue, entry["base"] or queue["base"])
+    fix_runs.refuse_unpublishable(root, queue, entry["base"] or queue["base"], fetched)
     if queue["landing"] == "commit":
         return {"finding": finding, **_check_commit(root, queue, entry, run)}
     base = landing.default_tip(root) or queue["base"]
     others = [e for e in queue["entries"] if e["status"] == "pr_open"
               and _pull_request(root, e["pr"], run, "state").get("state") == "OPEN"]
     found = merge_check.try_merge(root, entry, others, base, untested=untested)
-    said = found.note + (f"; {note}" if note else "")
+    said = found.note + (f"; {fetched.note}" if fetched.note else "")
     commands: list[str] = []
     if found.verdict in ("clean", "untested"):
         if entry["status"] == "waiting":
@@ -229,7 +229,7 @@ def update(root, finding: str, *, run_id: str = "") -> dict:
     queue, entry = _find(root, finding, run_id, "pr_open")
     if queue["landing"] != "pr":
         raise StepError(f"{entry['branch']} is the audited branch; merging into it is its owner's")
-    note = landing.fetch(root)
+    note = landing.fetch(root).note
     base = landing.default_tip(root) or queue["base"]
     files = merge_check.merge_default(root, entry["branch"], base)
     if files:

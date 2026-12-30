@@ -193,10 +193,12 @@ A queue that publishes is refused in two cases, because its push could carry com
 had. Both are checked when a fix with a branch of its own starts, and again before `pipeline queue
 check` prints a push, so they also hold for a fix that an older version committed:
 
-- This clone does not know `origin`'s default branch after the fetch: `origin` is empty, names no default
-  branch, or could not be reached. The start that decides the landing is refused for this too, also when
-  the fixes are commits on the audited branch. The refusal names the commands that tell the clone; an
-  empty `origin` needs its default branch pushed first.
+- `origin`'s default branch is not known after the fetch. That is so when `origin` names no default
+  branch, as an empty one does, unless the branch that this clone's `origin/HEAD` names could be
+  fetched from it; and when `origin` could not be fetched and this clone has no `origin/HEAD`,
+  `origin/master` or `origin/main`. The start that decides the landing is refused for this too, also
+  when the fixes are commits on the audited branch. The refusal names the commands that tell the clone;
+  an empty `origin` needs its default branch pushed first.
 - The default branch lacks the commit the fix starts from, and the default branch itself or a detached
   HEAD was checked out when the landing was decided.
 

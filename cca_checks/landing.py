@@ -19,6 +19,7 @@ import tempfile
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import NamedTuple
 
 from .bugs.github import GhError, Runner, gh
 from .bugs.gitread import GitError, default_ref, git, remote_repo, trusted_git
@@ -54,6 +55,14 @@ class Landing:
     start_branch: str | None
     #: Nothing is pushed: `no-pr`, no GitHub remote, no `gh`, or no write permission.
     local_only: bool
+
+
+class Fetched(NamedTuple):
+    #: Why origin could not be fetched; empty when it was, or when there is none.
+    note: str
+    #: Origin answered and named no default branch. What this clone still holds of an earlier origin
+    #: then says nothing about what a push would publish.
+    no_default: bool = False
 
 
 def _git(root, *args: str) -> str:
@@ -233,35 +242,40 @@ def _known_name(root) -> str | None:
     return ref.removeprefix(_ORIGIN) if known else None
 
 
-def _fetch_default(root, deadline: float) -> None:
+def _fetch_default(root, deadline: float) -> bool:
+    """Fetch origin's default branch; False when origin answers that it has none."""
     known = _known_name(root)
     if known is not None:
         # One that origin no longer has is asked for again below.
         with contextlib.suppress(LandingError):
-            return _fetch_branch(root, known, deadline)
+            _fetch_branch(root, known, deadline)
+            return True
     heads = [left.removeprefix("ref: refs/heads/") for left, _, name in (
         line.partition("\t") for line in _ask_origin(
             root, deadline, "ls-remote", "--symref", "origin", "HEAD").splitlines())
         if name == "HEAD" and left.startswith("ref: refs/heads/")]
     if not heads:  # an empty origin, or one whose HEAD names no branch
-        _ask_origin(root, deadline, "fetch", "--quiet", "origin")
-        return None
+        return False
     _fetch_branch(root, heads[0], deadline)
     _git(root, "symbolic-ref", f"{_ORIGIN}HEAD", f"{_ORIGIN}{heads[0]}")
-    return None
+    return True
 
 
-def fetch(root) -> str:
+def fetch(root) -> Fetched:
     """Bring origin's default branch up to date, and find out which one it is when this clone does
     not know. A failure is returned as a note: the caller then works with the last known state.
     Without an origin there is nothing to fetch."""
     if not _succeeds(root, "remote", "get-url", "origin"):
-        return ""
+        return Fetched("")
+    deadline, no_default = time.monotonic() + FETCH_LIMIT_S, False
     try:
-        _fetch_default(root, time.monotonic() + FETCH_LIMIT_S)
+        no_default = not _fetch_default(root, deadline)
+        if no_default:
+            _ask_origin(root, deadline, "fetch", "--quiet", "origin")
     except LandingError as exc:
-        return f"origin could not be fetched, so its last known state was used ({exc})"
-    return ""
+        return Fetched(f"origin could not be fetched, so its last known state was used ({exc})",
+                       no_default)
+    return Fetched("", no_default)
 
 
 def _may_push(root, run: Runner) -> bool:

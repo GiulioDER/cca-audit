@@ -39,7 +39,7 @@ def repo(git_repo, monkeypatch):
     _git(git_repo, "branch", "-M", "master")
     _git(git_repo, "remote", "add", "origin", "https://github.com/owner/name.git")
     _git(git_repo, "update-ref", "refs/remotes/origin/master", "HEAD")
-    monkeypatch.setattr(landing, "fetch", lambda root: "")
+    monkeypatch.setattr(landing, "fetch", lambda root: landing.Fetched(""))
     return git_repo
 
 

@@ -35,8 +35,10 @@ committed on top of unpushed commits of the default branch, or of a detached HEA
 and its `gh pr create`, although the next fix of that queue was refused. What may be published is now
 checked when a fix starts and again before `pipeline queue check` prints the commands. A queue that
 publishes is refused while the clone does not know `origin`'s default branch after the fetch, also when
-the fixes are commits on a feature branch. The refusal says how to go on. A queue that publishes
-nothing, and one without a GitHub `origin`, work as before.
+the fixes are commits on a feature branch. An `origin` that names no default branch, such as a
+repository deleted and created again, is refused too, whatever else this clone still holds from
+earlier, unless the branch that its `origin/HEAD` names could be fetched from it. The refusal says how
+to go on. A queue that publishes nothing, and one without a GitHub `origin`, work as before.
 
 **The fetch before a fix ends after 60 seconds.** A server that did not answer kept `pipeline start`
 waiting without a limit. It now ends as any failed fetch does: a note, and the last known state. During

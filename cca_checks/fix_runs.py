@@ -103,10 +103,11 @@ def _refuse_other_code(root, queue: dict) -> None:
             "start again")
 
 
-def _refresh(root) -> None:
-    note = landing.fetch(root)
-    if note:
-        print(f"note: {note}", file=sys.stderr)
+def _refresh(root) -> landing.Fetched:
+    fetched = landing.fetch(root)
+    if fetched.note:
+        print(f"note: {fetched.note}", file=sys.stderr)
+    return fetched
 
 
 def _stop_command(run_id: str) -> str:
@@ -127,23 +128,24 @@ def _refuse_rewritten(root, run_id: str, commit: str, since: str = "") -> None:
         f"with `{_stop_command(run_id)}` and audit the code again")
 
 
-def _refuse_unknown_default(root) -> None:
-    if landing.knows_origins_default(root):
+def _refuse_unknown_default(root, fetched: landing.Fetched) -> None:
+    if not fetched.no_default and landing.knows_origins_default(root):
         return
     raise ps.RecordRefused(
-        "this clone does not know origin's default branch, so what a push of the fixes would "
-        "publish is unknown. When origin has no commits yet, push that branch there first. "
+        "origin's default branch is not known: origin named none, or it could not be fetched, so "
+        "what a push of the fixes would publish is unknown. When origin has no commits yet, push "
+        "that branch there first. "
         "Otherwise run `git fetch origin +refs/heads/<name>:refs/remotes/origin/<name>` and "
         f"`git remote set-head origin <name>` with its name. Then start again, "
         f"or {_PUBLISH_NOTHING}")
 
 
-def refuse_unpublishable(root, queue: dict, commit: str) -> None:
+def refuse_unpublishable(root, queue: dict, commit: str, fetched: landing.Fetched) -> None:
     """Refuse to publish a fix made on top of `commit` when origin's default branch is not known, or
     lacks `commit` although that was checked out on the default branch itself or on a detached HEAD.
     The commits of a feature branch are published with its fixes.
     """
-    _refuse_unknown_default(root)
+    _refuse_unknown_default(root, fetched)
     branch, run_id = queue["start_branch"], queue["run_id"]
     if landing.is_ancestor(root, commit, str(landing.default_tip(root))) \
             or branch is not None and not landing.is_origins_default(root, branch):
@@ -157,18 +159,18 @@ def refuse_unpublishable(root, queue: dict, commit: str) -> None:
         f"{_PUBLISH_NOTHING}, or end the queue with `{_stop_command(run_id)}`")
 
 
-def _decide(root, *, no_pr: bool, queue: dict | None = None, since: str = "") -> landing.Landing:
-    """Where the fixes land. The one place that is decided, on origin's default branch as it is now.
+def _decide(root, fetched: landing.Fetched, *, no_pr: bool, queue: dict | None = None,
+            since: str = "") -> landing.Landing:
+    """Where the fixes land. The one place that is decided, on origin's default branch as `fetched`.
 
     The audit of `queue` started at `since`, so a default branch that has lost what is checked out
     since then is refused. A deferred run judges what is checked out itself, and has no queue yet.
     """
-    _refresh(root)
     if queue is not None and landing.knows_origins_default(root):
         _refuse_rewritten(root, queue["run_id"], landing.head(root), since=since)
     where = landing.decide(root, no_pr=no_pr)
     if not where.local_only:
-        _refuse_unknown_default(root)
+        _refuse_unknown_default(root, fetched)
     return where
 
 
@@ -177,7 +179,7 @@ def landing_of_deferred(run_id: str, *, no_pr: bool, root) -> dict:
     _refuse_uncommitted(root)
     try:
         landing.branch_name(root, run_id, "P3")
-        return asdict(_decide(root, no_pr=no_pr))
+        return asdict(_decide(root, _refresh(root), no_pr=no_pr))
     except landing.LandingError as exc:
         raise ps.RecordRefused(str(exc)) from exc
 
@@ -193,7 +195,7 @@ def enter_p3_branch(run_id: str, where: dict, root) -> None:
         raise ps.RecordRefused(str(exc)) from exc
 
 
-def _base_of(root, queue: dict, *, local_only: bool) -> str:
+def _base_of(root, queue: dict, fetched: landing.Fetched, *, local_only: bool) -> str:
     """The commit a fix on a branch of its own starts from: the tip of the default branch, as last
     fetched, when it holds the audited commit.
 
@@ -203,7 +205,7 @@ def _base_of(root, queue: dict, *, local_only: bool) -> str:
     what `refuse_unpublishable` names.
     """
     if not local_only:
-        _refuse_unknown_default(root)
+        _refuse_unknown_default(root, fetched)
     tip = landing.default_tip(root)
     if tip is None:
         return queue["base"]
@@ -212,7 +214,7 @@ def _base_of(root, queue: dict, *, local_only: bool) -> str:
         return tip
     _refuse_rewritten(root, run_id, audited)
     if not local_only:
-        refuse_unpublishable(root, queue, audited)
+        refuse_unpublishable(root, queue, audited, fetched)
     print(f"note: the default branch does not hold the audited commit {audited[:12]}, so the fix "
           f"starts from {queue['base'][:12]}, the commit checked out when it was decided where the "
           "fixes land; its branch also carries the commits the default branch lacks",
@@ -291,14 +293,14 @@ def open_run(run_id: str, parent: str, finding: str, *, tier: str, started: str,
         decided = {}
         if queue["landing"] is None:
             _refuse_other_code(root, queue)
-            where = _decide(root, no_pr=no_pr or queue["no_pr"], queue=queue,
+        fetched = _refresh(root) if queue["landing"] != "commit" else landing.Fetched("")
+        if queue["landing"] is None:
+            where = _decide(root, fetched, no_pr=no_pr or queue["no_pr"], queue=queue,
                             since=summary.get("started_utc") or summary["completed_utc"])
             decided = {"landing": where.kind, "base": where.base,
                        "start_branch": where.start_branch, "local_only": where.local_only}
             queue = {**queue, **decided}
-        elif queue["landing"] == "pr":
-            _refresh(root)
-        base = _base_of(root, queue, local_only=no_pr or bool(queue["local_only"])) \
+        base = _base_of(root, queue, fetched, local_only=no_pr or bool(queue["local_only"])) \
             if queue["landing"] == "pr" else None
         if decided:
             queue = fix_queue.update(root, parent, **decided)

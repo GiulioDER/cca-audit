@@ -33,7 +33,7 @@ def empty(repo, tmp_path_factory):
     git(folder, "init", "-q", "--bare", "-b", "main", bare.as_posix())
     git(repo, "branch", "-M", "main")
     git(repo, "remote", "add", "origin", bare.as_posix())
-    assert landing.fetch(repo) == ""
+    assert landing.fetch(repo) == ("", True)
     return bare
 
 
@@ -63,7 +63,7 @@ def test_no_landing_that_publishes_is_decided_on_an_empty_origin(repo, empty, by
     if own:
         git(repo, "switch", "-qc", "feature")
         own_commit(repo)
-    with pytest.raises(ps.RecordRefused, match="does not know origin's default branch"):
+    with pytest.raises(ps.RecordRefused, match="origin's default branch is not known"):
         landed(repo, by)
 
 
@@ -86,7 +86,7 @@ def test_a_fix_committed_for_an_empty_origin_is_not_published(repo, empty, kind)
     if kind == "commit":
         fix_queue.update(repo, "audit", landing="commit", start_branch="cca/audit/F-1")
     before = fix_queue.path(repo, "audit").read_bytes()
-    with pytest.raises(ps.RecordRefused, match="does not know origin's default branch"):
+    with pytest.raises(ps.RecordRefused, match="origin's default branch is not known"):
         queue_steps.check(repo, "F-1", untested="none here", run=lambda args: "[]")
     assert fix_queue.path(repo, "audit").read_bytes() == before
 
@@ -96,8 +96,62 @@ def test_a_stored_landing_starts_no_fix_for_an_empty_origin(repo, empty):
     DID NOT RAISE.
     """
     stored(repo, audit(repo), "main", old_entry("F-1", "pending"))
-    with pytest.raises(ps.RecordRefused, match="does not know origin's default branch"):
+    with pytest.raises(ps.RecordRefused, match="origin's default branch is not known"):
         start_fix(repo)
+
+
+def recreated(origin) -> None:
+    """The repository at origin's address is a new one without commits. The clone keeps what it
+    fetched from the old one."""
+    git(origin.repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master")
+    origin.bare.rename(origin.bare.with_name("old.git"))
+    git(origin.bare.parent, "init", "-q", "--bare", "-b", "master", origin.bare.as_posix())
+
+
+@pytest.mark.parametrize("narrow", [False, True])
+def test_a_committed_fix_is_not_published_to_an_origin_that_is_empty_now(repo, origin, narrow):
+    """`narrow` is a clone made to fetch one branch only, whose fetch fails after origin answered.
+
+    Red 2026-12-30: against e621b31 both DID NOT RAISE; with False in place of `no_default` where
+    `landing.fetch` returns a failure, the narrow one did not.
+    """
+    if narrow:
+        git(repo, "config", "remote.origin.fetch", "+refs/heads/master:refs/remotes/origin/master")
+    audit(repo)
+    fixed(repo)
+    recreated(origin)
+    before = fix_queue.path(repo, "audit").read_bytes()
+    with pytest.raises(ps.RecordRefused, match="origin's default branch is not known"):
+        check(repo)
+    assert fix_queue.path(repo, "audit").read_bytes() == before
+
+
+@pytest.mark.parametrize("by", ["queue", "deferred", "stored"])
+def test_no_fix_that_would_be_published_starts_for_an_origin_that_is_empty_now(repo, origin, by):
+    """Red 2026-12-30: against e621b31 all three DID NOT RAISE; with the refusal in `_decide` removed
+    the deferred one did not, and with the first one in `_base_of` removed the stored one.
+    """
+    recreated(origin)
+    if by == "stored":
+        stored(repo, audit(repo), "master", old_entry("F-1", "pending"))
+    with pytest.raises(ps.RecordRefused, match="origin's default branch is not known"):
+        start_fix(repo) if by == "stored" else landed(repo, by)
+
+
+def test_an_origin_that_is_empty_now_does_not_stop_a_queue_that_publishes_nothing(repo, origin):
+    """It works on the last known state, which the clone keeps.
+
+    Red 2026-12-30: with `local_only` ignored by the refusal in `_decide`, the start was refused;
+    with `--prune` in the plain fetch of `landing.fetch`, it was from the audited commit.
+    """
+    audit(repo, no_pr=True)
+    known = origin.commit("third.py", "z = 1\n")
+    git(repo, "fetch", "-q", "origin")
+    recreated(origin)
+    assert start_fix(repo).start_commit == known
+    commit_fix(repo, "F-1")
+    assert check(repo)["verdict"] == "local"
+    assert git(repo, "rev-parse", "refs/remotes/origin/master") == known
 
 
 @pytest.mark.parametrize("batch", [False, True])

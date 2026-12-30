@@ -612,7 +612,7 @@ def test_a_fetch_does_not_ask_for_a_password(repo, tmp_path_factory, monkeypatch
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             git(repo, "remote", "add", "origin", f"http://127.0.0.1:{server.server_port}/name.git")
-            note = landing.fetch(repo)
+            note = landing.fetch(repo).note
         finally:
             server.shutdown()
     assert "terminal prompts disabled" in note
