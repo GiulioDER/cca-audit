@@ -1,7 +1,7 @@
 """The LITE tier: a single agent run (`/cca-lite`) held to the gate by the tools alone.
 
-A LITE run has no fp-check and no architect. So the gate itself re-settles every decisive L2.5
-verdict with the checker the run names, and owes the tool layers L5.4 and L5.6 in place of L6.
+A LITE run has no fp-check and no architect. So the gate itself settles every CONFIRMED again
+with the checker the run names, and owes the tool layers L5.4 and L5.6 in place of L6.
 Each test below says which line it guards and how it was shown red.
 """
 
@@ -83,20 +83,26 @@ def test_lite_starts_only_in_diff_mode_and_dispatches_no_auditor(git_repo):
 
 
 def test_lite_l25_is_refused_unless_the_tool_gives_the_same_verdict(git_repo, monkeypatch):
-    """Invariant: on LITE a CONFIRMED or FALSE_POSITIVE stands only if the checker the row
-    names gives it again at record time, at the finding's own place.
-    Red 2026-12-13, tests/test_lite_tier.py::test_lite_l25_is_refused_unless_the_tool_gives_the_same_verdict:
-    the `_settle_again(value, row, root)` call in `_check_shape` became `pass`; the first
-    `pytest.raises` failed, DID NOT RAISE."""
+    """Invariant: on LITE a CONFIRMED stands only if the checker the row names gives it again at
+    record time, at the finding's own place. The first case was a false FALSE_POSITIVE until LITE
+    stopped taking that verdict (tests/test_lite_dismissal.py); it is now a CONFIRMED that the
+    named checker does not give.
+    Red 2026-12-30, tests/test_lite_tier.py::test_lite_l25_is_refused_unless_the_tool_gives_the_same_verdict:
+    `if again.verdict != "CONFIRMED":` in `_settle_again` became `if False:`; the first
+    `pytest.raises` failed, DID NOT RAISE RecordRefused. The `_settle_again(value, row, root)` call
+    in `_check_shape` replaced by `pass` reddens it too. With `layer_checks.py` of 505c970 the case
+    without "settled_by" failed, "Regex pattern did not match": the refusal said UNCERTAIN alone."""
     reason = tool_unavailable_reason("pyright")
     if reason is not None:
         pytest.skip(reason)
     _through_l2(git_repo, monkeypatch)
-    lied = {"id": "F-1", "verdict": "FALSE_POSITIVE", "settled_by": _CLAIM}
-    with pytest.raises(ps.RecordRefused, match="pyright says CONFIRMED"):
-        _l25(git_repo, lied, fp=1)
+    lied = {"id": "F-1", "verdict": "CONFIRMED",
+            "settled_by": {**_CLAIM, "claim_type": "clock_leak"}}
+    with pytest.raises(ps.RecordRefused, match="ast says FALSE_POSITIVE"):
+        _l25(git_repo, lied, confirmed=1)
     bare = {"id": "F-1", "verdict": "CONFIRMED"}
-    with pytest.raises(ps.RecordRefused, match="no \"settled_by\""):
+    with pytest.raises(ps.RecordRefused,
+                       match="no \"settled_by\".*P1 UNCERTAIN and a P2 or P3 DEFERRED"):
         _l25(git_repo, bare, confirmed=1)
     moved = {"id": "F-1", "verdict": "CONFIRMED", "settled_by": {**_CLAIM, "line": 1}}
     with pytest.raises(ps.RecordRefused, match="the finding's own place"):

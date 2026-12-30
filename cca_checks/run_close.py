@@ -56,6 +56,25 @@ def abort(reason: str, root: str | pathlib.Path = ".") -> pathlib.Path | None:
     return log
 
 
+def _pooled_verdicts(state: PipelineState, root) -> list[dict]:
+    """The L2.5 rows the pool is taken from; refuses when they are owed and the file is lost.
+
+    The recorded counts say whether L2.5 left a finding to a later pass. When it left none, as in
+    a fix or a deferred run, a lost file takes nothing from the pool and the run may close.
+    """
+    left = ps._layer_count(state, "L2.5", "unverified") or 0
+    if state.no_fix:
+        left += ps._layer_count(state, "L2.5", "confirmed") or 0
+    if not left:
+        return []
+    verdicts = false_positives.stored_verdicts(
+        state, root, "this run cannot be closed",
+        "keep its fixes, have them committed if they are not, and audit the same code again, for "
+        "example with `/audit-fix commit <N>` (`/cca-lite commit <N>` in OpenCode), where the last "
+        "N commits hold it. That audit starts afresh, so it may not report the same findings")
+    return [{"id": i, "verdict": verdict} for i, verdict in verdicts.items()]
+
+
 def _write_summary(state: PipelineState, root) -> None:
     """Write runs/<run_id>/summary.json: what a later deferred pass reads about this run.
 
@@ -68,7 +87,7 @@ def _write_summary(state: PipelineState, root) -> None:
     made as `prior_attempts`, and no longer waits on a human. A deferred run is never offered
     another pass, so what it parks still does. A fix run's stays in its queue.
     """
-    pool = deferred.pool_ids(ps._stored_json(state, "L2.5", root),
+    pool = deferred.pool_ids(_pooled_verdicts(state, root),
                              ps._stored_json(state, "L3", root), no_fix=state.no_fix)
     parked: dict[str, list[dict]] = {}
     if state.mode not in ("DEFERRED", "FIX"):
@@ -164,6 +183,7 @@ def close(root: str | pathlib.Path = ".") -> pathlib.Path | None:
             + ". Finish it, or retire it with `python -m cca_checks pipeline abort --reason`."
         )
     if not state.legacy:
+        _pooled_verdicts(state, root)  # refuses before the queue is written
         if ps._queues(state):
             _write_queue(state, root)
         _write_summary(state, root)

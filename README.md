@@ -131,7 +131,7 @@ In Codex, drop the slash: `audit+fix`, `audit+fix hunt src/`.
 | **FAST** | trivial, low-stakes diffs | 3 auditors; P1 findings verified; deterministic fix checks |
 | **STANDARD** | normal diffs | all auditors, fix audit, regression diff, red proof |
 | **DEEP** | money, auth, numeric, hunt | STANDARD plus 2-of-3 adversarial review |
-| **LITE** | `/cca-lite` in opencode only | one agent, no reviewers; the gate settles each verdict again with the tools, every fix needs a red proof ([opencode.md](https://github.com/GiulioDER/cca-audit/blob/master/docs/opencode.md)) |
+| **LITE** | `/cca-lite` in opencode only | one agent, no reviewers; the gate settles each CONFIRMED again with the tools and refuses a false positive, every fix needs a red proof ([opencode.md](https://github.com/GiulioDER/cca-audit/blob/master/docs/opencode.md)) |
 
 - P1 and P2 findings are fixed one after another, each with a red to green test and its own architect review; P3 go to the optional deferred pass.
 - Before a fix's pull request opens, it is merged with the other open fixes and tested. One that conflicts waits, and `/audit-fix continue` takes it up after the merge.

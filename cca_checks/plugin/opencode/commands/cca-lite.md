@@ -1,5 +1,5 @@
 ---
-description: CCA lite, a single agent audit held to the CCA gate, whose findings only the tools may settle
+description: CCA lite, a single agent audit held to the CCA gate, whose findings only the tools may confirm
 subagent: false
 ---
 
@@ -9,9 +9,9 @@ You are running CCA lite: one agent, no subagents. Every step is recorded throug
 (`python -m cca_checks pipeline`), run at the LITE tier. LITE has no reviewer agents, so the gate
 trusts tools only:
 
-1. At `record L2.5` the gate runs again the check or repro test you name for every CONFIRMED or
-   FALSE_POSITIVE, and refuses the record if the tool does not give the same verdict. Your own
-   reading never settles a finding.
+1. At `record L2.5` the gate runs again the check or repro test you name for every CONFIRMED, and
+   refuses the record if the tool does not confirm it again. No tool dismisses a finding: one that
+   no tool confirmed stays in the report as unverified. Your own reading never settles a finding.
 2. Each fix must have a RED proof (`tautology verify`) and pass the fix audit (`fixaudit`).
 
 **When a command prints `refused`, read its reason, fix what it names, and run it again. Never
@@ -94,16 +94,19 @@ and asserts the right behaviour), then run:
 
 Write `.claude/audits/out/L2.5.json`, one object per finding:
 
-1. the tool printed CONFIRMED or FALSE_POSITIVE: that verdict, plus `"settled_by"` naming what
-   ran: `{"claim_type": "<type>", "file": "<file>", "line": <line>, "symbol": "<name>"}` or
+1. the tool printed CONFIRMED: that verdict, plus `"settled_by"` naming what ran:
+   `{"claim_type": "<type>", "file": "<file>", "line": <line>, "symbol": "<name>"}` or
    `{"repro": "<test file>", "expect_error": "AssertionError"}`;
-2. anything else: a P1 gets `"UNCERTAIN"`, a P2 or P3 gets `"DEFERRED"`.
+2. anything else, a tool's FALSE_POSITIVE included: a P1 gets `"UNCERTAIN"`, a P2 or P3 gets
+   `"DEFERRED"`. If a tool ran, add `"tool_said"` with the `source` and `evidence` it printed,
+   word for word. FALSE_POSITIVE means only that the tool found nothing of the kind it checks for,
+   and the gate refuses it as a verdict here.
 
-Example: `[{"id": "L-1", "verdict": "CONFIRMED", "settled_by": {"repro": ".claude/audits/repro/test_l1.py", "expect_error": "AssertionError"}}, {"id": "L-2", "verdict": "UNCERTAIN"}]`
+Example: `[{"id": "L-1", "verdict": "CONFIRMED", "settled_by": {"repro": ".claude/audits/repro/test_l1.py", "expect_error": "AssertionError"}}, {"id": "L-2", "verdict": "UNCERTAIN", "tool_said": {"source": "<source>", "evidence": "<evidence>"}}]`
 
 Record it with the count of each verdict:
 
-`python -m cca_checks pipeline record L2.5 --confirmed <n> --fp <n> --uncertain <n> --duplicate 0 --unverified <DEFERRED n> --output .claude/audits/out/L2.5.json`
+`python -m cca_checks pipeline record L2.5 --confirmed <n> --fp 0 --uncertain <n> --duplicate 0 --unverified <DEFERRED n> --output .claude/audits/out/L2.5.json`
 
 With `no-fix`, go to Step 5.
 
@@ -156,9 +159,9 @@ L4. Any edit after a record makes that record stale, and the gate will say so.
 `python -m cca_checks pipeline close`. If it is refused, do what its reason names.
 
 Then print one table, `| id | file:line | sev | verdict | settled by | action |`, where
-`settled by` is the tool's `source` or `none`, and `action` is one of: fixed (with the test),
-deferred, dropped (FALSE_POSITIVE, with the tool's evidence), unverified. End with this line,
-unchanged:
+`settled by` is the `source` of the tool that confirmed it, or `none`, and `action` is one of:
+fixed (with the test), deferred (CONFIRMED, not fixed), unverified (UNCERTAIN or DEFERRED, with its
+`tool_said` if it has one). Every finding of L2 is in the table. End with this line, unchanged:
 
 CCA lite: one agent, LITE gate, tool verdicts only, no independent review. Unverified findings
 are leads, not results.

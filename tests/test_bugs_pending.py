@@ -11,21 +11,20 @@ from cca_checks.bugs import pending
 
 
 def _finish_run_with_a_fix(repo):
-    """A STANDARD run that fixed one finding, recorded through L6, its files on disk."""
-    state = run_start.start("STANDARD", root=repo)
+    """A FAST run that fixed one finding, recorded through L6, its files on disk."""
+    state = run_start.start("FAST", root=repo)
     run_record.record("L1", output=write_output(repo), root=repo)
-    run_record.record("L2", counts={"unique": 0}, output=findings_output(repo), root=repo)
-    run_record.record("L2.5", counts={"confirmed": 0, "fp": 0, "uncertain": 0, "duplicate": 0},
-                      output=verdicts_output(repo), root=repo)
-    run_record.record("L2.6", source="tool", root=repo)
-    run_record.record("L3", counts={"to_fix": 0, "deferred": 0}, output=plan_output(repo), root=repo)
+    found = [{"id": "BUG-001", "priority": "P2", "defect_class": "logic-error"}]
+    run_record.record("L2", counts={"unique": 1}, output=write_output(repo, found), root=repo)
+    run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0},
+                      output=verdicts_output(repo, confirmed=1, ids=["BUG-001"]), root=repo)
+    run_record.record("L3", counts={"to_fix": 1, "deferred": 0},
+                      output=plan_output(repo, to_fix=1, ids=["BUG-001"]), root=repo)
     (repo / "app.py").write_text("x = 2\n", encoding="utf-8")
     l4 = write_output(repo, [{"fix_id": "FIX-001", "finding": "BUG-001", "files": ["app.py"]}])
     run_record.record("L4", fixes=1, output=l4, root=repo)
     run_record.record("L5", root=repo)
     run_record.record("L5.4", source="tool", root=repo)
-    run_record.record("L5.5", root=repo)
-    run_record.record("L5.6", source="tool", root=repo)
     run_record.record("L6", detail="APPROVED", root=repo)
     ledger = repo / ".claude" / "audits" / "AUDITOR_SCORECARD.jsonl"
     with ledger.open("a", encoding="utf-8") as fh:

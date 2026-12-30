@@ -5,8 +5,8 @@
 - `/audit-fix` is the full pipeline, the same `audit-fix.md` Claude Code runs, with the same
   auditor, verifier, reviewer and architect agents dispatched as opencode subagents, and a plugin
   that runs Claude Code's guards.
-- `/cca-lite` is one agent with no subagents, sized for a small local model: the tools settle
-  its findings and nothing reviews its work.
+- `/cca-lite` is one agent with no subagents, sized for a small local model: only the
+  tools confirm its findings, and nothing reviews its work.
 
 Both record every step with `python -m cca_checks pipeline`, and a step the gate refuses is not
 done. Both work with any model opencode can reach, OpenRouter's included.
@@ -96,21 +96,31 @@ The command asks for a narrower scope past 400 changed lines or 8 files.
 | Layer | On LITE |
 |---|---|
 | L1, L2 | the agent's findings, recorded with the schema `/audit-fix` uses |
-| L2.5 | each CONFIRMED or FALSE_POSITIVE row names the `check` claim or `repro` test that settled it in `settled_by`; `record L2.5` runs that tool again and refuses a row whose verdict it does not reproduce, or that names none. DUPLICATE is refused. A finding no tool settled is UNCERTAIN (P1) or DEFERRED (P2, P3) |
+| L2.5 | each CONFIRMED row names the `check` claim or `repro` test that confirmed it in `settled_by`; `record L2.5` runs that tool again and refuses a row it does not confirm again, or that names none. FALSE_POSITIVE and DUPLICATE are refused. A finding no tool confirmed is UNCERTAIN (P1) or DEFERRED (P2, P3) |
 | L2.6, L5.5 | not owed: there is no auditor ledger and no regression reviewer |
 | L3 | only CONFIRMED findings are planned |
-| L4, L5 | the fixes and their tests |
+| L4, L5 | the fixes and their tests; `record L4` refuses a fix whose finding L2.5 did not confirm |
 | L5.4 | the deterministic fix audit (`fixaudit check` and `record`), as on FAST |
 | L5.6 | owed whenever the run fixes; `tautology verify --record` refuses until every planned fix, P2 included, has a RED proof |
-| L6 | not owed: no architect. Its false positives therefore never become suppressing records |
+| L6 | not owed: no architect. L2.5 takes no FALSE_POSITIVE, so there is none for an architect to accept |
+
+If a tool ran on a finding it did not confirm, the command asks the agent to keep its words in
+`tool_said`; the gate does not check that.
 
 A LITE run starts in DIFF mode only and takes no `--auditor`. Record L2.5 from the repository
 root: the checkers resolve the findings' files against the working directory.
 
 ### What it does not give you
 
-- No independent second look. A finding the tools cannot settle stays unverified and is never
-  fixed; the report lists it as a lead.
+- No independent second look. A finding no tool confirmed stays unverified and is not fixed; the
+  report lists it as a lead.
+- No dismissal by a tool, so a lead that is wrong stays in the report. A P1 waits for a person; a
+  P2 or P3 joins the pool `/audit-fix deferred` can take. That pass judges only code inside the diff
+  against the run's base commit: a finding in unchanged code, which `files` can raise, it drops as
+  out of scope.
+- No proof that a CONFIRMED is the defect described. It says that the named check reported a problem
+  of its kind at that line, or for `clock_leak` in the function around it, or that the named test
+  failed; nothing checks that this is the problem the finding describes.
 - The repro tests live under `.claude/audits/repro/`, which the tree fingerprint ignores, so a
   `no-fix` run leaves the project untouched.
 

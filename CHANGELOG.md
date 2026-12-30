@@ -38,6 +38,39 @@ fetch is ended at the limit all the same.
 **The `queue stop` and `queue resume` commands that `pipeline start` prints name their queue** with
 `--run`, so they act on the queue the message is about.
 
+**On LITE no tool dismisses a finding any more.** A `/cca-lite` run dropped a finding as a false
+positive when the check the agent named found nothing at its line. A check finds only problems of its
+own kind, so one that had nothing to do with the finding could drop a real P1, and no later step of a
+LITE run looked at it again. `pipeline record L2.5` now refuses a FALSE_POSITIVE on LITE, whatever
+tool it names, and says what to write: UNCERTAIN for a P1, DEFERRED for a P2 or P3, with what the tool
+said kept beside it. The report shows such a finding as unverified instead of dropped, so expect more
+leads to read; `/audit-fix deferred` can take the P2 and P3 ones, and judges those in changed code.
+FAST, STANDARD, DEEP and the checks are unchanged. Run `cca-audit install-opencode` again to get the
+new command: the gate refuses the false positives the old one records.
+
+**`record L4` refuses a fix for a finding L2.5 did not confirm.** Outside a fix run the ids in the L4
+file were compared with nothing, so a fix could answer a finding that was UNCERTAIN, a false positive
+or passed on unverified, or one that does not exist. A LITE run has no architect to notice, so it
+could close with that fix in it. The ids are now compared with the verdicts L2.5 stored, and the refusal
+names each wrong one and its verdict. When those verdicts are lost, `record L4` refuses as well, and
+says to undo the run's edits, abort the run and start again. An L4 without fixes is recorded as before.
+
+**`record L6` and `pipeline close` refuse when the verdicts of L2.5 they need are lost.** When the
+stored `runs/<run_id>/L2.5.json` was missing or unreadable, or had lost a verdict, after L2.5 was
+recorded, both read it as a run without that verdict. `pipeline record L6 --detail APPROVED` accepted
+an approval without the architect's ACCEPT or REJECT of a false positive, and `pipeline close` left the
+findings L2.5 had passed on, and the confirmed ones of a `no-fix` run, out of the pool a later
+deferred run takes. Both now read the stored L2 and L2.5 as L3 does, held to their shape and to the
+counts L2.5 was recorded with, and refuse when they do not agree; `close` refuses before it writes
+the fix queue or the run summary. The refusal names the file and a way out. Before L4 that is to record
+the named layer again, then each later layer the run owes, and, if one of those records is refused, to
+end the run with `pipeline abort` and start again. Once L4 is recorded the refusal names `pipeline
+abort` instead. After a refused `record L6` the edits are then reverted and the run started again, for
+a fix run with `/audit-fix continue`. After a refused `close` the fixes are kept and committed, and the
+same code is audited afresh, because an aborted run leaves no pool. A REVISE or BLOCKED without
+`--output` decides no false positive and is recorded as before, and a run whose L2.5 left no finding
+to a later pass, such as a fix run or a deferred run, closes as before.
+
 ## [0.22.1] - 2026-12-30
 
 **Upgrade note: reinstall every client.** After `pip install -U cca-audit`, run `cca-audit install`,

@@ -1,7 +1,7 @@
 """What a recorded layer must agree with: its counts, its work file and the earlier layers.
 
 `run_record.record` calls `_check_counts` and then `_check_shape`. Both only read, but for the
-tools a LITE run's L2.5 is settled with again, so a refusal here leaves the run as it was.
+tools that settle a LITE run's CONFIRMED findings again, so a refusal here leaves the run as it was.
 """
 
 from __future__ import annotations
@@ -304,9 +304,33 @@ def _check_queue_priorities(plan: dict[str, list[str]], priority: dict[str, str]
             f"L3 queues {', '.join(queued)}; only a P1 or P2 gets a fix run of its own")
 
 
+def _check_l4_confirmed(state: PipelineState, fixes: list[dict], root) -> None:
+    """Refuse an L4 that answers a finding L2.5 did not confirm; `[]` needs no verdict."""
+    answered = sorted({f["finding"] for f in fixes})
+    if not answered:
+        return
+    verdicts = false_positives.stored_verdicts(
+        state, root, "L4 cannot be recorded",
+        way_out="Undo this run's edits and only those, the files it added included, then end the "
+        'run with `python -m cca_checks pipeline abort --reason "<why>"` and start again (a fix '
+        "run with `/audit-fix continue`)")
+    wrong = [f"{i} ({verdicts.get(i, 'L2.5 judged no such finding')})" for i in answered
+             if verdicts.get(i) != "CONFIRMED"]
+    if wrong:
+        way_out = ("correct or remove those entries, undo the edits made only for them, and record "
+                   "L4 again")
+        if state.mode == "FIX":
+            kind = "dropped" if verdicts.get(str(state.finding)) in (
+                "STALE", "FALSE_POSITIVE", "DUPLICATE", "PRIOR_FP") else "blocked"
+            way_out = ("undo this run's edits, end the run with `python -m cca_checks pipeline "
+                       f'end-fix --as {kind} --reason "<why>"` and close it')
+        raise layer_outputs.ShapeError(
+            f"L4 answers {', '.join(wrong)}, but a fix answers a finding L2.5 CONFIRMED; {way_out}")
+
+
 def _check_shape(layer: str, state: PipelineState, counts: dict, data: bytes, root) -> None:
     """Refuse an L2, L2.5 or L3 file that disagrees with its counts or with the earlier files,
-    and an L4 file the ledger could not read back.
+    and an L4 file the ledger could not read back or that answers a finding L2.5 did not confirm.
 
     Also the one place a deferral is held to its priority: a P1 is never passed on
     unverified (L2.5) or left unfixed (L3), a P2 may only be DEFERRED on FAST, the tier
@@ -364,22 +388,24 @@ def _check_shape(layer: str, state: PipelineState, counts: dict, data: bytes, ro
                 raise layer_outputs.ShapeError(
                     f"L4 answers {', '.join(others)}, but this run fixes {state.finding} only; "
                     "another finding is fixed in a run of its own")
+            _check_l4_confirmed(state, fixes, root)
     except layer_outputs.ShapeError as exc:
         raise RecordRefused(str(exc)) from exc
 
-#: The verdicts a LITE run's L2.5 may give. DUPLICATE is fp-check's judgement, which a LITE run
-#: has none of; STALE belongs to a DEFERRED run, which is never LITE.
-_LITE_VERDICTS = ("CONFIRMED", "FALSE_POSITIVE", "UNCERTAIN", "DEFERRED", "PRIOR_FP")
+#: The verdicts a LITE run's L2.5 may give. FALSE_POSITIVE and DUPLICATE are fp-check's judgement,
+#: which a LITE run has none of; STALE belongs to a DEFERRED run, which is never LITE.
+_LITE_VERDICTS = ("CONFIRMED", "UNCERTAIN", "DEFERRED", "PRIOR_FP")
 
 
 def _settle_again(verdicts: list, findings: dict, root) -> None:
-    """Refuse a LITE L2.5 unless the tools give again every decisive verdict it holds.
+    """Refuse a LITE L2.5 that dismisses a finding, or whose CONFIRMED no tool gives again.
 
-    A LITE run has no fp-check, so a CONFIRMED or FALSE_POSITIVE stands only on a tool's
-    verdict, and the agent's copy of it is not trusted: each such row names in `settled_by`
-    either the claim (`claim_type`, the finding's own `file` and `line`, an optional `symbol`)
-    or the repro (`repro`, an optional `expect_error`), and the same checker runs here. A
-    different answer, or a row naming neither, refuses the record.
+    A LITE run has no fp-check, and no tool dismisses a finding in its place: a FALSE_POSITIVE is
+    refused whatever it names, before any tool runs. A CONFIRMED stands only on a tool's verdict,
+    and the agent's copy of it is not trusted: each such row names in `settled_by` either the
+    claim (`claim_type`, the finding's own `file` and `line`, an optional `symbol`) or the repro
+    (`repro`, an optional `expect_error`), and the same checker runs here. A different answer, or
+    a row naming neither, refuses the record.
     """
     if pathlib.Path(root).resolve() != pathlib.Path.cwd().resolve():
         raise RecordRefused(
@@ -388,12 +414,19 @@ def _settle_again(verdicts: list, findings: dict, root) -> None:
         )
     for row in verdicts:
         verdict = row["verdict"]
+        if verdict == "FALSE_POSITIVE":
+            raise RecordRefused(
+                f"L2.5 gives {row['id']} FALSE_POSITIVE, but on a LITE run no tool dismisses a "
+                "finding: one that finds nothing found nothing of the kind it checks for. Give a "
+                "P1 UNCERTAIN and a P2 or P3 DEFERRED, and keep what the tool said in the row"
+            )
         if verdict not in _LITE_VERDICTS:
             raise RecordRefused(
                 f"L2.5 gives {row['id']} {verdict}, which a LITE run cannot: only "
                 f"{', '.join(_LITE_VERDICTS)}"
             )
-        if verdict not in ("CONFIRMED", "FALSE_POSITIVE"):
+    for row in verdicts:
+        if row["verdict"] != "CONFIRMED":
             continue
         how = row.get("settled_by")
         finding = findings[row["id"]]
@@ -415,12 +448,12 @@ def _settle_again(verdicts: list, findings: dict, root) -> None:
             again = settle._check(how["claim_type"], args)
         else:
             raise RecordRefused(
-                f"L2.5 gives {row['id']} {verdict} with no \"settled_by\": on a LITE run only a "
-                "tool settles a finding; name the `check` claim or the `repro` test that did, or "
-                "give it UNCERTAIN"
+                f"L2.5 gives {row['id']} CONFIRMED with no \"settled_by\": on a LITE run only a "
+                "tool confirms a finding; name the `check` claim or the `repro` test that did, or "
+                "give a P1 UNCERTAIN and a P2 or P3 DEFERRED"
             )
-        if again.verdict != verdict:
+        if again.verdict != "CONFIRMED":
             raise RecordRefused(
-                f"L2.5 gives {row['id']} {verdict}, but {again.source} says {again.verdict} now "
+                f"L2.5 gives {row['id']} CONFIRMED, but {again.source} says {again.verdict} now "
                 f"({again.evidence})"
             )
