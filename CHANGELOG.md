@@ -10,6 +10,16 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**On LITE no tool dismisses a finding any more.** A `/cca-lite` run dropped a finding as a false
+positive when the check the agent named found nothing at its line. A check finds only problems of its
+own kind, so one that had nothing to do with the finding could drop a real P1, and no later step of a
+LITE run looked at it again. `pipeline record L2.5` now refuses a FALSE_POSITIVE on LITE, whatever
+tool it names, and says what to write: UNCERTAIN for a P1, DEFERRED for a P2 or P3, with what the tool
+said kept beside it. The report shows such a finding as unverified instead of dropped, so expect more
+leads to read; `/audit-fix deferred` can take the P2 and P3 ones, and judges those in changed code.
+FAST, STANDARD, DEEP and the checks are unchanged. Run `cca-audit install-opencode` again to get the
+new command: the gate refuses the false positives the old one records.
+
 **`record L4` refuses a fix for a finding L2.5 did not confirm.** Outside a fix run the ids in the L4
 file were compared with nothing, so a fix could answer a finding that was UNCERTAIN, a false positive
 or passed on unverified, or one that does not exist. A LITE run has no architect to notice, so it
