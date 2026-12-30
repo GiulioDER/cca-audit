@@ -10,6 +10,12 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**An L4 entry that names its findings in two ways answers all of them.** With both `finding` and
+`findings`, only the first was read. A fix run accepted a file that also claimed another finding, and
+a deferred run could hide a fix of a finding nobody confirmed. The fix audit now counts a fix
+once, however many findings it names, both when it checks the fix's size and when it chooses the
+auditors.
+
 **`record L2` refuses a finding that names no place.** A finding without a `file` or a `line` was
 accepted, and a later step could end in a traceback: L2.5 on LITE, or every start of its fix run. The
 refusal says what the two fields hold. `line` 0 means the whole file.
