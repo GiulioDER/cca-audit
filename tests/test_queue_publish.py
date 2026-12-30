@@ -20,10 +20,12 @@ from test_queue_base import (
     own_commit,
     repo,
     stored,
+    to_pr,
 )
 
 from cca_checks import fix_queue, landing, queue_steps, run_close
 from cca_checks import pipeline_state as ps
+from cca_checks.__main__ import main
 
 __all__ = ["develop", "origin", "repo"]  # fixtures
 UNFETCHED = "origin could not be fetched, so its last known state was used"
@@ -105,6 +107,88 @@ def test_a_refused_check_says_that_origin_could_not_be_fetched(repo, empty, caps
     with pytest.raises(ps.RecordRefused, match="origin's default branch is not known"):
         check(repo)
     assert f"note: {UNFETCHED}" in capsys.readouterr().err
+
+
+def test_an_open_fix_is_not_updated_with_commits_only_this_clone_has(
+        repo, origin, monkeypatch, capsys):
+    """The clone has nothing of origin's, and cannot fetch it.
+
+    Red 2026-12-30: against 76c55ab, with the default branch as `landing.fetch` left it merged in
+    `queue_steps.update`, and with `landing.fetch_tip` taking the local branch, the command ended
+    with 0, not 2, and printed the push.
+    """
+    committed(repo, "master")
+    to_pr(repo, "F-1", 1)
+    git(repo, "switch", "-q", "master")
+    (repo / "unpushed.py").write_text("u = 1\n", encoding="utf-8")
+    git(repo, "add", "unpushed.py")
+    git(repo, "commit", "-qm", "unpushed")
+    git(repo, "switch", "-q", "cca/audit/F-1")
+    for ref in git(repo, "for-each-ref", "--format=%(refname)", "refs/remotes").split():
+        git(repo, "update-ref", "--no-deref", "-d", ref)
+    origin.bare.rename(origin.bare.with_name("gone.git"))
+    before = git(repo, "rev-parse", "cca/audit/F-1")
+    monkeypatch.setattr(queue_steps, "_pull_request", lambda *args: {"baseRefName": "master"})
+    code = main(["pipeline", "queue", "--root", str(repo), "update", "F-1"])
+    said = capsys.readouterr()
+    assert (code, said.out) == (2, "")
+    assert "and this clone does not have it" in said.err
+    assert git(repo, "rev-parse", "cca/audit/F-1") == before
+
+
+def on_master(args) -> str:
+    """`gh`, naming master as the branch a pull request targets."""
+    return json.dumps({"baseRefName": "master"})
+
+
+def test_an_open_fix_is_updated_from_the_branch_its_pull_request_targets(repo, origin):
+    """Origin's default branch has moved to develop since the pull request was opened.
+
+    Red 2026-12-30: with the default branch merged in `queue_steps.update`, the fix branch lacked
+    the new commit of master.
+    """
+    committed(repo, "master")
+    to_pr(repo, "F-1", 1)
+    git(origin.clone, "switch", "-qc", "develop")
+    origin.default = "develop"
+    other = origin.commit("develop_only.py", "d = 1\n")
+    git(origin.bare, "symbolic-ref", "HEAD", "refs/heads/develop")
+    git(origin.clone, "switch", "-q", "master")
+    origin.default = "master"
+    wanted = origin.commit("third.py", "z = 1\n")
+    git(repo, "fetch", "-q", "origin", "develop")
+    found = queue_steps.update(repo, "F-1", run=on_master)
+    assert (found["commands"], found["note"]) == (["git push origin cca/audit/F-1"], "")
+    assert landing.is_ancestor(repo, wanted, "cca/audit/F-1")
+    assert not landing.is_ancestor(repo, other, "cca/audit/F-1")
+
+
+def test_an_update_that_cannot_fetch_uses_the_last_known_state_and_says_so(repo, origin):
+    """The clone has fetched the branch before.
+
+    Red 2026-12-30: with the note left out of `landing.fetch_tip`, the answer's was empty.
+    """
+    committed(repo, "master")
+    to_pr(repo, "F-1", 1)
+    known = origin.commit("third.py", "z = 1\n")
+    git(repo, "fetch", "-q", "origin")
+    origin.bare.rename(origin.bare.with_name("gone.git"))
+    found = queue_steps.update(repo, "F-1", run=on_master)
+    assert found["commands"] == ["git push origin cca/audit/F-1"]
+    assert UNFETCHED in found["note"]
+    assert landing.is_ancestor(repo, known, "cca/audit/F-1")
+
+
+def test_an_update_is_refused_when_gh_does_not_name_the_target(repo, origin):
+    """The answer holds no `baseRefName`.
+
+    Red 2026-12-30: with the refusal in `queue_steps.update` disabled, it was refused for another
+    reason: origin's branch None could not be fetched.
+    """
+    committed(repo, "master")
+    to_pr(repo, "F-1", 1)
+    with pytest.raises(queue_steps.StepError, match="did not name the branch that pull request 1"):
+        queue_steps.update(repo, "F-1", run=lambda args: "{}")
 
 
 @pytest.mark.parametrize("waits", [False, True])

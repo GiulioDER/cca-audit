@@ -377,12 +377,20 @@ def test_refresh_names_the_open_pull_requests_in_conflict(repo):
 
 
 def test_update_pushes_only_a_branch_it_could_merge(repo, monkeypatch):
-    """Red 2026-12-25: with the conflicting files ignored in `update`, it printed the push."""
+    """Red 2026-12-25: with the conflicting files ignored in `update`, it printed the push.
+    Red 2026-12-30: with the default branch merged there, the tip was not that of the target.
+    """
     queue(repo, "pr_open")
-    monkeypatch.setattr(merge_check, "merge_default", lambda *a: [])
-    assert queue_steps.update(repo, "F-1")["commands"] == ["git push origin cca/audit/F-1"]
+    merged: list[str] = []
+    monkeypatch.setattr(landing, "fetch_tip", lambda root, name: (f"tip of {name}", ""))
+    monkeypatch.setattr(merge_check, "merge_default",
+                        lambda root, branch, tip: merged.append(tip) or [])
+    pulls = GitHub(n1={"baseRefName": "master"})
+    assert queue_steps.update(repo, "F-1", run=pulls)["commands"] == [
+        "git push origin cca/audit/F-1"]
+    assert merged == ["tip of master"]
     monkeypatch.setattr(merge_check, "merge_default", lambda *a: ["app.py"])
-    stuck = queue_steps.update(repo, "F-1")
+    stuck = queue_steps.update(repo, "F-1", run=pulls)
     assert (stuck["updated"], stuck["files"], stuck["commands"]) == (False, ["app.py"], [])
 
 

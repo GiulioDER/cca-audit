@@ -272,6 +272,10 @@ def _fetch_default(root, deadline: float) -> bool:
     return False
 
 
+def _last_known(exc: LandingError) -> str:
+    return f"origin could not be fetched, so its last known state was used ({exc})"
+
+
 def fetch(root) -> Fetched:
     """Ask origin which branch is its default one, and bring that up to date. A failure is returned
     as a note: the caller then works with the last known state. Without an origin there is nothing
@@ -284,9 +288,22 @@ def fetch(root) -> Fetched:
         if no_default:
             _ask_origin(root, deadline, "fetch", "--quiet", "origin")
     except LandingError as exc:
-        return Fetched(f"origin could not be fetched, so its last known state was used ({exc})",
-                       no_default)
+        return Fetched(_last_known(exc), no_default)
     return Fetched("", no_default)
+
+
+def fetch_tip(root, name: str) -> tuple[str, str]:
+    """The tip of origin's branch `name`, and a note when it could not be fetched and the last one
+    known here is given. Refused when this clone has none; a local branch is never used."""
+    ref, note = f"{_ORIGIN}{name}", ""
+    try:
+        _fetch_branch(root, name, time.monotonic() + FETCH_LIMIT_S)
+    except LandingError as exc:
+        if not _succeeds(root, "rev-parse", "--verify", "--quiet", ref):
+            raise LandingError(f"origin's branch {name} could not be fetched, and this clone does "
+                               f"not have it ({exc})") from exc
+        note = _last_known(exc)
+    return _git(root, "rev-parse", ref), note
 
 
 def _may_push(root, run: Runner) -> bool:

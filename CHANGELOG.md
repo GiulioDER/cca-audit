@@ -48,6 +48,12 @@ For a queue that publishes, `pipeline queue check` says when `origin` could not 
 refuses, and in the `note` of any answer it gives, also when the fixes are commits on the audited
 branch.
 
+**`pipeline queue update` merges the branch the pull request targets.** It merged the default branch,
+which may be another one once the default has changed on GitHub. In a clone that did not know
+`origin`'s default branch, that could be the local `main` or `master`, with commits that were never
+pushed. The target is now fetched from `origin`. When that fails, the last state this clone has of it
+is used, with a note; when it has none, the update is refused.
+
 **The fetch before a fix ends after 60 seconds.** A server that did not answer kept `pipeline start`
 waiting without a limit. It now ends as any failed fetch does: a note, and the last known state. During
 that fetch git does not ask for a username or password on the terminal, and Git Credential Manager is

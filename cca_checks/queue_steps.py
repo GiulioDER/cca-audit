@@ -224,16 +224,19 @@ def refresh(root, *, no_pr: bool = False, run: Runner = gh) -> list[dict]:
     return actions
 
 
-def update(root, finding: str, *, run_id: str = "") -> dict:
-    """Merge the default branch into the branch of an open pull request, when all they conflict in
-    is a changelog. Any other conflict is reported and the branch left alone."""
+def update(root, finding: str, *, run_id: str = "", run: Runner = gh) -> dict:
+    """Merge the branch that an open pull request targets, as origin has it, into the pull request's
+    branch. Conflicting lines in a changelog are resolved by keeping both sides; any other conflict
+    is reported and the branch left alone."""
     _refuse_open_run(root)
     queue, entry = _find(root, finding, run_id, "pr_open")
     if queue["landing"] != "pr":
         raise StepError(f"{entry['branch']} is the audited branch; merging into it is its owner's")
-    note = landing.fetch(root).note
-    base = landing.default_tip(root) or queue["base"]
-    files = merge_check.merge_default(root, entry["branch"], base)
+    target = _pull_request(root, entry["pr"], run, "baseRefName").get("baseRefName")
+    if not target:
+        raise StepError(f"gh did not name the branch that pull request {entry['pr']} targets")
+    tip, note = landing.fetch_tip(root, target)
+    files = merge_check.merge_default(root, entry["branch"], tip)
     if files:
         return {"finding": finding, "updated": False, "files": files, "commands": [],
                 "note": f"pull request {entry['pr']} conflicts in {', '.join(files)}, which needs "
