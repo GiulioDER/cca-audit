@@ -157,23 +157,27 @@ def _files_of(hunks: list[Hunk], fix: dict) -> set[str]:
 
 
 def size_report(hunks: list[Hunk], fixes: list[dict]) -> list[dict]:
-    """Per fix, its changed non-test lines; a file listed by k fixes counts 1/k to each."""
-    def files_of(fix: dict) -> set[str]:
-        return _files_of(hunks, fix)
-
+    """Per fix, its changed non-test lines; a file listed by k fixes counts 1/k to each. The
+    entries of one `fix_id` are one fix."""
+    files: dict[str, set[str]] = {}
+    reasoned: set[str] = set()
+    for fix in fixes:
+        files.setdefault(fix["fix_id"], set()).update(_files_of(hunks, fix))
+        if str(fix.get("size_reason") or "").strip():
+            reasoned.add(fix["fix_id"])
     lines: dict[str, int] = {}
     for h in hunks:
         if not is_test_path(h.path):
             lines[h.path] = lines.get(h.path, 0) + len(h.added) + len(h.removed)
     sharing: dict[str, int] = {}
-    for fix in fixes:
-        for f in files_of(fix):
+    for listed in files.values():
+        for f in listed:
             sharing[f] = sharing.get(f, 0) + 1
     out = []
-    for fix in fixes:
-        total = sum(lines.get(f, 0) / sharing[f] for f in files_of(fix))
-        out.append({"fix_id": fix["fix_id"], "lines": total, "over": total > SIZE_THRESHOLD,
-                    "has_reason": bool(str(fix.get("size_reason") or "").strip())})
+    for fix_id, listed in files.items():
+        total = sum(lines.get(f, 0) / sharing[f] for f in listed)
+        out.append({"fix_id": fix_id, "lines": total, "over": total > SIZE_THRESHOLD,
+                    "has_reason": fix_id in reasoned})
     return out
 
 
@@ -565,15 +569,16 @@ def auditors_for(fixes: list[dict], flags: list[dict], categories: dict[str, str
     category, and those its flagged mechanisms route to. A tie goes first to an auditor a
     mechanism routes to, security-auditor first, so a process launch cannot lose its security
     review to alphabetical order; then alphabetically."""
-    needs: dict[str, int] = {}
+    needs: dict[str, set[str]] = {}
     for fix in fixes:
         wanted = {a for f in flags if f["fix_id"] == fix["fix_id"] for a in f["auditors"]}
         if fix.get("finding") in categories:
             wanted.add(categories[fix["finding"]])
         for a in wanted:
-            needs[a] = needs.get(a, 0) + 1
+            needs.setdefault(a, set()).add(fix["fix_id"])
     routed = {a for f in flags for a in f["auditors"]}
-    rank = sorted(needs, key=lambda a: (-needs[a], a not in routed, a != "security-auditor", a))
+    rank = sorted(needs, key=lambda a: (-len(needs[a]), a not in routed,
+                                        a != "security-auditor", a))
     return rank[:MAX_AUDITORS]
 
 
