@@ -6,6 +6,7 @@ import http.server
 import json
 import pathlib
 import subprocess
+import sys
 import threading
 import time
 import types
@@ -167,10 +168,10 @@ def test_a_default_branch_that_lost_the_audited_commit_is_refused(repo, origin, 
 
 def test_without_a_default_branch_fixes_start_from_the_commit_the_queue_stored(repo):
     """Red 2026-12-29: with `_base_of` returning HEAD when there is no default branch, F-2 started
-    from the fix of F-1.
+    from the fix of F-1. Red 2026-12-30: the same, now that the queue is one that publishes nothing.
     """
     git(repo, "branch", "-M", "work")
-    audited = audit(repo)
+    audited = audit(repo, no_pr=True)
     fixed(repo)
     assert start_fix(repo, "F-2").start_commit == audited
 
@@ -398,7 +399,7 @@ def test_unpushed_commits_on_a_default_branch_the_clone_did_not_know_are_refused
 @pytest.mark.parametrize("by", ["queue", "deferred"])
 def test_no_landing_that_publishes_is_decided_on_an_origin_nobody_can_ask(repo, develop, by):
     """Red 2026-12-30: against cf63c76, and with that refusal in `_decide` disabled, both cases DID
-    NOT RAISE.
+    NOT RAISE. Since `_base_of` refuses as well, only the deferred one does with it disabled.
     """
     develop.bare.rename(develop.bare.with_name("gone.git"))
     with pytest.raises(ps.RecordRefused, match="git remote set-head origin <name>"):
@@ -490,12 +491,8 @@ def test_a_rewrite_something_else_fetched_first_is_refused_all_the_same(repo, or
             start_fix(repo)
 
 
-def test_a_commit_the_default_branch_lost_before_the_audit_is_a_branchs_own(repo, origin):
-    """What the refusal of a rewrite asks for, another audit, must not be refused again.
-
-    Red 2026-12-30: with every entry of the log counted, whatever its time, the start was refused;
-    without `started_utc` in the summary, KeyError here.
-    """
+def audited_after_a_rewrite(repo, origin) -> None:
+    """A closed audit, on the branch `same`, of a commit the default branch lost before it."""
     git(repo, "switch", "-qc", "same")
     origin.rewrite()
     git(repo, "fetch", "-q", "origin")
@@ -504,6 +501,15 @@ def test_a_commit_the_default_branch_lost_before_the_audit_is_a_branchs_own(repo
     told = json.loads(summary.read_bytes())
     assert "2020" < told["started_utc"] <= told["completed_utc"]
     summary.write_text(json.dumps({**told, "started_utc": "2090-01-01T00:00:00Z"}), encoding="utf-8")
+
+
+def test_a_commit_the_default_branch_lost_before_the_audit_is_a_branchs_own(repo, origin):
+    """What the refusal of a rewrite asks for, another audit, must not be refused again.
+
+    Red 2026-12-30: with every entry of the log counted, whatever its time, the start was refused;
+    without `started_utc` in the summary, KeyError in `audited_after_a_rewrite`.
+    """
+    audited_after_a_rewrite(repo, origin)
     start_fix(repo)
     assert fix_queue.required(repo, "audit")["landing"] == "commit"
 
@@ -560,7 +566,7 @@ def test_a_long_log_of_the_default_branch_is_asked_about_at_once(repo, origin, m
 
 
 def test_a_default_branch_renamed_on_origin_is_followed(repo, origin):
-    """Red 2026-12-30: against cf63c76, and with a failed fetch of the known name ending
+    """Red 2026-12-30: against cf63c76, and with the `symbolic-ref` call left out of
     `_fetch_default`, the fix started from the audited commit.
     """
     audit(repo)
@@ -644,26 +650,34 @@ def test_a_fetch_does_not_ask_for_a_password(repo, tmp_path_factory, monkeypatch
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             git(repo, "remote", "add", "origin", f"http://127.0.0.1:{server.server_port}/name.git")
-            note = landing.fetch(repo)
+            note = landing.fetch(repo).note
         finally:
             server.shutdown()
     assert "terminal prompts disabled" in note
     assert told.read_text(encoding="utf-8") == "never"
 
 
-def test_a_fetch_that_was_ended_changes_nothing_afterwards(repo, origin, monkeypatch):
+def test_a_fetch_that_was_ended_changes_nothing_afterwards(
+        repo, origin, tmp_path_factory, monkeypatch):
     """On Windows `git` may be a wrapper, and ending that one alone leaves the fetch running.
+    Elsewhere the test puts one in front of it.
 
-    Red 2026-12-30: against cf63c76, and with no timeout in `_ask_origin`, the fix started from the
-    new commit.
+    Red 2026-12-30, on Linux: with `proc.send_signal` in place of both `os.killpg` calls in
+    `_end_tree`, origin/master had moved to the new commit; with no timeout in `_ask_origin`, DID NOT
+    RAISE.
     """
-    audited = audit(repo)
+    known = git(repo, "rev-parse", "refs/remotes/origin/master")
     origin.commit("third.py", "z = 1\n")
     git(repo, "config", "remote.origin.uploadpack", "sleep 4;git-upload-pack")
-    monkeypatch.setattr(landing, "FETCH_LIMIT_S", 1, raising=False)
-    assert start_fix(repo).start_commit == audited
+    if sys.platform != "win32":
+        real, wrapper = landing.trusted_git(repo), tmp_path_factory.mktemp("wrapper") / "git"
+        wrapper.write_text(f'#!/bin/sh\n"{real}" "$@"\nexit $?\n', encoding="utf-8")
+        wrapper.chmod(0o755)
+        monkeypatch.setattr(landing, "trusted_git", lambda clone: str(wrapper))
+    with pytest.raises(landing.LandingError, match="it did not answer within"):
+        landing._fetch_branch(repo, "master", time.monotonic() + 1)
     time.sleep(5)
-    assert git(repo, "rev-parse", "refs/remotes/origin/master") == audited
+    assert git(repo, "rev-parse", "refs/remotes/origin/master") == known
 
 
 def test_the_printed_queue_commands_name_their_queue(repo, origin):

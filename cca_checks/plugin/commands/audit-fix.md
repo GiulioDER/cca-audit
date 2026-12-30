@@ -1881,7 +1881,9 @@ first fix. Without a yes, commit nothing: run
 5. **Check how it lands:** `python -m cca_checks pipeline queue check <id>`. It merges the fix with the
    current default branch and with every fix of this queue whose pull request is open, runs their tests
    on the result, and puts the checkout back. When the tests cannot run in this checkout (they
-   run on another host, say), pass `--tests-unavailable "<why>"`. Do what its `verdict` says:
+   run on another host, say), pass `--tests-unavailable "<why>"`. When it refuses because of the
+   default branch, publish nothing by hand: stop and give the user the refusal. Otherwise do what its
+   `verdict` says:
 
    | `verdict` | What to do |
    |---|---|
@@ -1926,8 +1928,9 @@ be started and the refusal says to skip it; each is named in the report.
    once, and prints one action per finding that can move now. Run each action's `command`: `fix` opens a
    fix run (the loop, from step 1), `check` tests a waiting fix again, because it was put on hold or a
    pull request it waited for has merged or closed (the loop, from step 5), and `update` merges the
-   default branch into an open pull request that conflicts only in a changelog, and prints the push. A
-   conflict in any other file is reported and left to a person.
+   branch that an open pull request targets into the pull request's branch, and prints the push.
+   Conflicting lines in a changelog are resolved by keeping both sides; any other conflict is reported
+   and left to a person. When `update` is refused, report the refusal and go on with the next action.
 4. The loop, until `pipeline queue` prints no `next`, then § Output Summary, for the queue alone.
 
 ## Output Summary
