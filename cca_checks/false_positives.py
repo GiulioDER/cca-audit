@@ -200,19 +200,46 @@ def _check_prior_fp(state: PipelineState, l25: list, root) -> None:
         )
 
 
+def stored_verdicts(state: PipelineState, root, refused: str, after_l4: str) -> dict[str, str]:
+    """L2.5's verdicts (id to verdict), read from its stored file as it was recorded.
+
+    A stored file that is lost or disagrees with its counts is refused, never read as empty.
+    `refused` opens the refusal with what cannot be done. The rest names a way out: once L4 is
+    recorded it is an abort, and `after_l4` says what becomes of the fixes.
+    """
+    try:
+        l2 = ps._stored_l2(state, root)
+        return ps._stored_l25(state, root, [r["id"] for r in l2])
+    except layer_outputs.ShapeError as exc:
+        problem, _, again = str(exc).rpartition("; ")
+        abort = '`python -m cca_checks pipeline abort --reason "<why>"`'
+        if "L4" in state.layers:
+            way_out = f"This run has recorded L4: end the run with {abort}, {after_l4}"
+        else:
+            way_out = (f"To repair it, {again}, then each later layer this run owes, in order; if "
+                       f"one of them is refused, end the run with {abort} and start again")
+        raise RecordRefused(
+            f"{refused} without the verdicts of L2.5: {problem}. {way_out}"
+        ) from exc
+
+
 def _check_l6(state: PipelineState, detail: str, value: object | None, root) -> None:
     """Refuse an L6 whose false-positive acceptance is missing or malformed.
 
     The architect returns ACCEPT or REJECT with a reason for every FALSE_POSITIVE of L2.5, in
     `{"fp_acceptance": [{"id", "decision", "reason"}]}`. An APPROVED verdict needs one entry per
     false positive: only an accepted one, in an APPROVED run, can become a suppressing record.
+    Any other verdict without a file decides no false positive, and needs none of this.
     """
-    l25 = ps._stored_json(state, "L2.5", root)
-    fps = [r["id"] for r in l25 if isinstance(r, dict) and r.get("verdict") == "FALSE_POSITIVE"
-           and isinstance(r.get("id"), str)] if isinstance(l25, list) else []
     approved = detail.strip().upper() == core.APPROVING_VERDICT
+    if value is None and not approved:
+        return
+    verdicts = stored_verdicts(
+        state, root, "L6 cannot be recorded",
+        "revert its edits and start again (a fix run with `/audit-fix continue`)")
+    fps = [i for i, verdict in verdicts.items() if verdict == "FALSE_POSITIVE"]
     if value is None:
-        if approved and fps:
+        if fps:
             raise RecordRefused(
                 f"L6 APPROVED needs --output with the architect's ACCEPT or REJECT for each "
                 f"false positive ({', '.join(fps)}): a JSON object "
