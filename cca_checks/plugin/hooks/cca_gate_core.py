@@ -41,7 +41,7 @@ SCHEMA = 2
 LAYERS = ("L0.4", "L1", "L2", "L2.5", "L2.6", "L3", "L4", "L5", "L5.4", "L5.5", "L5.6", "L6")
 TIERS = ("FAST", "STANDARD", "DEEP", "LITE")
 #: The tiers with no disposition ledger (Step 2.5b), no L2.6 scorecard and no L5.5 review.
-#: LITE is the single agent tier (`/cca-lite`): its L2.5 verdicts are re-settled by the tools
+#: LITE is the single agent tier (`/cca-lite`): its CONFIRMED findings are re-settled by the tools
 #: at record time instead of by fp-check, and the tool layers L5.4 and L5.6 stand in for L6.
 LIGHT_TIERS = ("FAST", "LITE")
 MODES = ("DIFF", "HUNT", "DEFERRED", "FIX")
