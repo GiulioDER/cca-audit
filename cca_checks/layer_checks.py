@@ -140,8 +140,10 @@ def _check_fp_reasons(state: PipelineState, root) -> None:
     if held:
         raise RecordRefused(
             f"FALSE_POSITIVE row(s) {', '.join(held)} give fp_reason out_of_scope, but run "
-            f"{origin} confirmed each of them and declared it parked, so it is in scope; judge it "
-            "by the other criteria (§ Second Pass, D.4) and correct its row"
+            f"{origin} confirmed each of them and left it unfixed, so it is in scope. Another row "
+            "cannot repair this: end the run with `python -m cca_checks pipeline abort --reason "
+            "\"<why>\"` and start again (a fix run with `/audit-fix continue`), and judge them by "
+            "the other criteria (§ Second Pass, D.4)"
         )
 
 

@@ -170,7 +170,8 @@ fixes its P3 findings together, in one commit.
 Each fix is applied with minimal diffs (fix ONLY what was confirmed; no unrelated refactoring; no test
 structure changes unless a test is wrong; uncertain fixes flagged BLOCKED). On STANDARD/DEEP, each
 fix that changes code, whatever its priority, follows **red→green**: write a failing test that reproduces
-the bug, then fix, then confirm green. A code fix that cannot fail first is parked.
+the bug, then fix, then confirm green. A code fix that cannot fail first is reverted and left to a
+human: its finding ends `blocked` in a fix run, and is declared parked in L4 in a deferred run.
 
 ### Step 5: Re-verify
 

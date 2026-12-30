@@ -1670,8 +1670,8 @@ tool refuses while a fix changes code, and checks the claim against the disposit
 and fixed anything (L3 planned fixes, L4 recorded some, or the tree changed), and refuses when the
 ledger is missing or short of L2.5's confirmed rows on a STANDARD or DEEP run. If every CONFIRMED P1 was
 parked (edit reverted, § Fix Attempt Budget), say so: `verify --no-proofs --parked <N> --record`. N
-cannot exceed the ledger's CONFIRMED P1 count; it is written into L5.6, and the architect checks it
-against FIX_JOURNAL.
+cannot exceed the CONFIRMED P1s this run has to prove, which leaves out one that is queued or
+declared parked in L4; it is written into L5.6, and the architect checks it against FIX_JOURNAL.
 
 Every CONFIRMED P1 that is not parked must carry at least one `RED` proof. A P1 whose only proof is `TAUTOLOGICAL`,
 `INCONCLUSIVE` or `UNPROVEN` is an orphan P1 at the architect gate.
@@ -1864,8 +1864,8 @@ first fix. Without a yes, commit nothing: run
      patch to apply.
    - `attempts` is not empty: the finding was parked before. Give the fixer its `attempts`, so it does not
      repeat an edit a gate rejected. It has one cycle.
-   - `reason` is set, `rebuilt` is false and `attempts` is empty: an earlier run declared the finding
-     parked for that `reason`. Give it to the fixer.
+   - the entry has a `parked_reason`: an earlier run confirmed the finding and left it unfixed, and
+     this says why. Give it to the fixer.
 3. **Commit it** as Step 7 says: `git add <files>`, then `git commit`, exactly one commit.
 4. **Close its run:** `python -m cca_checks pipeline close`. A run that ended without a fix (parked,
    blocked, dropped) closes with no commit once the tree is reverted, and has no step 5: go to the

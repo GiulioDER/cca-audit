@@ -1,8 +1,8 @@
 """`record L4` answers every finding L3 planned: a finding is fixed, or declared parked with a reason.
 
-Red 2026-12-30 for each test not marked as a control: with the production files of commit e58a2a4
-the refusals ended in "DID NOT RAISE", and the other tests failed at the assertion their docstring
-names.
+Red 2026-12-30 for each test that is no control and names no red run of its own: with the production
+files of commit e58a2a4 the refusals ended in "DID NOT RAISE", and the other tests failed at the
+assertion their docstring names.
 """
 
 from __future__ import annotations
@@ -11,7 +11,6 @@ import json
 
 import pytest
 from conftest import (
-    append_ledger,
     batch_run,
     finding_id,
     findings_output,
@@ -28,15 +27,19 @@ from test_fix_runs import (
     plan,
     publish,
     record_l4,
+    second_through_l26,
     start_fix,
     through_l26,
 )
+from test_pre_0110_followup import _no_proofs
 
 from cca_checks import (
     deferred_offer,
+    fix_queue,
     layer_checks,
     owed_proofs,
     plan_answer,
+    queue_steps,
     run_close,
     run_record,
     run_start,
@@ -55,19 +58,10 @@ def lite(repo, monkeypatch, priorities=("P1", "P2")):
 
 def second(repo, priorities=("P3", "P3"), *, to_fix=("F-1", "F-2"), queue=()):
     """The deferred run `second` of a closed no-fix run, through L3, every finding confirmed."""
-    n = len(priorities)
     if ps.load(repo) is None and not (repo / ".claude/audits/runs/parent").exists():
-        through_l26(repo, list(priorities), run_id="parent", no_fix=True)
-        run_close.close(root=repo)
-    run_start.start("STANDARD", "DEFERRED", parent="parent", run_id="second", root=repo)
-    run_record.record("L1", output=write_output(repo), root=repo)
-    wanted = {finding_id(i): p for i, p in enumerate(priorities, 1)}
-    run_record.record("L2", counts={"unique": n},
-                      output=findings_output(repo, n, priorities=wanted), root=repo)
-    append_ledger(repo, "second", n)
-    run_record.record("L2.5", counts={"confirmed": n, "fp": 0, "uncertain": 0, "duplicate": 0},
-                      output=verdicts_output(repo, confirmed=n), root=repo)
-    run_record.record("L2.6", detail="0 cells", source="tool", root=repo)
+        deferred_through_l26(repo, priorities)
+    else:
+        second_through_l26(repo, priorities)
     plan(repo, to_fix=to_fix, queue=queue)
 
 
@@ -203,6 +197,19 @@ def test_an_empty_plan_takes_an_l4_without_fixes(git_repo):
     assert "L4" in answer(git_repo).layers
 
 
+def test_a_finding_l25_no_longer_confirms_needs_no_answer(git_repo, monkeypatch):
+    """`record L4` takes a file that leaves out a planned finding once L2.5, recorded again, no
+    longer confirms it. Red 2026-12-30 with the verdict filter taken out of
+    `plan_answer._to_answer`: the last `answer` was refused, L4 leaves out F-2."""
+    lite(git_repo, monkeypatch)
+    edit(git_repo)
+    with pytest.raises(ps.RecordRefused, match="leaves out F-2"):
+        answer(git_repo, "F-1")
+    run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 1, "duplicate": 0},
+                      output=verdicts_output(git_repo, confirmed=1, uncertain=1), root=git_repo)
+    assert "L4" in answer(git_repo, "F-1").layers
+
+
 # --- where a declared finding goes ------------------------------------------------------------
 
 
@@ -245,7 +252,10 @@ def test_a_deferred_batch_may_be_declared_whole(git_repo):
 
 
 def test_a_queued_finding_brings_the_reason_and_a_whole_budget(git_repo):
-    """Red at the assertion on `reason`: it was empty."""
+    """The assertion on `parked_reason`: the queue entry holds the declared reason in a field of its
+    own, which a skip and a refresh leave as it was. Red 2026-12-30 with fix_queue.py of commit
+    8f425ca, at the first assertion: `parked_reason` was None; and with a skip that also writes
+    `parked_reason`, at the last one: it held 'later'."""
     through_l26(git_repo, ["P2"], run_id="parent", no_fix=True)
     run_close.close(root=git_repo)
     path = git_repo / ".claude/audits/runs/parent/summary.json"
@@ -255,8 +265,13 @@ def test_a_queued_finding_brings_the_reason_and_a_whole_budget(git_repo):
     run_record.record("L6", detail="APPROVED", root=git_repo)
     run_close.close(root=git_repo)
     queue = json.loads((git_repo / ".claude/audits/runs/second/queue.json").read_text("utf-8"))
-    assert queue["entries"][0]["reason"] == WHY
+    assert queue["entries"][0].get("parked_reason") == WHY
+    assert queue["entries"][0]["reason"] == ""
     assert queue["entries"][0]["retried"] is False
+    queue_steps.skip(git_repo, "F-1", "later")
+    queue_steps.refresh(git_repo)
+    entry = fix_queue.required(git_repo, "second")["entries"][0]
+    assert (entry["status"], entry["parked_reason"], entry["reason"]) == ("pending", WHY, "later")
 
 
 def old_l4(repo, value):
@@ -316,7 +331,9 @@ def test_a_no_fix_run_that_recorded_a_plan_may_close(git_repo, monkeypatch):
 
 def test_a_declared_finding_is_not_refuted_as_out_of_scope(git_repo):
     """Red 2026-12-30 with the check of `declared_parked` taken out of `_check_fp_reasons`: DID NOT
-    RAISE, and the deferred run dropped a finding the first run had confirmed."""
+    RAISE, and the deferred run dropped a finding the first run had confirmed. The way out, red
+    2026-12-30: with layer_checks.py of commit 8f425ca the message did not match the pattern; with
+    the abort command taken out of the refusal, the last assertion failed."""
     through_l26(git_repo, ["P1"], run_id="parent", no_fix=True)
     run_close.close(root=git_repo)
     path = git_repo / ".claude/audits/runs/parent/summary.json"
@@ -327,9 +344,11 @@ def test_a_declared_finding_is_not_refuted_as_out_of_scope(git_repo):
     run_record.record("L2", counts={"unique": 1}, root=git_repo,
                       output=findings_output(git_repo, 1, priorities={"F-1": "P1"}))
     refute(git_repo, "second", "F-1")
-    with pytest.raises(ps.RecordRefused, match="run parent confirmed each of them and declared"):
+    with pytest.raises(ps.RecordRefused,
+                       match="run parent confirmed each of them and left it unfixed") as refused:
         run_record.record("L2.5", counts={"confirmed": 0, "fp": 1, "uncertain": 0, "duplicate": 0},
                           output=verdicts_output(git_repo, fp=1), root=git_repo)
+    assert "pipeline abort" in str(refused.value)
 
 
 # --- the red-state proof ----------------------------------------------------------------------
@@ -363,6 +382,20 @@ def test_a_declared_p1_is_not_one_to_prove(git_repo, monkeypatch):
     answer(git_repo, "F-1", parked=[said()])
     monkeypatch.chdir(git_repo)
     assert owed_proofs.planned_p1() == 1
+
+
+def test_the_zero_proof_refusal_counts_the_p1s_left_to_prove(git_repo, monkeypatch, capsys):
+    """The refusal of `verify --no-proofs` names the P1s this run has to prove, without the one L4
+    declares parked. Red 2026-12-30 with the tool of commit 8f425ca, at the assertion on stderr: it
+    said that the disposition ledger holds 1 CONFIRMED P1 finding(s)."""
+    through_l26(git_repo, ["P1", "P1"])
+    batch_run(git_repo)
+    plan(git_repo, to_fix=["F-1", "F-2"])
+    edit(git_repo)
+    answer(git_repo, "F-1", parked=[said()])
+    assert _no_proofs(monkeypatch, git_repo) == 2
+    assert ("zero proofs: this run has 1 CONFIRMED P1 finding(s) to prove and --parked counts 0"
+            in capsys.readouterr().err)
 
 
 def test_a_plan_answered_in_full_is_recorded_as_before(git_repo):

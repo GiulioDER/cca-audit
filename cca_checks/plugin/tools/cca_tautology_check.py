@@ -866,10 +866,9 @@ def _verify_no_proofs(a: argparse.Namespace) -> int:
               file=sys.stderr)
         return 2
     if planned > a.parked:
-        print(f"cannot record L5.6 with zero proofs: the disposition ledger holds "
-              f"{planned} CONFIRMED P1 finding(s) for this run and fixes landed, and "
-              f"{a.parked} were declared parked; each fixed P1 needs a RED proof "
-              "(verify --proof FIX-ID=NODEID --record)", file=sys.stderr)
+        print(f"cannot record L5.6 with zero proofs: this run has {planned} CONFIRMED P1 "
+              f"finding(s) to prove and --parked counts {a.parked}; each fixed P1 needs a RED "
+              "proof (verify --proof FIX-ID=NODEID --record)", file=sys.stderr)
         return 2
     if a.parked:
         return _record("done", f"0 proofs claimed; {a.parked} CONFIRMED P1 parked", [])

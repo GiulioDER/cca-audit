@@ -60,14 +60,14 @@ def path(root, run_id: str) -> pathlib.Path:
 def _entry(finding: dict) -> dict:
     """One queued finding. One that arrives with `prior_attempts` was parked before, so its
     one retry is this queue's first try. One an earlier run declared parked at L4 made no attempt:
-    it brings only the reason."""
+    it brings only the `parked_reason`."""
     attempts = finding.get("prior_attempts") or []
     return {
         "id": finding["id"], "priority": finding["priority"], "status": "pending",
         "fix_run": None, "branch": None, "base": None, "commit": None, "pr": None,
-        "waits_for": [], "reason": finding.get("parked_reason") or "",
-        "attempts": attempts, "retried": bool(attempts),
+        "waits_for": [], "reason": "", "attempts": attempts, "retried": bool(attempts),
         "rebuilt": False, "test_cmds": [], "verdict": "",
+        **({"parked_reason": finding["parked_reason"]} if finding.get("parked_reason") else {}),
     }
 
 
