@@ -10,6 +10,11 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**A finding checkpoint can be saved again after L2.5 is recorded.** Recording L2 again makes every
+checkpoint stale and L2.5 owed, but `pipeline checkpoint` refused to renew them, so the run could
+only be aborted. A checkpoint's evidence can now also be corrected after L2.5. The refusal of
+`record L2.5` says how to renew a stale checkpoint.
+
 **`record L3` is refused in a `no-fix` run.** Such a run closes after L2.5 (L2.6 on STANDARD and
 DEEP) and leaves its CONFIRMED and DEFERRED findings to a later deferred pass, but it accepted a fix
 plan. When the plan had a queue, `pipeline close` opened a fix queue for a run that was told not to
