@@ -159,9 +159,9 @@ def _check_l25_counts(state: PipelineState, counts: dict, root) -> None:
     given = {
         k: _need(counts, k, layer) for k in ("confirmed", "fp", "uncertain", "duplicate")
     }
-    # Findings passed on without a verdict (P3, and P2 on FAST): Step 2.5 verifies only
-    # P1/P2, so without this count every run with a P3 was refused here. The L2.5 file
-    # marks each of them DEFERRED, and the ledger holds no row for them.
+    # Findings passed on without a verdict (`checkpoint_gate._deferrable` says which): without
+    # this count every run that passes one on would be refused here. The L2.5 file marks each of
+    # them DEFERRED, and the ledger holds no row for them.
     unverified = _optional(counts, "unverified", layer)
     given["stale"] = _optional(counts, "stale", layer)
     given["prior_fp"] = _optional(counts, "prior_fp", layer)
@@ -231,6 +231,22 @@ def _deferral_label(finding: dict) -> str:
     if finding["priority"] == "P3":
         return f'{finding["id"]} (P3 {finding.get("defect_class")})'
     return f'{finding["id"]} ({finding["priority"]})'
+
+
+def _deferral_rule(tier: str) -> str:
+    """What L2.5 may pass on unverified on a run of `tier`, and how to give a verdict instead."""
+    if tier in core.LIGHT_TIERS:
+        allowed = "P2 and P3 findings"
+    else:
+        *others, last = layer_outputs.DEFERRABLE_P3_CLASSES
+        allowed = f"a P3 of class {', '.join(others)} or {last}"
+    if tier == "LITE":
+        way_out = ('Give each finding named CONFIRMED, with "settled_by", when a tool confirms it, '
+                   "and UNCERTAIN when none does")
+    else:
+        way_out = ("Have fp-check verify each finding named and record its verdict, UNCERTAIN when "
+                   "it cannot settle it")
+    return f"on {tier} it may pass on unverified only {allowed}. {way_out}"
 
 
 def _origin(state: PipelineState, root) -> tuple[str, str | None]:
@@ -355,12 +371,11 @@ def _check_shape(layer: str, state: PipelineState, counts: dict, data: bytes, ro
     and an L4 file the ledger could not read back, that answers a finding L2.5 did not confirm, or
     that leaves out a finding L3 planned without declaring it parked.
 
-    Also the one place a deferral is held to its priority: a P1 is never passed on
-    unverified (L2.5) or left unfixed (L3), a P2 may only be DEFERRED on FAST, the tier
-    that does not verify its P2s, and off FAST a P3 only when its defect class claims no
-    behaviour change (`layer_outputs.DEFERRABLE_P3_CLASSES`). A DEFERRED run's L2 is held to
-    its parent's pool (see `_held_to_pool`), unless the parent is a `commit:<sha>`, which left
-    no stored pool.
+    Also the one place a deferral is held to its priority: at L2.5 a P1 is never passed on
+    unverified, any P2 or P3 may be DEFERRED on FAST and LITE, and on STANDARD and DEEP only a P3
+    whose defect class claims no behaviour change (`layer_outputs.DEFERRABLE_P3_CLASSES`); at L3 a
+    P1 is never deferred. A DEFERRED run's L2 is held to its parent's pool (see `_held_to_pool`),
+    unless the parent is a `commit:<sha>`, which left no stored pool.
     """
     value = json.loads(data)
     try:
@@ -380,9 +395,7 @@ def _check_shape(layer: str, state: PipelineState, counts: dict, data: bytes, ro
             ]
             if barred:
                 raise layer_outputs.ShapeError(
-                    f"L2.5 defers {', '.join(barred)}; only P3 findings of a class that claims "
-                    f"no behaviour change ({', '.join(layer_outputs.DEFERRABLE_P3_CLASSES)}) "
-                    "may be passed on unverified, and on FAST any P2 or P3"
+                    f"L2.5 defers {', '.join(barred)}, but {_deferral_rule(state.tier)}"
                 )
             checkpoint_gate._check_checkpoint_results(state, value)
             false_positives._check_prior_fp(state, value, root)
