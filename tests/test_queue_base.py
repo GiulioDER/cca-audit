@@ -6,6 +6,7 @@ import http.server
 import json
 import pathlib
 import subprocess
+import sys
 import threading
 import time
 
@@ -561,7 +562,7 @@ def test_a_long_log_of_the_default_branch_is_asked_about_at_once(repo, origin, m
 
 
 def test_a_default_branch_renamed_on_origin_is_followed(repo, origin):
-    """Red 2026-12-30: against cf63c76, and with a failed fetch of the known name ending
+    """Red 2026-12-30: against cf63c76, and with the `symbolic-ref` call left out of
     `_fetch_default`, the fix started from the audited commit.
     """
     audit(repo)
@@ -624,19 +625,27 @@ def test_a_fetch_does_not_ask_for_a_password(repo, tmp_path_factory, monkeypatch
     assert told.read_text(encoding="utf-8") == "never"
 
 
-def test_a_fetch_that_was_ended_changes_nothing_afterwards(repo, origin, monkeypatch):
+def test_a_fetch_that_was_ended_changes_nothing_afterwards(
+        repo, origin, tmp_path_factory, monkeypatch):
     """On Windows `git` may be a wrapper, and ending that one alone leaves the fetch running.
+    Elsewhere the test puts one in front of it.
 
-    Red 2026-12-30: against cf63c76, and with no timeout in `_ask_origin`, the fix started from the
-    new commit.
+    Red 2026-12-30, on Linux: with `proc.send_signal` in place of both `os.killpg` calls in
+    `_end_tree`, origin/master had moved to the new commit; with no timeout in `_ask_origin`, DID NOT
+    RAISE.
     """
-    audited = audit(repo)
+    known = git(repo, "rev-parse", "refs/remotes/origin/master")
     origin.commit("third.py", "z = 1\n")
     git(repo, "config", "remote.origin.uploadpack", "sleep 4;git-upload-pack")
-    monkeypatch.setattr(landing, "FETCH_LIMIT_S", 1, raising=False)
-    assert start_fix(repo).start_commit == audited
+    if sys.platform != "win32":
+        real, wrapper = landing.trusted_git(repo), tmp_path_factory.mktemp("wrapper") / "git"
+        wrapper.write_text(f'#!/bin/sh\n"{real}" "$@"\nexit $?\n', encoding="utf-8")
+        wrapper.chmod(0o755)
+        monkeypatch.setattr(landing, "trusted_git", lambda clone: str(wrapper))
+    with pytest.raises(landing.LandingError, match="it did not answer within"):
+        landing._fetch_branch(repo, "master", time.monotonic() + 1)
     time.sleep(5)
-    assert git(repo, "rev-parse", "refs/remotes/origin/master") == audited
+    assert git(repo, "rev-parse", "refs/remotes/origin/master") == known
 
 
 def test_the_printed_queue_commands_name_their_queue(repo, origin):

@@ -185,10 +185,12 @@ starts. `origin`'s default branch is fetched first:
 | uncommitted changes | nowhere until they are committed: you are asked once |
 
 The default branch is fetched before each fix with a branch of its own starts, so the fix holds every
-fix merged into that branch before it, and none whose pull request is still open. When `origin` cannot
-be fetched, or does not answer within 60 seconds, `pipeline start` prints a note and uses the last known
-state. For a queue that publishes, `pipeline queue check` fetches it too. When that fetch fails, it does
-the same, and any answer it then gives says so in its `note` as well.
+fix merged into that branch before it, and none whose pull request is still open. Each time, `origin` is
+asked which branch is its default one, and this clone's `origin/HEAD` is set to the one it names once
+the clone has that branch. When `origin` cannot be fetched, or does not answer within 60 seconds,
+`pipeline start` prints a note and uses the last known state. For a queue that publishes, `pipeline
+queue check` fetches it too. When that fetch fails, it does the same, and any answer it then gives says
+so in its `note` as well.
 
 A queue that publishes is refused in two cases, because its push could carry commits that `origin` never
 had. Both are checked when a fix with a branch of its own starts, and again before `pipeline queue
@@ -196,12 +198,14 @@ check` prints a push, so they also hold for a fix that an older version committe
 
 - `origin`'s default branch is not known after the fetch. That is so when `origin` names no default
   branch, as an empty one does, unless the branch that this clone's `origin/HEAD` names could be
-  fetched from it; and when `origin` could not be fetched and this clone has no `origin/HEAD`,
-  `origin/master` or `origin/main`. The start that decides the landing is refused for this too, also
-  when the fixes are commits on the audited branch. The refusal names the commands that tell the clone;
-  an empty `origin` needs its default branch pushed first.
-- The default branch lacks the commit the fix starts from, and the default branch itself or a detached
-  HEAD was checked out when the landing was decided.
+  fetched from it; when it names one that could not be fetched and that this clone does not have; and
+  when `origin` could not be fetched and this clone has no `origin/HEAD`, `origin/master` or
+  `origin/main`. The start that decides the landing is refused for this too, also when the fixes are
+  commits on the audited branch. The refusal names the commands that tell the clone; an empty `origin`
+  needs its default branch pushed first.
+- The default branch lacks the commit the fix starts from, and what was checked out when the landing was
+  decided was a detached HEAD or the branch that is the default one now. A branch that was the default
+  one only then is not covered.
 
 Bring the commits to `origin`, or publish nothing: start with `--no-pr`, or run `/audit-fix continue
 no-pr` when a fix is committed already.

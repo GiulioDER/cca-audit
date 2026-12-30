@@ -13,9 +13,10 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 **Where the fixes of a queue land is decided after `origin` is fetched.** The first fix of a queue
 decided it before the fetch, and a deferred run without one. A clone that did not know its default
 branch, or fetched only another one, could give each fix of a feature branch a branch and a pull
-request of its own, which carried the feature's commits too. Both now ask `origin` first, and find out
-which branch is its default when the clone does not know. When the clone still does not know after that,
-and the fixes would be published, the start is refused and names the commands to run.
+request of its own, which carried the feature's commits too. Both now ask `origin` first which branch is
+its default, and set the clone's `origin/HEAD` to the one it names once the clone has that branch, also
+when it named another before or was set by hand. When the clone still does not know after that, and the
+fixes would be published, the start is refused and names the commands to run.
 
 **A queue is told that history was rewritten only when git's log shows it.** A default branch without
 the audited commit used to be reported as rewritten, also when it had never held that commit. The first
@@ -25,8 +26,8 @@ started and no longer does (for an audit closed by 0.22.1 or older, since it clo
 branch of its own was decided on at an earlier start is refused when the log shows that the default
 branch once held the audited commit and no longer does. When the log does not show that, a queue whose
 landing was decided earlier, 0.22.0 and 0.22.1 included, goes on from the commit its fixes were to
-start from, with a note; it is refused, with the reason, when it publishes and that commit was checked
-out on the default branch itself or on a detached HEAD.
+start from, with a note; it is refused, with the reason, when it publishes and what was checked out
+as the landing was decided was a detached HEAD or the branch that is the default one now.
 
 **A fix queue no longer publishes commits that `origin` never had, in two cases it missed.** An
 `origin` that was just created and is still empty has no default branch. The local `main` was taken for

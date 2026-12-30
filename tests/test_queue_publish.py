@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 from conftest import _git as git
@@ -162,6 +163,91 @@ def test_fixes_that_are_commits_on_the_default_branch_are_not_pushed_to_it(
     fix_queue.path(repo, "audit").write_bytes(before)
     queue_steps.refresh(repo, no_pr=True, run=github())
     assert check(repo)["verdict"] == "local"
+
+
+def on_a_second_branch(repo, origin) -> None:
+    """The clone knows master as origin's default branch. The user has a commit of their own on
+    `develop`, which origin has as well."""
+    git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master")
+    git(repo, "push", "-q", "origin", "master:refs/heads/develop")
+    git(repo, "switch", "-qc", "develop")
+    own_commit(repo)
+
+
+@pytest.mark.parametrize("fetched, here", [(True, True), (False, True), (False, False)])
+def test_fixes_on_a_branch_that_became_the_default_one_are_not_pushed_to_it(
+        repo, origin, monkeypatch, capsys, fetched, here):
+    """Origin keeps the old default branch. Not `fetched`: origin says which branch is its default
+    one, and the fetch of that one fails. Not `here`: this clone does not have it either, until the
+    plain fetch that follows. A queue that publishes nothing carries on in each case.
+
+    Red 2026-12-30: against bcddb83 all three DID NOT RAISE; with the known branch fetched first in
+    `_fetch_default`, the fetched one did not; with `origin/HEAD` set only after a fetch that worked,
+    the second did not, and with `raise failed` left out its note was missing; with the failure
+    raised there for a branch that is not `here`, the third did not.
+    """
+    on_a_second_branch(repo, origin)
+    audit(repo)
+    fixed(repo)
+    queue = fix_queue.required(repo, "audit")
+    assert (queue["landing"], queue["start_branch"]) == ("commit", "develop")
+    fix_queue.move(repo, "audit", "F-2", "skipped", reason="later")
+    git(origin.bare, "symbolic-ref", "HEAD", "refs/heads/develop")
+
+    def fails(*args) -> None:
+        raise landing.LandingError("no answer")
+
+    if not fetched:
+        monkeypatch.setattr(landing, "_fetch_branch", fails)
+    if not here:
+        git(repo, "update-ref", "-d", "refs/remotes/origin/develop")
+    why = "develop is origin's default branch and the fixes" if here \
+        else "origin's default branch is not known"
+    capsys.readouterr()
+    with pytest.raises(ps.RecordRefused, match=why):
+        queue_steps.check(repo, "F-1", untested="none here", run=lambda args: "[]")
+    assert (UNFETCHED in capsys.readouterr().err) is (here and not fetched)
+    queue_steps.refresh(repo, no_pr=True, run=github())
+    assert check(repo)["verdict"] == "local"
+
+
+@pytest.mark.parametrize("by", ["queue", "deferred"])
+def test_unpushed_commits_on_a_branch_that_became_the_default_one_are_refused(repo, origin, by):
+    """Origin keeps the old default branch.
+
+    Red 2026-12-30: against bcddb83, and with the known branch fetched first in `_fetch_default`,
+    both DID NOT RAISE.
+    """
+    on_a_second_branch(repo, origin)
+    git(origin.bare, "symbolic-ref", "HEAD", "refs/heads/develop")
+    with pytest.raises(ps.RecordRefused, match="develop is the default branch and holds commits"):
+        landed(repo, by)
+
+
+def test_the_branch_the_clone_knows_is_fetched_when_origin_names_none(repo, origin):
+    """Origin's HEAD names a branch that is not there.
+
+    Red 2026-12-30: with the known branch not fetched in `_fetch_default`, the start was refused,
+    because origin's default branch was not known.
+    """
+    audit(repo)
+    git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master")
+    moved = origin.commit("third.py", "z = 1\n")
+    git(origin.bare, "symbolic-ref", "HEAD", "refs/heads/gone")
+    assert start_fix(repo).start_commit == moved
+
+
+def test_an_origin_head_that_is_right_already_is_not_written_again(repo, origin):
+    """The worktrees of a clone share it.
+
+    Red 2026-12-30: with the comparison with `_known_name` left out of `_fetch_default`, the file
+    had a new time.
+    """
+    git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master")
+    ref = repo / ".git" / "refs" / "remotes" / "origin" / "HEAD"
+    os.utime(ref, (0, 0))
+    assert landing.fetch(repo) == ("", False)
+    assert ref.stat().st_mtime == 0
 
 
 def test_a_stored_landing_starts_no_fix_for_an_empty_origin(repo, empty):

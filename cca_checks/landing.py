@@ -60,8 +60,8 @@ class Landing:
 class Fetched(NamedTuple):
     #: Why origin could not be fetched; empty when it was, or when there is none.
     note: str
-    #: Origin answered and named no default branch. What this clone still holds of an earlier origin
-    #: then says nothing about what a push would publish.
+    #: Origin answered, and named no default branch or one this clone does not have. What this clone
+    #: still holds then says nothing about what a push would publish.
     no_default: bool = False
 
 
@@ -243,28 +243,39 @@ def _known_name(root) -> str | None:
 
 
 def _fetch_default(root, deadline: float) -> bool:
-    """Fetch origin's default branch; False when origin answers that it has none."""
-    known = _known_name(root)
-    if known is not None:
-        # One that origin no longer has is asked for again below.
-        with contextlib.suppress(LandingError):
-            _fetch_branch(root, known, deadline)
-            return True
+    """Fetch the branch origin names as its default one or, when it names none, the one this clone
+    knows; False when neither is there to fetch, or when the one origin names could not be fetched
+    and is not in this clone."""
     heads = [left.removeprefix("ref: refs/heads/") for left, _, name in (
         line.partition("\t") for line in _ask_origin(
             root, deadline, "ls-remote", "--symref", "origin", "HEAD").splitlines())
         if name == "HEAD" and left.startswith("ref: refs/heads/")]
-    if not heads:  # an empty origin, or one whose HEAD names no branch
-        return False
-    _fetch_branch(root, heads[0], deadline)
-    _git(root, "symbolic-ref", f"{_ORIGIN}HEAD", f"{_ORIGIN}{heads[0]}")
-    return True
+    if heads:
+        name, failed = heads[0], None
+        try:
+            _fetch_branch(root, name, deadline)
+        except LandingError as exc:
+            failed = exc
+        if not _succeeds(root, "rev-parse", "--verify", "--quiet", f"{_ORIGIN}{name}"):
+            return False
+        # Origin has answered, so a failed fetch does not leave the old name in place.
+        if _known_name(root) != name:
+            _git(root, "symbolic-ref", f"{_ORIGIN}HEAD", f"{_ORIGIN}{name}")
+        if failed is not None:
+            raise failed
+        return True
+    known = _known_name(root)  # an empty origin, or one whose HEAD names no branch
+    if known is not None:
+        with contextlib.suppress(LandingError):
+            _fetch_branch(root, known, deadline)
+            return True
+    return False
 
 
 def fetch(root) -> Fetched:
-    """Bring origin's default branch up to date, and find out which one it is when this clone does
-    not know. A failure is returned as a note: the caller then works with the last known state.
-    Without an origin there is nothing to fetch."""
+    """Ask origin which branch is its default one, and bring that up to date. A failure is returned
+    as a note: the caller then works with the last known state. Without an origin there is nothing
+    to fetch."""
     if not _succeeds(root, "remote", "get-url", "origin"):
         return Fetched("")
     deadline, no_default = time.monotonic() + FETCH_LIMIT_S, False

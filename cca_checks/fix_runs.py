@@ -144,8 +144,9 @@ def _refuse_unknown_default(root, fetched: landing.Fetched) -> None:
 
 def refuse_unpublishable(root, queue: dict, commit: str, fetched: landing.Fetched) -> None:
     """Refuse to publish a fix made on top of `commit` when origin's default branch is not known, or
-    lacks `commit` although that was checked out on the default branch itself or on a detached HEAD.
-    The commits of a feature branch are published with its fixes.
+    when it lacks `commit` and what was checked out as the landing was decided was a detached HEAD
+    or the branch that is the default one now. The commits of any other branch are published with
+    its fixes, also when it was the default one then.
 
     Refused too are fixes that are commits on the default branch itself: the clone took another
     branch for the default when that landing was decided, or the default branch has changed since.
