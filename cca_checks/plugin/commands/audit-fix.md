@@ -2012,8 +2012,9 @@ verify the pool against a history that does not hold the first run's work.
 ## Second Pass: the Deferred Run
 
 `/audit-fix deferred` runs this pipeline over the findings the last completed run deferred: every
-`DEFERRED` finding of its L2.5 (its P3 findings of a class that claims no behaviour change, and
-every P2 and P3 on FAST) and every id its L3 deferred (its CONFIRMED P3 findings, and P2 findings
+`DEFERRED` finding of its L2.5 (on STANDARD and DEEP its P3 findings of a class that claims no
+behaviour change, on FAST its P2 and P3 findings that were not verified, on LITE its P2 and P3
+findings that no tool confirmed) and every id its L3 deferred (its CONFIRMED P3 findings, and P2 findings
 under `p1-only`), then every finding it parked at the repair cap (§ Fix Attempt Budget), P1
 included, each carrying `prior_attempts`, the brief of the fixes that failed, and every finding a
 LITE run declared parked, P1 included, each carrying `parked_reason`. A `no-fix` run has no L3, so its pool is every CONFIRMED and every `DEFERRED`

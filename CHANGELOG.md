@@ -10,6 +10,11 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**The refusal of a deferral at L2.5 states the rule of the run's own tier.** It said that only FAST
+may pass any P2 or P3 on unverified. LITE may too, so an agent on LITE could give up a deferral it
+was allowed. The refusal now names the tier and what L2.5 may pass on unverified there, and says how
+to give each finding it names a verdict.
+
 **`record L4` accepts an entry that names its finding `finding_id`.** That spelling was allowed, but
 the command ended in a traceback. A file that an older version stored with it, for a fix that was
 parked, could also break `pipeline deferred`, the start of a deferred or fix run, and the close of a

@@ -23,7 +23,7 @@ DEFECT_CLASSES = (
     "doc-drift", "duplication", "maintainability", "other",
 )
 #: The classes whose P3 findings claim no behaviour change, so L2.5 may pass them on
-#: unverified on a tier that runs fp-check. A P3 of any other class says the code does the
+#: unverified even on STANDARD and DEEP. A P3 of any other class says the code does the
 #: wrong thing (a wrong default, a missing check) and is verified like a P2.
 DEFERRABLE_P3_CLASSES = ("performance", "test-weakness", "doc-drift", "duplication",
                          "maintainability")

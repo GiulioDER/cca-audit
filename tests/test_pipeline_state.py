@@ -940,7 +940,7 @@ def test_a_p2_may_be_passed_on_unverified_on_fast(git_repo):
 
 def test_a_behavioural_p3_cannot_be_passed_on_unverified_on_standard(git_repo):
     """A P3 that claims a behaviour change (a wrong result, a missing check) is verified, not
-    DEFERRED, on a tier that runs fp-check; a P3 of a style class may still be deferred.
+    DEFERRED, on STANDARD and DEEP; a P3 of a style class may still be deferred.
 
     Invariant: the seeded hunts lost M017 (a wrong default) and M154 (an off-by-one) because
     each was rated P3 and passed on unverified.
