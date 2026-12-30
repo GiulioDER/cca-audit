@@ -10,6 +10,13 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+## [0.22.1] - 2026-12-30
+
+**Upgrade note: reinstall every client.** After `pip install -U cca-audit`, run `cca-audit install`,
+`cca-audit install-codex` and, for opencode, `cca-audit install-opencode`: the pipeline instructions
+and the `fp-check` prompt changed with the package. A fix queue that 0.22.0 left unfinished can be
+resumed with this version.
+
 **Each queued fix starts from the default branch as it is when that fix starts.** Every fix of a
 queue used to start from the commit that was checked out when the first one started, so a fix to a
 file that a merged fix had already changed was written on old code, conflicted at `pipeline queue
