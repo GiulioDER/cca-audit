@@ -10,6 +10,13 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**`record L4` refuses a fix for a finding L2.5 did not confirm.** Outside a fix run the ids in the L4
+file were compared with nothing, so a fix could answer a finding that was UNCERTAIN, a false positive
+or passed on unverified, or one that does not exist. A LITE run has no architect to notice, so it
+could close with that fix in it. The ids are now compared with the verdicts L2.5 stored, and the refusal
+names each wrong one and its verdict. When those verdicts are lost, `record L4` refuses as well, and
+says to undo the run's edits, abort the run and start again. An L4 without fixes is recorded as before.
+
 **`record L6` and `pipeline close` refuse when the verdicts of L2.5 they need are lost.** When the
 stored `runs/<run_id>/L2.5.json` was missing or unreadable, or had lost a verdict, after L2.5 was
 recorded, both read it as a run without that verdict. `pipeline record L6 --detail APPROVED` accepted

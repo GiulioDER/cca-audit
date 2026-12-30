@@ -200,12 +200,14 @@ def _check_prior_fp(state: PipelineState, l25: list, root) -> None:
         )
 
 
-def stored_verdicts(state: PipelineState, root, refused: str, after_l4: str) -> dict[str, str]:
+def stored_verdicts(state: PipelineState, root, refused: str, after_l4: str = "",
+                    way_out: str = "") -> dict[str, str]:
     """L2.5's verdicts (id to verdict), read from its stored file as it was recorded.
 
     A stored file that is lost or disagrees with its counts is refused, never read as empty.
     `refused` opens the refusal with what cannot be done. The rest names a way out: once L4 is
-    recorded it is an abort, and `after_l4` says what becomes of the fixes.
+    recorded it is an abort, and `after_l4` says what becomes of the fixes. A caller that gives
+    `way_out` has that text printed instead, whether L4 is recorded or not.
     """
     try:
         l2 = ps._stored_l2(state, root)
@@ -213,9 +215,9 @@ def stored_verdicts(state: PipelineState, root, refused: str, after_l4: str) -> 
     except layer_outputs.ShapeError as exc:
         problem, _, again = str(exc).rpartition("; ")
         abort = '`python -m cca_checks pipeline abort --reason "<why>"`'
-        if "L4" in state.layers:
+        if not way_out and "L4" in state.layers:
             way_out = f"This run has recorded L4: end the run with {abort}, {after_l4}"
-        else:
+        elif not way_out:
             way_out = (f"To repair it, {again}, then each later layer this run owes, in order; if "
                        f"one of them is refused, end the run with {abort} and start again")
         raise RecordRefused(

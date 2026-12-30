@@ -1129,7 +1129,8 @@ and independent architect review. Follow the evidence and outcome requirements i
 ```
 
 - `fix_id` and `finding`: the fix and the finding id it answers. In a fix run every entry answers
-  that run's one finding, and `record` refuses another. An entry a kept fix audit pass
+  that run's one finding, and `record` refuses another. In every run `record` refuses an entry whose
+  finding L2.5 did not confirm. An entry a kept fix audit pass
   names stays in L4 with its files, reverted or parked included: its files are how the revert is
   shown, and `fixaudit record` refuses an L4 that drops or renumbers it.
 - `files`: every file the fix changed, at least one, each a repo-relative POSIX path spelt as
