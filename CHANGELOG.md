@@ -38,6 +38,22 @@ launch the built test, its own error could contain the words a finding predicted
 standard harness's line `running N tests`. A test that fails without printing it, as one with
 `harness = false` can, is therefore `UNCERTAIN`.
 
+**The refusal of a `path-containment` finding on FAST and LITE says how to go on.** `record L2` said
+only that the class requires STANDARD or DEEP, and an open run cannot change tier, so the easy way
+past it was to relabel the finding or drop it. The refusal now names the run's tier, the command that
+ends the run and the tiers that accept the finding. `audit-fix.md` and the LITE command say how to go
+on. Run `cca-audit install-opencode` again to get the new LITE command.
+
+**The refusal of a deferral at L2.5 states the rule of the run's own tier.** It said that only FAST
+may pass any P2 or P3 on unverified. LITE may too, so an agent on LITE could give up a deferral it
+was allowed. The refusal now names the tier and what L2.5 may pass on unverified there, and says how
+to give each finding it names a verdict.
+
+**`record L4` accepts an entry that names its finding `finding_id`.** That spelling was allowed, but
+the command ended in a traceback. A file that an older version stored with it, for a fix that was
+parked, could also break `pipeline deferred`, the start of a deferred or fix run, and the close of a
+run that queues fixes, even when they were about another run.
+
 **An L4 entry that names its findings in two ways answers all of them.** With both `finding` and
 `findings`, only the first was read. A fix run accepted a file that also claimed another finding, and
 a deferred run could hide a fix of a finding nobody confirmed. The fix audit now counts a fix
@@ -118,6 +134,11 @@ which may be another one once the default has changed on GitHub. In a clone that
 `origin`'s default branch, that could be the local `main` or `master`, with commits that were never
 pushed. The target is now fetched from `origin`. When that fails, the last state this clone has of it
 is used, with a note; when it has none, the update is refused.
+
+**`pipeline queue check` gives advice that works when a shell cannot use the default branch's name.**
+It said to rename the branch, or to work on another one, and start again, which does not help a fix
+that is committed already. The refusal now says to rename the default branch on `origin` and run the
+refused command again, or to publish nothing.
 
 **The fetch before a fix ends after 60 seconds.** A server that did not answer kept `pipeline start`
 waiting without a limit. It now ends as any failed fetch does: a note, and the last known state. During

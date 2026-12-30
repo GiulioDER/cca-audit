@@ -9,6 +9,7 @@ import pytest
 from conftest import _git as git
 from test_fix_runs import commit_fix, entry, start_fix
 from test_queue_base import (
+    Origin,
     audit,
     audited_after_a_rewrite,
     develop,
@@ -87,15 +88,32 @@ def test_an_empty_origin_does_not_stop_a_queue_that_publishes_nothing(repo, empt
 @pytest.mark.parametrize("kind", ["pr", "commit"])
 def test_a_fix_committed_for_an_empty_origin_is_not_published(repo, empty, kind):
     """Red 2026-12-30: against dc0bcf7, and with the refusal in `queue_steps._check` removed, both
-    DID NOT RAISE.
+    DID NOT RAISE. With "Then start again" in the refusal of `fix_runs._refuse_unknown_default`,
+    both failed on "run the refused command again".
     """
     committed(repo, "main")
     if kind == "commit":
         fix_queue.update(repo, "audit", landing="commit", start_branch="cca/audit/F-1")
     before = fix_queue.path(repo, "audit").read_bytes()
-    with pytest.raises(ps.RecordRefused, match="origin's default branch is not known"):
+    with pytest.raises(ps.RecordRefused, match="origin's default branch is not known") as refused:
         queue_steps.check(repo, "F-1", untested="none here", run=lambda args: "[]")
+    assert "run the refused command again" in str(refused.value)
     assert fix_queue.path(repo, "audit").read_bytes() == before
+
+
+def test_a_fix_for_a_default_branch_the_shell_cannot_name_is_not_published(
+        repo, tmp_path_factory):
+    """Red 2026-12-30: with one text for every caller in `landing._shell_safe`, "rename it, or work on
+    a branch with a plain name, then run the refused command again", it failed on "rename it on
+    origin".
+    """
+    made = Origin(repo, tmp_path_factory.mktemp("remote"), "a$b")
+    committed(repo, "a$b")
+    with pytest.raises(landing.LandingError, match="cannot be used in a shell command") as refused:
+        queue_steps.check(repo, "F-1", untested="none here")
+    assert "rename it on origin and run the refused command again" in str(refused.value)
+    git(made.bare, "branch", "-m", "a$b", "main")
+    assert "--base main " in check(repo)["commands"][1]
 
 
 def test_a_refused_check_says_that_origin_could_not_be_fetched(repo, empty, capsys):

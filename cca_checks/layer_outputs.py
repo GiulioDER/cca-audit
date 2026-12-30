@@ -23,7 +23,7 @@ DEFECT_CLASSES = (
     "doc-drift", "duplication", "maintainability", "other",
 )
 #: The classes whose P3 findings claim no behaviour change, so L2.5 may pass them on
-#: unverified on a tier that runs fp-check. A P3 of any other class says the code does the
+#: unverified even on STANDARD and DEEP. A P3 of any other class says the code does the
 #: wrong thing (a wrong default, a missing check) and is verified like a P2.
 DEFERRABLE_P3_CLASSES = ("performance", "test-weakness", "doc-drift", "duplication",
                          "maintainability")
@@ -68,7 +68,8 @@ def l2_findings(data, unique: int) -> list:
 
 
 def l2_defect_classes(data: list, tier: str | None = None) -> None:
-    """Every L2 finding names one of DEFECT_CLASSES, and `other` says why.
+    """Every L2 finding names one of DEFECT_CLASSES, `other` says why, and, when `tier` is given,
+    `path-containment` needs one of PATH_CONTAINMENT_TIERS.
 
     Checked when L2 is recorded, not by `l2_findings`: that one also re-reads the L2 a run stored
     earlier, and a run that recorded L2 before this rule existed must still be able to finish.
@@ -83,7 +84,10 @@ def l2_defect_classes(data: list, tier: str | None = None) -> None:
         if (row["defect_class"] == "path-containment" and tier is not None
                 and tier not in PATH_CONTAINMENT_TIERS):
             raise ShapeError(
-                f'L2 finding {row["id"]} requires STANDARD or DEEP for path-containment'
+                f'L2 finding {row["id"]} requires STANDARD or DEEP for path-containment, and this '
+                f'run is {tier}. Do not change its class or leave it out to pass: end this run '
+                'with `python -m cca_checks pipeline abort --reason "<why>"` and tell the user '
+                'about the finding, which needs the same code audited at STANDARD or DEEP'
             )
         reason = row.get("defect_class_reason")
         if row["defect_class"] == "other" and not (isinstance(reason, str) and reason.strip()):
@@ -226,7 +230,8 @@ def l4_fixes(data) -> list[dict]:
                     if k not in ("id", "findings", "finding_ids", "finding", "finding_id")}
             out.extend({**base, "fix_id": fix_id, "finding": f} for f in ids)
             continue
-        out.append({**entry, "fix_id": fix_id} if fix_id is not None else entry)
+        named = {"finding": ids[0]} if fix_id is None else {"fix_id": fix_id, "finding": ids[0]}
+        out.append({**entry, **named})
     return out
 
 
