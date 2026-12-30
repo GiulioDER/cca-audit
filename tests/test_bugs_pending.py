@@ -14,7 +14,8 @@ def _finish_run_with_a_fix(repo):
     """A FAST run that fixed one finding, recorded through L6, its files on disk."""
     state = run_start.start("FAST", root=repo)
     run_record.record("L1", output=write_output(repo), root=repo)
-    found = [{"id": "BUG-001", "priority": "P2", "defect_class": "logic-error"}]
+    found = [{"id": "BUG-001", "priority": "P2", "defect_class": "logic-error",
+              "file": "app.py", "line": 1}]
     run_record.record("L2", counts={"unique": 1}, output=write_output(repo, found), root=repo)
     run_record.record("L2.5", counts={"confirmed": 1, "fp": 0, "uncertain": 0, "duplicate": 0},
                       output=verdicts_output(repo, confirmed=1, ids=["BUG-001"]), root=repo)

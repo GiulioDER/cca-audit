@@ -121,7 +121,8 @@ def _run_through_l3(repo, *, rows, to_fix, tier="DEEP", filed_as=None):
     run_record.record("L1", output=write_output(repo), root=repo)
     ids = [finding_id(i) for i in range(1, len(rows) + 1)]
     filed_as = filed_as or {}
-    findings = [{"id": i, "defect_class": "logic-error", "priority": filed_as.get(i, p)}
+    findings = [{"id": i, "defect_class": "logic-error", "priority": filed_as.get(i, p),
+                 "file": "app.py", "line": 1}
                 for i, (p, _) in zip(ids, rows, strict=True)]
     run_record.record("L2", counts={"unique": len(rows)}, output=write_output(repo, findings),
                       root=repo)

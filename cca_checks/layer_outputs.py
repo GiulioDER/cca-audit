@@ -93,6 +93,21 @@ def l2_defect_classes(data: list, tier: str | None = None) -> None:
             )
 
 
+def l2_places(data: list) -> None:
+    """Every L2 finding names its place, which later layers read.
+
+    Checked when L2 is recorded, like `l2_defect_classes` and for the same reason.
+    """
+    for row in data:
+        file, line = row.get("file"), row.get("line")
+        if (not isinstance(file, str) or not file.strip()
+                or not isinstance(line, int) or isinstance(line, bool) or line < 0):
+            raise ShapeError(
+                f'L2 finding {row["id"]} needs "file", a path, and "line", an integer of 0 or '
+                'more (0 for the whole file)'
+            )
+
+
 def l25_verdicts(data, counts: dict, l2_ids) -> dict[str, str]:
     """One verdict per L2 finding, tallying exactly to the recorded counts (id to verdict)."""
     if not isinstance(data, list):
