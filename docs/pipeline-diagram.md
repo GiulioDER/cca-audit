@@ -162,7 +162,8 @@ The audit run fixes nothing itself. After it closes, each queued finding gets a 
 (`pipeline start --mode FIX`), one after another: Steps 4 to 7 below, for that finding alone. The run
 carries the audit's verdict over while the files the finding cites are unchanged, and has the finding
 judged again when one changed. A fix that gets a pull request of its own starts from the default branch
-as it is then, fetched first, so it holds the fixes merged before it. A deferred run queues its P1 and P2 findings the same way and
+as it is then, fetched first, so it holds the fixes merged before it
+([configuration.md](configuration.md) names the exceptions). A deferred run queues its P1 and P2 findings the same way and
 fixes its P3 findings together, in one commit.
 
 ### Step 4: Implement Fixes

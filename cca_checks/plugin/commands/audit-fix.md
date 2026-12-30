@@ -1843,10 +1843,13 @@ first fix. Without a yes, commit nothing: run
 
 1. **Open its run.** `python -m cca_checks pipeline start --mode FIX --from <audit run> --finding <id>`.
    It checks out the branch the fix belongs on and carries Layers 1 to 3 over from the audit run, so
-   you run no auditor. A fix that lands as its own pull request starts from the default branch as it is
-   now, fetched first, so it holds every fix merged before it. A `note:` that origin could not be
-   fetched goes in the report. When it refuses because the default branch no longer holds the audited
-   commit, stop and tell the user: the queue cannot go on from there.
+   you run no auditor. A fix with a branch of its own starts from the default branch as it is now,
+   fetched first, so it holds every fix merged before it; a `note:` says when it starts from another
+   commit, or when origin could not be fetched, and goes in the report. In a clone without a default
+   branch it starts from the queue's `base` instead, the commit that was checked out when the landing
+   was decided, and no note says so. When the start refuses because of the default branch or because
+   origin could not be fetched, stop and give the user the refusal, which says what can be done; do
+   not end the queue yourself.
    When it reports L2.5 as owed, a cited file changed since the audit: have one
    `fp-check` judge the finding again as D.4 says (MODE=DEFERRED, with the audit run's `base_tree` and
    `base_commit`, and as `parent_mode` the mode of the run the chain began with). Read all three in
@@ -2034,7 +2037,14 @@ python -m cca_checks pipeline start --mode DEFERRED --from <run_id> --tier <TIER
 ```
 
 `start` refuses uncommitted changes, because this run commits: ask the user about them as § The fix
-queue says. `<run_id>` is the `run_id` the first command printed. `<TIER>` is DEEP when the `deep` argument was
+queue says. It also fetches the default branch of `origin`, when there is an `origin`. A `note:` it
+prints says that the fetch failed and the last known state was used: put it in the report. When it
+refuses because the default branch is checked out with commits `origin`'s does not hold, because
+HEAD is detached at a commit that is not on the default branch, or because `origin` could not be
+fetched and its default branch is not known, stop and give the user the refusal, which says what
+can be done; do not add `--no-pr` yourself.
+
+`<run_id>` is the `run_id` the first command printed. `<TIER>` is DEEP when the `deep` argument was
 given (`/audit-fix-v2 deferred` maps to `/audit-fix deep deferred`), when that run was DEEP (its
 `tier` in `.claude/audits/runs/<run_id>/summary.json`), or when any pool finding has
 `high_stakes: true` or sits on a high-stakes path by Step 0.5; otherwise STANDARD. FAST is

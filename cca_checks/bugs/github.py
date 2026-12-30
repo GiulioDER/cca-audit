@@ -56,13 +56,13 @@ class Unknown:
 Runner = Callable[[list[str]], str]
 
 
-def gh(args: list[str]) -> str:
+def gh(args: list[str], timeout: float = 60) -> str:
     exe = resolve_tool("gh", os.getcwd())  # never a bare `gh` found in the working directory
     if exe is None:
         raise GhError("gh could not run: no trusted gh executable on PATH")
     try:
         out = subprocess.run([exe, *args], capture_output=True, text=True,
-                             encoding="utf-8", timeout=60)
+                             encoding="utf-8", timeout=timeout)
     except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
         raise GhError(f"gh could not run: {exc}") from exc
     if out.returncode != 0:

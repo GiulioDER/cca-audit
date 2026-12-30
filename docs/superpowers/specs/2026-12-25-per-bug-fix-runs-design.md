@@ -241,3 +241,10 @@ longer starts from the original base: it starts from the default branch as it is
 fetched first. Starting every fix from the first base wrote later fixes on code that merged fixes had
 already changed, and such a fix was built and audited twice. The rest of the section stands. What is
 current is in [configuration.md](../../configuration.md), under "The fix queue".
+
+## Note added 2026-12-30: the queue of a deferred run
+
+The same rule replaced the last sentence of section 1 about a deferred run: the bugs of its queue no
+longer branch from the audited commit but start as the fixes of any other queue do. Its P3 commit still
+starts from the commit that was checked out when the run started. The exceptions to the rule are in
+[configuration.md](../../configuration.md), under "The fix queue".
