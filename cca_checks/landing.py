@@ -111,12 +111,10 @@ def _default(root) -> str | None:
                                                          r)), None)
 
 
-def _shell_safe(branch: str) -> str:
+def _shell_safe(branch: str, why: str) -> str:
     if not _SHELL_SAFE.fullmatch(branch):
         raise LandingError(
-            f"branch {branch!r} cannot be used in a shell command as it is, and the commands that "
-            "switch to it and push it name it; rename it, or work on a branch with a plain name, "
-            "and start again")
+            f"branch {branch!r} cannot be used in a shell command as it is, and {why}")
     return branch
 
 
@@ -125,7 +123,11 @@ def default_branch(root) -> str:
     ref = _default(root)
     if ref is None:
         raise LandingError("this clone has no default branch")
-    return _shell_safe(re.sub(r"^refs/(heads|remotes/[^/]+)/", "", ref))
+    return _shell_safe(
+        re.sub(r"^refs/(heads|remotes/[^/]+)/", "", ref),
+        "the command that opens the pull request names it as the default branch; rename it on "
+        "origin and run the refused command again, or publish nothing with `python -m cca_checks "
+        "pipeline queue refresh --no-pr`, which does it for every queue that was not stopped")
 
 
 def default_tip(root) -> str | None:
@@ -327,7 +329,8 @@ def decide(root, *, no_pr: bool = False, run: Runner | None = None) -> Landing:
     """
     base, branch, default = head(root), current_branch(root), _default(root)
     if branch is not None:
-        _shell_safe(branch)
+        _shell_safe(branch, "the commands that switch to it and push it name it; rename it, or "
+                            "work on a branch with a plain name, and start again")
     local_only = no_pr or not _may_push(root, run or gh)
     if default is None or is_ancestor(root, base, default):
         return Landing("pr", base, branch, local_only)

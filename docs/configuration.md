@@ -209,8 +209,11 @@ check` prints a push, so they also hold for a fix that an older version committe
   decided was a detached HEAD or the branch that is the default one now. A branch that was the default
   one only then is not covered.
 
-Bring the commits to `origin`, or publish nothing: start with `--no-pr`, or run `/audit-fix continue
-no-pr` when a fix is committed already.
+A refusal for a rewrite is described below. Otherwise, when the default branch is not known, do what the
+refusal says; when that branch lacks the commit, bring the commit to `origin`'s default branch as it is,
+not squashed or rebased. In both cases you can publish nothing instead: start with `--no-pr`, or run
+`/audit-fix continue no-pr` when a fix is committed already. You can also end the queue with `pipeline
+queue stop`.
 
 For a queue that publishes, `pipeline queue check` also refuses fixes that are commits on the audited
 branch when that branch is `origin`'s default branch, because the push would put them there without a
@@ -227,7 +230,8 @@ hold the audited commit, git's log of that branch in this clone decides:
   the code again.
 - The log does not show that: the fix starts from the queue's `base`, the commit that was checked out
   when the landing was decided, and a note says that its branch also carries the commits the default
-  branch lacks. A queue that publishes is refused instead in the second case above.
+  branch lacks. A queue that publishes is refused instead when what was checked out as the landing was
+  decided was a detached HEAD or the branch that is the default one now.
 
 For a queue that publishes, `pipeline queue check` also refuses a fix when, by that log, the default
 branch once held the commit the fix started from and no longer does. For fixes that are commits on the
@@ -239,8 +243,9 @@ branch held the commit checked out now at some time since the audit started (for
 a deferred run does not check this.
 
 Git's log of a branch can be switched off, and git drops old entries. A rewrite it does not show goes
-unnoticed: a landing decided earlier is handled as in the second case, and a new one is decided on the
-default branch as it is.
+unnoticed: fixes that were given branches of their own at an earlier start are handled as when the log
+does not show that the default branch once held the audited commit (above), and a new landing is decided
+on the default branch as it is.
 
 The P3 commit of a deferred run starts from the commit that was checked out when that run started,
 because that is the code the run judged.
