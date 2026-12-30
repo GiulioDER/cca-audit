@@ -120,8 +120,15 @@ Where CCA-Audit is blind. Most of these limits are asserted by tests.
   missing lock file that git ignores, or that is outside any repository, is created.
   `tests/test_cargo_workspace.py` asserts this.
 - **A Rust check can still leave files in the project.** What the project's own tests and build scripts
-  write is not held back. A `repro` whose build git would see runs in a temporary directory, where a
-  test that reads the crate's `target/` can fail. No test asserts these two.
+  write is not held back; `tests/test_cargo_workspace.py` asserts that for a build script that writes
+  `Cargo.lock`. A `repro` whose build git would see, or for which CCA cannot tell, is built in a
+  temporary directory, so a test that reads the crate's `target/` can fail. No test asserts that
+  failure.
+- **A Rust `repro` needs the line the standard test harness prints before the tests.** That line,
+  `running N tests` on standard output, is what shows that the harness started and not only that cargo
+  failed. A test target that fails without printing it, as one with `harness = false` can, is therefore
+  `UNCERTAIN`.
+  `test_cargo_repro.py::test_a_test_without_the_standard_harness_does_not_confirm` asserts this.
 - **A debug test cannot prove release-mode wrapping overflow.** Rust panics on overflow in debug
   builds and wraps silently in release builds, and a `cargo test` artifact can only demonstrate the
   first. The second is the more dangerous half, and it is disclosed rather than claimed.

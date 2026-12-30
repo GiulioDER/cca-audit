@@ -19,17 +19,17 @@ place the test in `<crate>/tests/` and delete it afterwards. `cargo_workspace`
 keeps cargo's own output out of git's sight, but not what the crate's tests and build
 scripts write.
 
-THE BUILD IS CHECKED SEPARATELY, AND THAT IS THE WHOLE SOUNDNESS ARGUMENT. `cargo
-test` exits non-zero for a failing test AND for a crate that does not compile, and
-"reproduced" versus "your fixture does not build" are opposite answers. Worse, since
-confirmation only requires the predicted message to appear in the output, a claim
-predicting a word that happens to occur in a compiler error would be CONFIRMED by the
-build failing. So `--no-run` runs first: it compiles without executing, and anything
-short of a clean build escalates before a single line of the target runs. An
+THE BUILD IS CHECKED SEPARATELY, AND THE RUN MUST SHOW THAT THE TEST HARNESS STARTED.
+`cargo test` exits non-zero for a failing test, for a crate that does not compile and
+for a test binary that cannot be launched. The last two say nothing about the finding,
+and their error text can contain the predicted message. So `--no-run` runs first, and
+anything short of a clean build escalates before the test runs. The run then confirms
+only if its standard output holds the standard harness's line `running N tests`. An
 environment gap must never manufacture evidence.
 """
 
 import os
+import re
 import subprocess
 import tempfile
 
@@ -43,6 +43,10 @@ SOURCE = "cargo"
 LOCK_ADVICE = (
     "Cargo.lock is missing or out of date, and this check does not let cargo update it. The repro "
     "was not run, and this says nothing about the finding")
+
+# A test that aborts never prints a result line, so the line the harness prints before the
+# tests is the proof.
+HARNESS_STARTED = re.compile(r"^running \d+ tests?$", re.MULTILINE)
 
 
 def _uncertain(finding_id: str, why: str) -> Verdict:
@@ -87,8 +91,8 @@ def run_repro(finding_id: str, test_path: str, expected_error: str | None) -> Ve
     generated pytest file. The test NAME is the file's stem, which is how
     `cargo test --test <name>` addresses it.
 
-    CONFIRMED requires all three: the crate builds, the test fails, and the predicted
-    message appears. Anything else escalates.
+    CONFIRMED requires all four: the crate builds, the standard test harness starts, the
+    test fails, and the predicted message appears. Anything else escalates.
     """
     exe = resolve_tool("cargo")
     if exe is None:
@@ -147,6 +151,10 @@ def _build_and_run(finding_id: str, base: list[str], expected_error: str | None,
         return _uncertain(finding_id,
                           "repro did not trigger the impact through the validated "
                           "boundary")
+    if not HARNESS_STARTED.search(proc.stdout or ""):
+        return _uncertain(finding_id,
+                          f"repro failed, but its output has no sign that the standard test "
+                          f"harness started, so nothing shows the test ran:\n{tail}")
     if not expected_error:
         return _uncertain(finding_id,
                           f"repro failed but no predicted error to confirm "

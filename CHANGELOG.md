@@ -27,10 +27,16 @@ ignore it.
 **A Rust check keeps cargo's own files out of git's sight.** The Rust `repro` left `target/` in a
 project that does not ignore it, and both it and clippy created or rewrote a missing or outdated
 `Cargo.lock`. A fix run could then be refused for files nobody edited. The `repro` now builds in a
-temporary directory unless git ignores the crate's own, and both checks pass `--locked`. A crate whose
-lock file is missing or out of date is therefore `UNCERTAIN`: update and commit the file, then start
-the run. A missing lock file is still created where git ignores it or there is no repository. Files
-written by the project's own tests and build scripts are not held back.
+temporary directory when git would see the crate's own or CCA cannot tell, and both checks pass
+`--locked`. A crate whose lock file is missing or out of date is therefore `UNCERTAIN`: update and
+commit the file, then start the run. A missing lock file is created only where git ignores it or
+there is no repository. Files written by the project's own tests and build scripts are not held back.
+
+**A Rust `repro` confirms only when its output shows that the test harness started.** When cargo could not
+launch the built test, its own error could contain the words a finding predicted, such as
+`Permission denied`, and the finding was `CONFIRMED` though no test had run. Standard output must now hold the
+standard harness's line `running N tests`. A test that fails without printing it, as one with
+`harness = false` can, is therefore `UNCERTAIN`.
 
 **An L4 entry that names its findings in two ways answers all of them.** With both `finding` and
 `findings`, only the first was read. A fix run accepted a file that also claimed another finding, and

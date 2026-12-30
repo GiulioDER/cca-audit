@@ -1,12 +1,12 @@
 """Cargo's own files stay out of the audit gate's sight, and a `Cargo.lock` the gate can see is not
 written.
 
-Each red proof below is one line of the production code changed by hand and the assertion seen to
-fail with cargo installed.
+Each red proof below is a change made by hand to the production code, and the assertion seen to fail.
 """
 
 from __future__ import annotations
 
+import json
 import pathlib
 import shutil
 import subprocess
@@ -53,6 +53,20 @@ def repro(repo, test, expected=PANIC):
     return verdict
 
 
+def fake_cargo(monkeypatch, **metadata) -> list[str]:
+    """Answer every cargo command with `metadata` as JSON; the git subcommands run from then on."""
+    run, asked = subprocess.run, []
+
+    def fake_run(cmd, **kw):
+        if cmd[0] == "cargo":
+            return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(metadata), stderr="")
+        asked.append(next(arg for arg in cmd[3:] if not arg.startswith("-")))
+        return run(cmd, **kw)
+
+    monkeypatch.setattr(cargo_workspace.subprocess, "run", fake_run)
+    return asked
+
+
 @needs_cargo
 def test_a_build_the_gate_would_see_goes_elsewhere(git_repo):
     """Red proof: with `if workspace.own_directories:` in `run_repro` made `if True:`, the
@@ -96,11 +110,11 @@ def test_a_tracked_file_in_an_ignored_directory_is_seen(git_repo):
     Red proof: without `or tracked.stdout` in `_seen_by_git`, the last assertion failed.
     """
     crate(git_repo, ignore="target/\n")
-    assert not cargo_workspace._seen_by_git(str(git_repo), str(git_repo / "target"))
+    assert not cargo_workspace._seen_by_git(str(git_repo / "target"))
     (git_repo / "target").mkdir()
     (git_repo / "target/kept.txt").write_text("kept", encoding="utf-8")
     git(git_repo, "add", "-f", "target/kept.txt")
-    assert cargo_workspace._seen_by_git(str(git_repo), str(git_repo / "target"))
+    assert cargo_workspace._seen_by_git(str(git_repo / "target"))
 
 
 @pytest.mark.parametrize("rules, seen", [
@@ -108,10 +122,74 @@ def test_a_tracked_file_in_an_ignored_directory_is_seen(git_repo):
 def test_a_directory_ignored_in_part_is_seen(git_repo, rules, seen):
     """Invariant: a project may ignore some of what cargo writes and not the rest.
 
-    Red proof: with `_WRITTEN` cut to `CACHEDIR.TAG`, the second case failed.
+    Red proof: with `_WRITTEN` cut to `CACHEDIR.TAG`, the second case failed, and so it did with
+    `_ignored` looking at the exit code only.
     """
     crate(git_repo, ignore=rules)
-    assert cargo_workspace._seen_by_git(str(git_repo), str(git_repo / "target")) is seen
+    assert cargo_workspace._seen_by_git(str(git_repo / "target")) is seen
+
+
+@pytest.mark.parametrize("home, target, ignore, own", [
+    ("outer/sub", "outer/out", "", False),
+    ("plain", "outer/out", "", False),
+    ("outer/sub", "outer/out", "out/\n", True),
+    ("outer/sub", "elsewhere/out", "", True),
+], ids=["nested-crate", "crate-in-no-repository", "ignored-by-the-outer", "target-in-no-repository"])
+def test_the_repository_that_holds_the_target_directory_is_asked(
+        tmp_path, monkeypatch, home, target, ignore, own):
+    """Invariant: a crate may build into another repository than its own, and that one sees the files.
+
+    Red proof: with `if _repository(directory) == tree` added to the `any` of `inspect`, so that only
+    the crate's repository counted, the assertion failed in the first two cases.
+    """
+    outer = tmp_path / "outer"
+    for repo in (outer, outer / "sub"):
+        repo.mkdir()
+        git(repo, "init", "-q")
+    (outer / ".gitignore").write_text(ignore, encoding="utf-8")
+    root = tmp_path / home
+    root.mkdir(exist_ok=True)
+    fake_cargo(monkeypatch, workspace_root=str(root), target_directory=str(tmp_path / target))
+    found = cargo_workspace.inspect("cargo", str(root / "Cargo.toml"))
+    assert found.own_directories is own
+
+
+@pytest.mark.parametrize("case", ["git-dir", "ceiling", "dangling-git-file", "bare-repository"])
+def test_a_directory_git_cannot_judge_counts_as_seen(git_repo, monkeypatch, case):
+    """Invariant: when git cannot say which repository holds a directory, it counts as seen.
+
+    Red proof: without the `GIT_DIR` check of `_repository` the first case failed, without
+    `and not entry` the next two, and with `return top is None` made `return False` the last three.
+    """
+    target = git_repo / "target"
+    target.mkdir()
+    if case == "git-dir":
+        (git_repo / ".git").rename(git_repo / "meta")
+        monkeypatch.setenv("GIT_DIR", "meta")
+    elif case == "ceiling":
+        monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(git_repo))
+    elif case == "dangling-git-file":
+        (target / ".git").write_text("gitdir: nowhere", encoding="utf-8")
+    else:
+        git(target, "init", "-q", "--bare")
+    fake_cargo(monkeypatch, workspace_root=str(git_repo), target_directory=str(target))
+    found = cargo_workspace.inspect("cargo", str(git_repo / "Cargo.toml"))
+    assert found.own_directories is False
+
+
+@pytest.mark.parametrize("build", [None, "target"], ids=["no-build-directory", "the-same"])
+def test_git_is_asked_once_about_a_directory(git_repo, monkeypatch, build):
+    """Invariant: one directory, one round of questions, and one ignore question for all its names.
+
+    Red proof: with one `check-ignore` for each name and the directory judged twice, the last
+    assertion failed; with only `written` made a tuple again, it failed too.
+    """
+    crate(git_repo, ignore="target/\n")
+    asked = fake_cargo(monkeypatch, workspace_root=str(git_repo),
+                       target_directory=str(git_repo / "target"),
+                       build_directory=build and str(git_repo / build))
+    assert cargo_workspace.inspect("cargo", str(git_repo / "Cargo.toml")).own_directories
+    assert asked == ["rev-parse", "rev-parse", "ls-files", "check-ignore"]
 
 
 @needs_cargo
@@ -136,7 +214,7 @@ def test_a_lock_file_changed_during_the_build_keeps_the_change(git_repo):
     build script stands for that writer: it runs in the first cargo call, so the second one finds the
     change.
 
-    Red proof: without the check of `proc` for a refusal the verdict was CONFIRMED.
+    Red proof: without the check of `proc` for a refusal the evidence assertion failed.
     """
     test = crate(git_repo, ignore="target/\n")
     (git_repo / "build.rs").write_text(
@@ -169,20 +247,27 @@ def test_outside_a_repository_cargo_keeps_its_defaults(tmp_path):
     assert (tmp_path / "target/debug").is_dir()
 
 
-def test_clippy_is_told_to_write_neither_the_lock_file_nor_a_build_directory(git_repo, monkeypatch):
-    """Red proof: without the lock flags the `--locked` assertion failed, and with `env=None` in
-    `run_clippy` the last one."""
-    crate(git_repo)
-    calls = []
+@pytest.mark.parametrize("lock, ignore, locked", [
+    (LOCK, "", True), (None, "Cargo.lock\n", False)], ids=["present", "missing-and-ignored"])
+def test_clippy_is_told_to_write_neither_the_lock_file_nor_a_build_directory(
+        git_repo, monkeypatch, lock, ignore, locked):
+    """Invariant: clippy too may create a missing lock file that git ignores.
+
+    Red proof: without the lock flags the `--locked` assertion failed, with a literal `"--locked"` in
+    their place it failed in the second case, and with `env=None` in `run_clippy` the last one failed.
+    """
+    crate(git_repo, lock=lock, ignore=ignore)
+    fake_cargo(monkeypatch, workspace_root=str(git_repo), target_directory=str(git_repo / "target"))
+    answer, calls = subprocess.run, []
 
     def fake_run(cmd, **kw):
         calls.append((cmd, kw))
-        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        return answer(cmd, **kw)
 
-    monkeypatch.setattr(clippy_check, "resolve_tool", lambda name: "/usr/bin/cargo")
+    monkeypatch.setattr(clippy_check, "resolve_tool", lambda name: "cargo")
     monkeypatch.setattr(clippy_check.subprocess, "run", fake_run)
     clippy_check.run_clippy(str(git_repo / "src/lib.rs"), clippy_check.PANIC_LINTS)
     cmd, kw = next(call for call in calls if "clippy" in call[0])
-    assert "--locked" in cmd[:cmd.index("--")]
+    assert ("--locked" in cmd[:cmd.index("--")]) is locked
     env = kw["env"] or {}
     assert env.get("CARGO_BUILD_BUILD_DIR") == cmd[cmd.index("--target-dir") + 1]
