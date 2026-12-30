@@ -10,6 +10,28 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**Where the fixes of a queue land is decided after `origin` is fetched.** The first fix of a queue
+decided it before the fetch, and a deferred run without one. A clone that did not know its default
+branch, or fetched only another one, could give each fix of a feature branch a branch and a pull
+request of its own, which carried the feature's commits too. Both now ask `origin` first, and find out
+which branch is its default when the clone does not know. When `origin` cannot be asked, the clone does
+not know either, and the fixes would be published on branches of their own, the start is refused and
+names the commands to run.
+
+**A queue is told that history was rewritten only when git's log shows it.** A default branch without
+the audited commit used to be reported as rewritten, also when it had never held that commit. The start
+is refused as rewritten when this clone's log of the default branch shows that it held the commit and no
+longer does. When the log does not show that, a queue whose landing was decided earlier, 0.22.0 and
+0.22.1 included, goes on from the commit its fixes were to start from, with a note; it is refused, with
+the reason, when it publishes and that commit was checked out on the default branch itself.
+
+**The fetch before a fix ends after 60 seconds.** A server that did not answer kept `pipeline start`
+waiting without a limit. It now ends as any failed fetch does: a note, and the last known state. Git
+cannot ask for a password or passphrase during that fetch.
+
+**The `queue stop` and `queue resume` commands that `pipeline start` prints name their queue** with
+`--run`, so they act on the queue the message is about.
+
 ## [0.22.1] - 2026-12-30
 
 **Upgrade note: reinstall every client.** After `pip install -U cca-audit`, run `cca-audit install`,

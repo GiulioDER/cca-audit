@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import json
 import pathlib
+import time
 
 import pytest
 from conftest import _git as git
-from test_fix_runs import closed_audit, commit_fix, entry, start_fix
+from test_fix_runs import closed_audit, commit_fix, entry, start_fix, through_l26
 
 from cca_checks import fix_queue, landing, queue_steps, run_close, run_start
 from cca_checks import pipeline_state as ps
@@ -19,15 +20,15 @@ FILES = {"F-1": "app.py", "F-2": "other.py", "F-3": "app.py"}
 class Origin:
     """The remote of `repo`, and a second clone in which other people merge and commit."""
 
-    def __init__(self, repo: pathlib.Path, folder: pathlib.Path):
-        self.repo, self.clone = repo, folder / "clone"
+    def __init__(self, repo: pathlib.Path, folder: pathlib.Path, default: str = "master"):
+        self.repo, self.clone, self.default = repo, folder / "clone", default
         # A path `remote_repo` reads as the GitHub repository owner/name, and git can fetch.
         self.bare = folder / "github.com" / "owner" / "name.git"
         self.bare.parent.mkdir(parents=True)
-        git(folder, "init", "-q", "--bare", "-b", "master", self.bare.as_posix())
-        git(repo, "branch", "-M", "master")
+        git(folder, "init", "-q", "--bare", "-b", default, self.bare.as_posix())
+        git(repo, "branch", "-M", default)
         git(repo, "remote", "add", "origin", self.bare.as_posix())
-        git(repo, "push", "-q", "origin", "master")
+        git(repo, "push", "-q", "origin", default)
         git(repo, "fetch", "-q", "origin")
         git(folder, "clone", "-q", self.bare.as_posix(), str(self.clone))
 
@@ -50,7 +51,7 @@ class Origin:
         return self._push()
 
     def _push(self) -> str:
-        git(self.clone, "push", "-q", "--force", "origin", "master")
+        git(self.clone, "push", "-q", "--force", "origin", self.default)
         return git(self.clone, "rev-parse", "HEAD")
 
 
@@ -139,6 +140,8 @@ def test_a_default_branch_that_lost_the_audited_commit_is_refused(repo, origin, 
 
     Red 2026-12-29: with the `is_ancestor` check in `_base_of` disabled, both cases DID NOT RAISE;
     with the landing stored before `_base_of` runs, the first case left a changed queue file.
+    Red 2026-12-30: with `once_held` returning False, both were refused for another reason; without `--run` in
+    `_stop_command`, the second start did not match.
     """
     audited = audit(repo)
     if not first:
@@ -146,7 +149,9 @@ def test_a_default_branch_that_lost_the_audited_commit_is_refused(repo, origin, 
     finding = "F-1" if first else "F-2"
     origin.rewrite()
     before = fix_queue.path(repo, "audit").read_bytes(), git(repo, "branch", "--show-current")
-    with pytest.raises(ps.RecordRefused, match=f"no longer holds the audited commit {audited[:12]}"):
+    with pytest.raises(ps.RecordRefused, match=f"once held {audited[:12]} and no longer does"):
+        start_fix(repo, finding)
+    with pytest.raises(ps.RecordRefused, match="queue stop --run audit --reason"):
         start_fix(repo, finding)
     assert before == (fix_queue.path(repo, "audit").read_bytes(),
                       git(repo, "branch", "--show-current"))
@@ -191,8 +196,8 @@ def test_fixes_that_are_commits_on_the_audited_branch_ignore_the_default_one(rep
     git(repo, "commit", "-qam", "feature")
     audit(repo)
     origin.commit("third.py", "z = 1\n")
-    monkeypatch.setattr(landing, "fetch", lambda root: pytest.fail("nothing to fetch for"))
     start_fix(repo)
+    monkeypatch.setattr(landing, "fetch", lambda root: pytest.fail("nothing to fetch for"))
     first = commit_fix(repo, "F-1")
     assert start_fix(repo, "F-2").start_commit == first
     assert git(repo, "branch", "--show-current") == "feature"
@@ -314,3 +319,234 @@ def test_a_queue_written_by_0_22_0_carries_on_from_the_current_default_branch(re
     pulls = github(n1="MERGED", n2="MERGED")
     found = queue_steps.check(repo, "A-3", untested="none here", run=pulls)
     assert found["status"] == "pending"
+
+
+# --- where the fixes land, in a clone that is behind or does not know its default branch ---------
+
+
+@pytest.fixture
+def develop(repo, tmp_path_factory) -> Origin:
+    """A remote whose default branch is `develop`, a name this clone has never been told."""
+    made = Origin(repo, tmp_path_factory.mktemp("remote"), "develop")
+    for ref in git(repo, "for-each-ref", "--format=%(refname)", "refs/remotes").splitlines():
+        git(repo, "update-ref", "--no-deref", "-d", ref)
+    return made
+
+
+def own_commit(repo) -> None:
+    (repo / "app.py").write_text("x = 1\nown = 1\n", encoding="utf-8")
+    git(repo, "commit", "-qam", "own")
+
+
+def landed(repo, by: str) -> str:
+    """How the fixes land, decided by the first fix of a queue or by the start of a deferred run."""
+    if by == "queue":
+        audit(repo)
+        start_fix(repo)
+        return fix_queue.required(repo, "audit")["landing"]
+    through_l26(repo, ["P3"], run_id="parent", no_fix=True)
+    run_close.close(root=repo)
+    state = run_start.start("STANDARD", "DEFERRED", parent="parent", run_id="second", root=repo)
+    assert state.landing is not None
+    return state.landing["kind"]
+
+
+def stored(repo, audited: str, start_branch: str, *entries: dict) -> None:
+    """A queue file whose landing was already decided, spelled out as 0.22.0 and 0.22.1 wrote it."""
+    fix_queue.path(repo, "audit").write_text(json.dumps({
+        "schema": 1, "run_id": "audit", "audited": audited, "landing": "pr", "base": audited,
+        "start_branch": start_branch, "local_only": False, "no_pr": False, "owner_session": None,
+        "stop_refusals": 0, "stop_logged": False, "stopped": None, "paused": None,
+        "entries": list(entries)}, indent=1) + "\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize("by", ["queue", "deferred"])
+@pytest.mark.parametrize("narrow", [False, True])
+def test_a_branchs_own_changes_land_on_it_in_a_clone_that_did_not_know_the_default(
+        repo, develop, by, narrow):
+    """`narrow` is a clone made to fetch one branch only, as `git clone --single-branch` makes it.
+
+    Red 2026-12-30: against cf63c76, and with origin not asked for its default, all four landed as
+    "pr"; with `landing_of_deferred` calling `landing.decide` itself, the deferred ones did; with a
+    fetch that names no branch, the narrow ones did.
+    """
+    git(repo, "switch", "-qc", "feature")
+    git(repo, "branch", "-qD", "develop")
+    if narrow:
+        git(repo, "push", "-q", "origin", "feature")
+        git(repo, "config", "remote.origin.fetch",
+            "+refs/heads/feature:refs/remotes/origin/feature")
+    own_commit(repo)
+    assert landed(repo, by) == "commit"
+
+
+@pytest.mark.parametrize("by", ["queue", "deferred"])
+def test_unpushed_commits_on_a_default_branch_the_clone_did_not_know_are_refused(repo, develop, by):
+    """Red 2026-12-30: against cf63c76 both cases DID NOT RAISE."""
+    own_commit(repo)
+    with pytest.raises(ps.RecordRefused, match="develop is the default branch and holds commits"):
+        landed(repo, by)
+
+
+@pytest.mark.parametrize("by", ["queue", "deferred"])
+def test_no_landing_that_publishes_is_decided_on_an_origin_nobody_can_ask(repo, develop, by):
+    """Red 2026-12-30: against cf63c76, and with that refusal in `_decide` disabled, both cases DID
+    NOT RAISE.
+    """
+    develop.bare.rename(develop.bare.with_name("gone.git"))
+    with pytest.raises(ps.RecordRefused, match="git remote set-head origin <name>"):
+        landed(repo, by)
+
+
+def test_an_origin_nobody_can_ask_does_not_stop_a_queue_that_publishes_nothing(repo, develop,
+                                                                               capsys):
+    """Red 2026-12-30: with `local_only` ignored by that refusal in `_decide`, the start was refused.
+    """
+    develop.bare.rename(develop.bare.with_name("gone.git"))
+    audited = audit(repo, no_pr=True)
+    assert start_fix(repo).start_commit == audited
+    assert "origin could not be fetched" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("first", [
+    (), (old_entry("P3", "committed", priority="P3", fix_run="audit", verdict="APPROVED",
+                   branch="cca/audit/P3"),)], ids=["audit", "deferred"])
+def test_a_stored_landing_whose_default_branch_never_held_the_audit_carries_on(
+        repo, develop, capsys, first):
+    """It was decided before the clone knew `develop`: the fixes got branches of their own although
+    the audited commit is on `feature` alone. They keep them.
+
+    Red 2026-12-30: against cf63c76 the note was missing; with `once_held` ignored in
+    `_refuse_rewritten`, both starts were refused as rewritten.
+    """
+    git(repo, "switch", "-qc", "feature")
+    own_commit(repo)
+    audited = audit(repo)
+    stored(repo, audited, "feature", *first, old_entry("F-1", "pending"),
+           old_entry("F-2", "pending"))
+    develop.commit("third.py", "z = 1\n")
+    assert start_fix(repo).start_commit == audited
+    said = capsys.readouterr().err
+    assert f"does not hold the audited commit {audited[:12]}" in said
+    assert "pull request" not in said and "rewritten" not in said
+    commit_fix(repo, "F-1")
+    assert start_fix(repo, "F-2").start_commit == audited
+
+
+def test_a_stored_landing_never_publishes_what_the_default_branch_here_is_ahead_by(repo, develop,
+                                                                                  capsys):
+    """Refused with its real cause, and possible as soon as nothing is to be published.
+
+    Red 2026-12-30: with the refusal in `_base_of` disabled, DID NOT RAISE; with `local_only`
+    ignored there, the start with `no_pr` was refused.
+    """
+    own_commit(repo)
+    audited = audit(repo)
+    stored(repo, audited, "develop", old_entry("F-1", "pending"))
+    before = fix_queue.path(repo, "audit").read_bytes()
+    with pytest.raises(ps.RecordRefused, match="every pull request would carry them") as refused:
+        start_fix(repo)
+    assert "rewritten" not in str(refused.value)
+    assert "queue stop --run audit --reason" in str(refused.value)
+    assert fix_queue.path(repo, "audit").read_bytes() == before
+    capsys.readouterr()
+    assert start_fix(repo, no_pr=True).start_commit == audited
+    assert "pull request" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("fresh", [False, True])
+@pytest.mark.parametrize("kind", ["new", "stored", "deferred"])
+def test_a_rewrite_something_else_fetched_first_is_refused_all_the_same(repo, origin, kind, fresh):
+    """An editor or `queue check` may fetch before the fix does. The queue is on a branch without
+    commits of its own, which the rewrite would otherwise make look like feature work. A `fresh`
+    clone has no log of the default branch until the fetch that brings the rewrite.
+
+    Red 2026-12-30: against cf63c76 the new queue DID NOT RAISE; with `landing.once_held` returning
+    False none of them did, and without its value at `since` the fresh ones did not.
+    """
+    if fresh:
+        (repo / ".git" / "logs" / "refs" / "remotes" / "origin" / "master").unlink()
+    git(repo, "switch", "-qc", "same")
+    audited = audit(repo)
+    if kind != "new":
+        p3 = [old_entry("P3", "committed", priority="P3")] if kind == "deferred" else []
+        stored(repo, audited, "same", *p3, old_entry("F-1", "pending"))
+    origin.rewrite()
+    git(repo, "fetch", "-q", "origin")
+    for _ in range(2):
+        with pytest.raises(ps.RecordRefused, match="its history was rewritten"):
+            start_fix(repo)
+
+
+def test_a_commit_the_default_branch_lost_before_the_audit_is_a_branchs_own(repo, origin):
+    """What the refusal of a rewrite asks for, another audit, must not be refused again.
+
+    Red 2026-12-30: with every entry of the log counted, whatever its time, the start was refused;
+    without `started_utc` in the summary, KeyError here.
+    """
+    git(repo, "switch", "-qc", "same")
+    origin.rewrite()
+    git(repo, "fetch", "-q", "origin")
+    audit(repo)
+    summary = repo / ".claude" / "audits" / "runs" / "audit" / "summary.json"
+    told = json.loads(summary.read_bytes())
+    assert "2020" < told["started_utc"] <= told["completed_utc"]
+    summary.write_text(json.dumps({**told, "started_utc": "2090-01-01T00:00:00Z"}), encoding="utf-8")
+    start_fix(repo)
+    assert fix_queue.required(repo, "audit")["landing"] == "commit"
+
+
+def test_a_default_branch_renamed_on_origin_is_followed(repo, origin):
+    """Red 2026-12-30: against cf63c76, and with a failed fetch of the known name ending
+    `_fetch_default`, the fix started from the audited commit.
+    """
+    audit(repo)
+    git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master")
+    git(origin.bare, "branch", "-m", "master", "main")
+    git(origin.clone, "branch", "-m", "main")
+    origin.default = "main"
+    moved = origin.commit("third.py", "z = 1\n")
+    assert start_fix(repo).start_commit == moved
+
+
+def test_a_fetch_that_never_answers_ends_as_a_failed_one(repo, origin, monkeypatch, capsys):
+    """The helper that hangs may outlive git, and must not keep the caller waiting either.
+
+    Red 2026-12-30: against cf63c76, and with no timeout in `_ask_origin`, it took over 20 seconds.
+    """
+    audited = audit(repo)
+    git(repo, "config", "remote.origin.uploadpack", "sleep 20;:")
+    monkeypatch.setattr(landing, "FETCH_LIMIT_S", 1, raising=False)
+    began = time.monotonic()
+    assert start_fix(repo).start_commit == audited
+    assert time.monotonic() - began < 15
+    said = capsys.readouterr().err
+    assert "origin could not be fetched, so its last known state was used" in said
+    assert "it did not answer within 1 s" in said
+
+
+def test_a_fetch_that_was_ended_changes_nothing_afterwards(repo, origin, monkeypatch):
+    """On Windows `git` may be a wrapper, and ending that one alone leaves the fetch running.
+
+    Red 2026-12-30: against cf63c76, and with no timeout in `_ask_origin`, the fix started from the
+    new commit.
+    """
+    audited = audit(repo)
+    origin.commit("third.py", "z = 1\n")
+    git(repo, "config", "remote.origin.uploadpack", "sleep 4;git-upload-pack")
+    monkeypatch.setattr(landing, "FETCH_LIMIT_S", 1, raising=False)
+    assert start_fix(repo).start_commit == audited
+    time.sleep(5)
+    assert git(repo, "rev-parse", "refs/remotes/origin/master") == audited
+
+
+def test_the_printed_queue_commands_name_their_queue(repo, origin):
+    """Red 2026-12-30: against cf63c76 the first message did not match; with `--run` removed from the
+    second alone, that one did not.
+    """
+    audit(repo)
+    with pytest.raises(ps.RecordRefused, match="queue stop --run audit --reason"):
+        run_start.start("STANDARD", root=repo)
+    fix_queue.update(repo, "audit", paused={"at": "2026-12-30T10:00:00Z", "reason": "later"})
+    with pytest.raises(ps.RecordRefused, match="queue resume --run audit`"):
+        start_fix(repo)

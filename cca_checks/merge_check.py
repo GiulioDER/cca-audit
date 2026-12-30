@@ -1,10 +1,10 @@
 """Does a fix still work beside the other open ones?
 
-Every fix of a queue starts from the default branch as it is then, which lacks the fixes whose pull
-requests are still open, so two of them can conflict, or break each other without a conflict. Before
-a fix's pull request opens, it is merged here with the default branch and the open fixes and the
-tests run on the result, on a detached HEAD of the same checkout: a second worktree would lack the
-project's installed dependencies.
+A fix with a branch of its own does not hold the fixes whose pull requests are still open when it
+starts (`fix_runs._base_of` says where that is), so two of them can conflict, or break each other
+without a conflict. Before a fix's pull request opens, it is merged here with the default branch and
+the open fixes and the tests run on the result, on a detached HEAD of the same checkout: a second
+worktree would lack the project's installed dependencies.
 """
 
 from __future__ import annotations

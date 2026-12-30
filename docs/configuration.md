@@ -175,19 +175,41 @@ change it with that command's `hold`, `skip`, `pause`, `resume` and `stop`. `hol
 whose push or pull request was refused: it becomes `waiting` for nothing, the next finding is taken,
 and `/audit-fix continue` offers it again.
 
-Where a fix lands is decided when the first one starts:
+Where a fix lands is decided once, when the first one starts, or for a deferred run when that run
+starts. `origin`'s default branch is fetched first:
 
 | What was audited | Where each fix goes |
 |---|---|
-| code already on the default branch | a branch `cca/<run_id>/<finding id>`, or the next free name, such as `cca/<run_id>/<finding id>-2`, when a branch of an earlier try is there; it starts from the default branch as it is when that fix starts, and gets a pull request of its own |
+| code already on the default branch | a branch `cca/<run_id>/<finding id>`, or the next free name, such as `cca/<run_id>/<finding id>-2`, when a branch of an earlier try is there; it starts from the default branch as it is when that fix starts (the exceptions are below), and gets a pull request of its own |
 | a branch's own changes | one commit per bug on that branch, in its pull request |
 | uncommitted changes | nowhere until they are committed: you are asked once |
 
 The default branch is fetched before each fix with a branch of its own starts, so the fix holds every
-fix merged into that branch before it, and none whose pull request is still open. When the fetch fails,
-`pipeline start` prints a note and uses the last known state. When the default branch no longer holds
-the audited commit (its history was rewritten), the start is refused and nothing changes. A queue that
-publishes nothing follows the same rule. The default branch is the one of `origin` when the clone knows
+fix merged into that branch before it, and none whose pull request is still open. When `origin` cannot
+be fetched, or does not answer within 60 seconds, `pipeline start` prints a note and uses the last known
+state. When this clone does not know `origin`'s default branch either, a landing that would publish a
+branch per fix is refused, and the refusal names the commands that tell the clone.
+
+When the default branch does not hold the audited commit, what happens depends on whether it ever did,
+which git's log of that branch in this clone tells:
+
+- It held the commit and lost it, because its history was rewritten: the start is refused, and the
+  queue file stays as it was. End the queue and audit the code again.
+- That log does not show that it ever held the commit, and the landing was decided earlier, for example
+  in a clone that did not know its default branch: the fix starts from the queue's `base`, the commit
+  that was checked out when the landing was decided, and a note says that its branch also carries the
+  commits the default branch lacks. When the queue publishes and that commit was checked out on the
+  default branch itself, the start is refused instead, because every pull request would carry commits
+  that were never on `origin`'s default branch or are no longer there.
+
+Git's log of a branch can be switched off, and git drops old entries. A rewrite it does not show goes
+unnoticed: a landing decided earlier goes on as in the second case, and a new one is decided on the
+default branch as it is.
+
+The P3 commit of a deferred run starts from the commit that was checked out when that run started,
+because that is the code the run judged.
+
+A queue that publishes nothing follows the same rules. The default branch is the one of `origin` when the clone knows
 it, so a fix merged only into a local branch is not in it until the fix reaches `origin`'s default
 branch. Otherwise it is the local `main`, or `master` when there is no `main`, and a fix is in it as soon
 as it is merged there. In a clone without a default branch, each fix starts from the commit that was

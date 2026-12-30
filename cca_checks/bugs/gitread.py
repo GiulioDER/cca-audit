@@ -33,7 +33,7 @@ class GitError(RuntimeError):
     pass
 
 
-def git(clone: Path, *args: str) -> str:
+def trusted_git(clone: Path) -> str:
     # Resolved, never bare: Windows looks for a bare `git` in the working directory first,
     # and `pipeline close` runs from the root of the repository under audit. The working
     # directory may be any directory of that repository, and the search there applies PATHEXT
@@ -44,8 +44,12 @@ def git(clone: Path, *args: str) -> str:
         exe = None
     if exe is None:
         raise GitError("no trusted git executable on PATH")
+    return exe
+
+
+def git(clone: Path, *args: str) -> str:
     proc = subprocess.run(
-        [exe, "-C", str(clone), *args], capture_output=True,
+        [trusted_git(clone), "-C", str(clone), *args], capture_output=True,
         text=True, encoding="utf-8", errors="replace",
     )
     if proc.returncode != 0:

@@ -49,7 +49,8 @@ def _next_entry(root, parent: str, finding: str) -> tuple[dict, dict]:
     if halted:
         raise ps.RecordRefused(
             f"the fix queue of run {parent} was {'stopped' if queue['stopped'] else 'paused'} "
-            f"({halted.get('reason')}); carry on with `python -m cca_checks pipeline queue resume`"
+            f"({halted.get('reason')}); carry on with `python -m cca_checks pipeline queue resume "
+            f"--run {parent}`"
         )
     entry = fix_queue.next_pending(queue)
     if entry is None or entry["id"] != finding:
@@ -98,12 +99,58 @@ def _refuse_other_code(root, queue: dict) -> None:
             "start again")
 
 
+def _refresh(root) -> str:
+    note = landing.fetch(root)
+    if note:
+        print(f"note: {note}", file=sys.stderr)
+    return note
+
+
+def _stop_command(run_id: str) -> str:
+    return f'python -m cca_checks pipeline queue stop --run {run_id} --reason "<why>"'
+
+
+def _refuse_rewritten(root, run_id: str, commit: str, since: str = "") -> None:
+    """Refuse when the default branch held `commit`, at `since` or later when that is given, and no
+    longer does. One that never held it is no reason to refuse, so its tip alone does not decide."""
+    tip = landing.default_tip(root)
+    if tip is None or landing.is_ancestor(root, commit, tip) \
+            or not landing.once_held(root, commit, since):
+        return
+    raise ps.RecordRefused(
+        f"the default branch once held {commit[:12]} and no longer does: its history was "
+        "rewritten, origin names another repository now, or this clone is shallow (then run "
+        f"`git fetch --unshallow`). The findings of run {run_id} may not be in it; end the queue "
+        f"with `{_stop_command(run_id)}` and audit the code again")
+
+
+def _decide(root, *, no_pr: bool, queue: dict | None = None, since: str = "") -> landing.Landing:
+    """Where the fixes land. The one place that is decided, on origin's default branch as it is now.
+
+    The audit of `queue` started at `since`, so a default branch that has lost what is checked out
+    since then is refused. A deferred run judges what is checked out itself, and has no queue yet.
+    """
+    note = _refresh(root)
+    if queue is not None and landing.knows_origins_default(root):
+        _refuse_rewritten(root, queue["run_id"], landing.head(root), since=since)
+    where = landing.decide(root, no_pr=no_pr)
+    if note and where.kind == "pr" and not where.local_only \
+            and not landing.knows_origins_default(root):
+        raise ps.RecordRefused(
+            "origin could not be fetched and this clone does not know its default branch, so where "
+            "the fixes land cannot be decided. Run `git fetch origin "
+            "+refs/heads/<name>:refs/remotes/origin/<name>` and `git remote set-head origin "
+            "<name>` with the name of that branch and start again, or start with --no-pr to "
+            "publish nothing")
+    return where
+
+
 def landing_of_deferred(run_id: str, *, no_pr: bool, root) -> dict:
     """Where a DEFERRED run's P3 commit and its queue will land, as `landing.Landing` holds it."""
     _refuse_uncommitted(root)
     try:
         landing.branch_name(root, run_id, "P3")
-        return asdict(landing.decide(root, no_pr=no_pr))
+        return asdict(_decide(root, no_pr=no_pr))
     except landing.LandingError as exc:
         raise ps.RecordRefused(str(exc)) from exc
 
@@ -119,24 +166,34 @@ def enter_p3_branch(run_id: str, where: dict, root) -> None:
         raise ps.RecordRefused(str(exc)) from exc
 
 
-def _base_of(root, queue: dict) -> str:
-    """The commit a fix with a pull request of its own starts from: the default branch as it is
-    now, which holds every fix merged so far. A clone without a default branch has only the commit
-    that was checked out when the landing was decided."""
-    note = landing.fetch(root)
-    if note:
-        print(f"note: {note}", file=sys.stderr)
+def _base_of(root, queue: dict, *, local_only: bool) -> str:
+    """The commit a fix on a branch of its own starts from: the tip of the default branch, as last
+    fetched, when it holds the audited commit.
+
+    Otherwise it is `base`, the commit that was checked out when the landing was decided: in a
+    clone without a default branch, and in one that did not know its default branch at that time.
+    Refused are a default branch that once held the audited commit, and commits on this clone's
+    default branch that a pull request would publish.
+    """
     tip = landing.default_tip(root)
     if tip is None:
         return queue["base"]
-    audited = queue["audited"] or queue["base"]
-    if not landing.is_ancestor(root, audited, tip):
+    audited, run_id = queue["audited"] or queue["base"], queue["run_id"]
+    if landing.is_ancestor(root, audited, tip):
+        return tip
+    _refuse_rewritten(root, run_id, audited)
+    branch = queue["start_branch"]
+    if not local_only and landing.is_origins_default(root, branch):
         raise ps.RecordRefused(
-            f"the default branch no longer holds the audited commit {audited[:12]}, so its history "
-            f"was rewritten and the findings of run {queue['run_id']} may not be in it; end the "
-            "queue with `python -m cca_checks pipeline queue stop --reason \"<why>\"` and audit "
-            "the code again")
-    return tip
+            f"{branch} here holds commits that origin's {branch} does not, the audited commit "
+            f"{audited[:12]} among them, and every pull request would carry them. Bring them to "
+            f"origin's {branch}, start with --no-pr to publish nothing, or end the queue with "
+            f"`{_stop_command(run_id)}`")
+    print(f"note: the default branch does not hold the audited commit {audited[:12]}, so the fix "
+          f"starts from {queue['base'][:12]}, the commit checked out when it was decided where the "
+          "fixes land; its branch also carries the commits the default branch lacks",
+          file=sys.stderr)
+    return queue["base"]
 
 
 def _enter(root, queue: dict, entry: dict, base: str | None) -> str:
@@ -210,11 +267,15 @@ def open_run(run_id: str, parent: str, finding: str, *, tier: str, started: str,
         decided = {}
         if queue["landing"] is None:
             _refuse_other_code(root, queue)
-            where = landing.decide(root, no_pr=no_pr or queue["no_pr"])
+            where = _decide(root, no_pr=no_pr or queue["no_pr"], queue=queue,
+                            since=summary.get("started_utc") or summary["completed_utc"])
             decided = {"landing": where.kind, "base": where.base,
                        "start_branch": where.start_branch, "local_only": where.local_only}
             queue = {**queue, **decided}
-        base = _base_of(root, queue) if queue["landing"] == "pr" else None
+        elif queue["landing"] == "pr":
+            _refresh(root)
+        base = _base_of(root, queue, local_only=no_pr or bool(queue["local_only"])) \
+            if queue["landing"] == "pr" else None
         if decided:
             queue = fix_queue.update(root, parent, **decided)
         if no_pr:
