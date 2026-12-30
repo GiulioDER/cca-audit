@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from conftest import _git as git
 from test_fix_runs import commit_fix, entry, start_fix
@@ -18,7 +20,7 @@ from test_queue_base import (
     stored,
 )
 
-from cca_checks import fix_queue, landing, queue_steps
+from cca_checks import fix_queue, landing, queue_steps, run_close
 from cca_checks import pipeline_state as ps
 
 __all__ = ["develop", "origin", "repo"]  # fixtures
@@ -126,6 +128,39 @@ def test_the_check_of_a_commit_landing_notes_that_origin_could_not_be_fetched(re
     own, said, _ = found.pop("note", "").partition(UNFETCHED)
     assert (own, said) == (f"{fetched.pop('note')}; " if waits else "", UNFETCHED)
     assert found == fetched
+
+
+@pytest.mark.parametrize("pull", [False, True])
+def test_fixes_that_are_commits_on_the_default_branch_are_not_pushed_to_it(
+        repo, develop, monkeypatch, pull):
+    """A clone that took another branch for the default stored such a landing. `pull`: an open pull
+    request comes from the default branch. Both ways out that the refusal names work.
+
+    Red 2026-12-30: against c262f79 both DID NOT RAISE. With the landing ignored in that refusal,
+    `test_a_committed_fix_that_may_be_published_still_is[True]` was refused; with the branch ignored,
+    `test_the_check_of_a_commit_landing_notes_that_origin_could_not_be_fetched` was, in both cases.
+    With the clause about every commit left out of the message, the assertion on it failed in both.
+    """
+    committed(repo, "develop")
+    git(repo, "branch", "-M", "cca/audit/F-1", "develop")
+    fix_queue.update(repo, "audit", landing="commit",
+                     entries=[{**entry(repo), "branch": "develop"}])
+    before = fix_queue.path(repo, "audit").read_bytes()
+    pulls = [{"number": 9, "isCrossRepository": False}] if pull else []
+    with pytest.raises(ps.RecordRefused,
+                       match="develop is origin's default branch and the fixes") as refused:
+        queue_steps.check(repo, "F-1", untested="none here", run=lambda args: json.dumps(pulls))
+    assert "which carries every commit on it that origin lacks" in str(refused.value)
+    assert fix_queue.path(repo, "audit").read_bytes() == before
+
+    git(repo, "push", "-q", "origin", "develop:refs/heads/fixes")
+    seen = {"state": "OPEN", "headRefOid": git(develop.bare, "rev-parse", "fixes")}
+    monkeypatch.setattr(run_close, "capture_run", lambda root, run_id, verdict: None)
+    queue_steps.opened(repo, "F-1", 5, run=lambda args: json.dumps(seen))
+    assert (entry(repo)["status"], entry(repo)["pr"]) == ("pr_open", 5)
+    fix_queue.path(repo, "audit").write_bytes(before)
+    queue_steps.refresh(repo, no_pr=True, run=github())
+    assert check(repo)["verdict"] == "local"
 
 
 def test_a_stored_landing_starts_no_fix_for_an_empty_origin(repo, empty):

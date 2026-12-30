@@ -20,10 +20,11 @@ CARRIED = ("L0.4", "L1", "L2", "L2.6", "L3")
 #: How a fix run may end without a fix; each is the status its finding takes in the queue.
 ENDS = ("parked", "blocked", "dropped")
 _SHELL = set("();<>|&")
+_KEEP_LOCAL = ("`python -m cca_checks pipeline queue refresh --no-pr`, which does it for every "
+               "queue that was not stopped")
 #: How to go on without a push, before the first fix is committed and after it.
 _PUBLISH_NOTHING = ("publish nothing (start with --no-pr or, for a fix that is committed, run "
-                    "`python -m cca_checks pipeline queue refresh --no-pr`, which does it for "
-                    "every queue that was not stopped)")
+                    f"{_KEEP_LOCAL})")
 
 
 def _audit_summary(root, run_id: str) -> dict:
@@ -145,9 +146,20 @@ def refuse_unpublishable(root, queue: dict, commit: str, fetched: landing.Fetche
     """Refuse to publish a fix made on top of `commit` when origin's default branch is not known, or
     lacks `commit` although that was checked out on the default branch itself or on a detached HEAD.
     The commits of a feature branch are published with its fixes.
+
+    Refused too are fixes that are commits on the default branch itself: the clone took another
+    branch for the default when that landing was decided, or the default branch has changed since.
     """
     _refuse_unknown_default(root, fetched)
     branch, run_id = queue["start_branch"], queue["run_id"]
+    if queue["landing"] == "commit" and landing.is_origins_default(root, branch):
+        raise ps.RecordRefused(
+            f"{branch} is origin's default branch and the fixes are commits on it, so a push would "
+            f"put them there without a pull request. Publish nothing with {_KEEP_LOCAL}; or push "
+            f"the branch under another name with `git push origin {branch}:refs/heads/<name>`, "
+            "which carries every commit on it that origin lacks, open a pull request from that, "
+            "and record it with `python -m cca_checks pipeline queue opened <finding> "
+            f"--run {run_id} --pr <number>`")
     if landing.is_ancestor(root, commit, str(landing.default_tip(root))) \
             or branch is not None and not landing.is_origins_default(root, branch):
         return

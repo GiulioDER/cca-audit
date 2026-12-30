@@ -206,6 +206,11 @@ check` prints a push, so they also hold for a fix that an older version committe
 Bring the commits to `origin`, or publish nothing: start with `--no-pr`, or run `/audit-fix continue
 no-pr` when a fix is committed already.
 
+For a queue that publishes, `pipeline queue check` also refuses fixes that are commits on the audited
+branch when that branch is `origin`'s default branch, because the push would put them there without a
+pull request. Publish nothing, or push the branch under another name, which carries every commit on it
+that `origin` lacks, and open the pull request yourself; the refusal names the commands.
+
 When the fixes were given branches of their own at an earlier start, and the default branch does not
 hold the audited commit, git's log of that branch in this clone decides:
 
