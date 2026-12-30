@@ -28,6 +28,8 @@ _LOCAL_DEFAULTS = ("refs/heads/main", "refs/heads/master")
 _ORIGIN = "refs/remotes/origin/"
 #: For everything one `fetch` asks of origin. The clients cut a shell command off after two minutes.
 FETCH_LIMIT_S = 60
+#: Hashes in one command: where git is a batch file, Windows allows a command line 8,191 characters.
+_VALUES_AT_ONCE = 150
 _CAN_PUSH = ("ADMIN", "MAINTAIN", "WRITE")
 #: A fix's branch is printed inside shell commands, and git allows `;` and `$` in a name.
 _PLAIN = re.compile(r"[A-Za-z0-9._/-]+")
@@ -153,7 +155,18 @@ def once_held(root, commit: str, since: str = "") -> bool:
     with contextlib.suppress(LandingError):
         values.append(_git(root, "rev-parse", "--verify", "--quiet",
                            f"{ref}@{{{start.isoformat()}}}"))
-    return any(is_ancestor(root, commit, value) for value in values)
+    for at in range(0, len(values), _VALUES_AT_ONCE):
+        group = values[at:at + _VALUES_AT_ONCE]
+        try:
+            # The merge base with several commits is the one with a merge of them all: `commit`
+            # itself when one of them holds it.
+            if _git(root, "merge-base", commit, *group) == commit:
+                return True
+        except LandingError:
+            # No commit in common, or git has lost one of them or of their history.
+            if any(is_ancestor(root, commit, value) for value in group):
+                return True
+    return False
 
 
 def _end_tree(proc: subprocess.Popen) -> None:

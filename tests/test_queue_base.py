@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import subprocess
 import time
 
 import pytest
@@ -494,6 +495,57 @@ def test_a_commit_the_default_branch_lost_before_the_audit_is_a_branchs_own(repo
     summary.write_text(json.dumps({**told, "started_utc": "2090-01-01T00:00:00Z"}), encoding="utf-8")
     start_fix(repo)
     assert fix_queue.required(repo, "audit")["landing"] == "commit"
+
+
+def test_a_long_log_of_the_default_branch_is_asked_about_at_once(repo, origin, monkeypatch):
+    """Values that share history with the commit are asked about in groups, not one process per value:
+    a long log that fits in one group takes as many processes as a short one. A value git has lost
+    does not hide what the others hold.
+
+    Red 2026-12-30: against b161d27, 37 processes for the long log and 7 for the short one; with
+    `rev-list --max-count=1 <commit> ^<value>...` in place of `merge-base`, the commit under the
+    dated ones was not held; with only the first group asked about, not every value was; with the
+    `except` branch only passing, the commit in the group of the lost value was not held.
+    """
+    ref = "refs/remotes/origin/master"
+    never, *values = (git(repo, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", f"value {n}")
+                      for n in range(31))
+    started, popen = [], subprocess.Popen.__init__
+
+    def counted(self, *args, **kwargs):
+        started.append(args)
+        popen(self, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess.Popen, "__init__", counted)
+
+    def asked(commit: str) -> tuple[bool, int]:
+        started.clear()
+        return landing.once_held(repo, commit), len(started)
+
+    short = asked(never)
+    for value in values:
+        git(repo, "update-ref", "-m", "moved", ref, value)
+    assert short[1] > 0 and asked(never) == short == (False, short[1])
+    assert asked(values[9])[0], "held by one old entry only"
+    assert not asked("f" * 40)[0], "a commit this clone does not have"
+    tip = below = git(repo, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "below")
+    with monkeypatch.context() as dated:
+        dated.setenv("GIT_COMMITTER_DATE", "1980-01-01T00:00:00 +0000")
+        for n in range(8):
+            tip = git(repo, "commit-tree", "HEAD^{tree}", "-p", tip, "-m", f"dated {n}")
+    git(repo, "update-ref", "-m", "moved", ref, tip)
+    assert asked(below)[0], "held under commits with dates long before its own"
+    monkeypatch.setattr(landing, "_VALUES_AT_ONCE", 7)
+    assert all(asked(value)[0] for value in values[::9]), "in whichever group of values"
+    newest = git(repo, "commit-tree", "HEAD^{tree}", "-p", values[-1], "-m", "newest")
+    git(repo, "update-ref", "-m", "moved", ref, newest)
+    lost = repo / ".git" / "objects" / values[-1][:2] / values[-1][2:]
+    lost.chmod(0o666)
+    lost.unlink()
+    assert asked(below)[0], "held in the group of a value whose history is lost"
+    assert not asked(never)[0], "held by none, with a value lost"
+    (repo / ".git" / "logs" / ref).unlink()
+    assert not asked(values[9])[0], "no log"
 
 
 def test_a_default_branch_renamed_on_origin_is_followed(repo, origin):
