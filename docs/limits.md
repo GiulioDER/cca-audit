@@ -115,6 +115,20 @@ Where CCA-Audit is blind. Most of these limits are asserted by tests.
   which looks exactly like a clean crate. An unbuildable crate is therefore `UNCERTAIN` everywhere and
   never refuted. `test_clippy_check.py::test_a_stream_that_proves_nothing_returns_none` asserts the
   whole cascade.
+- **A Rust check does not update `Cargo.lock`.** `repro` and clippy pass `--locked`, so a crate whose
+  lock file is missing or out of date is `UNCERTAIN`. Update and commit it before a fix run. Only a
+  missing lock file that git ignores, or that is outside any repository, is created.
+  `tests/test_cargo_workspace.py` asserts this.
+- **A Rust check can still leave files in the project.** What the project's own tests and build scripts
+  write is not held back; `tests/test_cargo_workspace.py` asserts that for a build script that writes
+  `Cargo.lock`. A `repro` whose build git would see, or for which CCA cannot tell, is built in a
+  temporary directory, so a test that reads the crate's `target/` can fail. No test asserts that
+  failure.
+- **A Rust `repro` needs the line the standard test harness prints before the tests.** That line,
+  `running N tests` on standard output, is what shows that the harness started and not only that cargo
+  failed. A test target that fails without printing it, as one with `harness = false` can, is therefore
+  `UNCERTAIN`.
+  `test_cargo_repro.py::test_a_test_without_the_standard_harness_does_not_confirm` asserts this.
 - **A debug test cannot prove release-mode wrapping overflow.** Rust panics on overflow in debug
   builds and wraps silently in release builds, and a `cargo test` artifact can only demonstrate the
   first. The second is the more dangerous half, and it is disclosed rather than claimed.
@@ -122,6 +136,13 @@ Where CCA-Audit is blind. Most of these limits are asserted by tests.
   whether a value the caller controls can reach it: `.unwrap()` on a value built two lines above is
   correct code. Like `taint`, these two refute a false premise and inform adjudication, and a
   confirmation has to come from a repro that actually panics.
+- **`record` catches a fix made before its plan in fix runs and deferred runs only.** Both start from
+  committed work, so a tree that differs from the start is refused, but for files git ignores and
+  `.claude/audits/` (`tests/test_start_tree.py` holds the rule). A diff audit may start
+  over uncommitted work that the user goes on editing, and the tree cannot say who made a change. So a
+  LITE run whose agent edits before L3 has that edit in the tree its fix audit measures from, and the
+  fix audit does not see it; the RED proof of every planned fix is owed all the same, unless its finding is
+  declared parked.
 - **The commit guard reads bash and PowerShell closely, not exactly.** It parses the command and
   walks it to find every directory a `git commit` in it could run in; a value it cannot know makes
   the directory unknown, and an unknown directory is judged against every open run. These commands

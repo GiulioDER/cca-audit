@@ -10,6 +10,34 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**A fix made before its plan is recorded is refused, in fix runs and deferred runs.** Every fix is
+measured from a tree CCA keeps when L3 is recorded, and that tree was compared with nothing. When the
+file a finding cites had changed since the audit, its fix run opens with the verdict owed: a fixer that
+had already edited put the fix into that tree, the fix audit saw an empty diff, and a P2 owed no red
+proof. A deferred run had the same gap between its start and L3. Both start from committed work, so
+`record L2.5` of a fix run, and `record L2.5` and `record L3` of a deferred run until its plan is
+recorded, now refuse while the tree is not the one the run started from. The refusal names the files,
+up to 20, and says what to undo and how to go on. A `/cca-lite` run may still start over
+uncommitted work and is not held to this. `fp-check` now writes the property file of a numeric finding
+under `.claude/audits/out/`, where it does not read as such an edit. The `repro` and `numeric` checks of
+Python code, and the tests `pipeline queue check` runs, now run with `PYTHONDONTWRITEBYTECODE=1`,
+because a `__pycache__` left by them read as an uncommitted change in a repository that does not
+ignore it.
+
+**A Rust check keeps cargo's own files out of git's sight.** The Rust `repro` left `target/` in a
+project that does not ignore it, and both it and clippy created or rewrote a missing or outdated
+`Cargo.lock`. A fix run could then be refused for files nobody edited. The `repro` now builds in a
+temporary directory when git would see the crate's own or CCA cannot tell, and both checks pass
+`--locked`. A crate whose lock file is missing or out of date is therefore `UNCERTAIN`: update and
+commit the file, then start the run. A missing lock file is created only where git ignores it or
+there is no repository. Files written by the project's own tests and build scripts are not held back.
+
+**A Rust `repro` confirms only when its output shows that the test harness started.** When cargo could not
+launch the built test, its own error could contain the words a finding predicted, such as
+`Permission denied`, and the finding was `CONFIRMED` though no test had run. Standard output must now hold the
+standard harness's line `running N tests`. A test that fails without printing it, as one with
+`harness = false` can, is therefore `UNCERTAIN`.
+
 **The refusal of a `path-containment` finding on FAST and LITE says how to go on.** `record L2` said
 only that the class requires STANDARD or DEEP, and an open run cannot change tier, so the easy way
 past it was to relabel the finding or drop it. The refusal now names the run's tier, the command that

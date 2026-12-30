@@ -5,10 +5,10 @@ reachable with a value the caller controls. Executing the code is what settles t
 so this runner is the other half of that claim type rather than a convenience.
 
 Its central guarantee is the one `repro_runner` states for pytest: an environment gap
-must never manufacture evidence. `cargo test` exits non-zero for a failing test AND
-for a crate that does not compile, and since confirmation only requires the predicted
-string to appear in the output, a claim predicting a word that occurs in a compiler
-error would otherwise be CONFIRMED by the build failing.
+must never manufacture evidence. `cargo test` exits non-zero for a failing test, for a
+crate that does not compile and for a test binary that cannot be launched, and the error
+text of the last two can contain the predicted string. So the build is checked first, and
+a run confirms only if the standard harness's line `running N tests` is on standard output.
 """
 
 import pathlib
@@ -55,9 +55,8 @@ def test_a_build_failure_is_not_a_reproduction(monkeypatch):
     """THE defect this runner is shaped around.
 
     A crate that does not compile exits non-zero exactly as a failing test does, and
-    a compiler error is not evidence about runtime behaviour. Worse: confirmation only
-    needs the predicted string to appear anywhere in the output, so a claim predicting
-    a word that occurs in a build log would be CONFIRMED by the build breaking.
+    a compiler error is not evidence about runtime behaviour, even when it contains the
+    predicted string. The verdict must say that the build failed and nothing was executed.
     """
     monkeypatch.setattr(cr, "resolve_tool", lambda name: "/usr/bin/cargo")
 
@@ -75,13 +74,14 @@ def test_a_build_failure_is_not_a_reproduction(monkeypatch):
 
 
 def test_the_build_is_checked_before_anything_runs(monkeypatch):
-    """`--no-run` must be the FIRST invocation. Reversing the order would execute the
+    """`--no-run` must be the FIRST build. Reversing the order would execute the
     target's code before establishing that the fixture even compiles."""
     seen = []
     monkeypatch.setattr(cr, "resolve_tool", lambda name: "/usr/bin/cargo")
 
     def fake_run(cmd, **kw):
-        seen.append(cmd)
+        if "test" in cmd:
+            seen.append(cmd)
         return subprocess.CompletedProcess(cmd, 0, stdout="ok", stderr="")
 
     monkeypatch.setattr(cr.subprocess, "run", fake_run)
@@ -111,12 +111,52 @@ def test_a_failure_without_a_predicted_error_does_not_confirm(monkeypatch):
     def fake_run(cmd, **kw):
         calls.append(cmd)
         rc = 0 if "--no-run" in cmd else 101
-        return subprocess.CompletedProcess(cmd, rc, stdout="panicked", stderr="")
+        return subprocess.CompletedProcess(cmd, rc, stdout="\nrunning 1 test\npanicked", stderr="")
 
     monkeypatch.setattr(cr.subprocess, "run", fake_run)
     v = cr.run_repro("R", PANICS, None)
     assert v.verdict == "UNCERTAIN"
     assert "no predicted error" in v.evidence
+
+
+def failing_run(monkeypatch, stdout, stderr):
+    """A crate that builds, and whose test run then fails with this output."""
+    monkeypatch.setattr(cr, "resolve_tool", lambda name: "/usr/bin/cargo")
+
+    def fake_run(cmd, **kw):
+        if "--no-run" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        return subprocess.CompletedProcess(cmd, 101, stdout=stdout, stderr=stderr)
+
+    monkeypatch.setattr(cr.subprocess, "run", fake_run)
+
+
+def test_a_test_binary_that_cannot_be_launched_does_not_confirm(monkeypatch):
+    """Invariant: cargo's own launch error is no reproduction, even for a finding that predicts its
+    text.
+
+    Red proof: without the check for the harness line the verdict was CONFIRMED.
+    """
+    failing_run(monkeypatch, stdout="", stderr=(
+        "     Running tests/t_overflow_repro.rs (target/debug/deps/t_overflow_repro-1f)\n"
+        "error: test failed, to rerun pass `--test t_overflow_repro`\n\nCaused by:\n"
+        "  could not execute process `target/debug/deps/t_overflow_repro-1f` (never executed)\n\n"
+        "Caused by:\n  Permission denied (os error 13)\n"))
+    v = cr.run_repro("R", PANICS, "Permission denied")
+    assert v.verdict == "UNCERTAIN"
+    assert "no sign that the standard test harness started" in v.evidence
+
+
+def test_a_test_that_aborts_still_confirms(monkeypatch):
+    """Invariant: an abort ends the harness before it prints a result, and it is a reproduction.
+
+    Red proof: with `test result: FAILED` required in place of the harness line, the verdict was
+    UNCERTAIN.
+    """
+    failing_run(monkeypatch, stdout="\nrunning 1 test\n", stderr=(
+        "\nthread 't' has overflowed its stack\nfatal runtime error: stack overflow, aborting\n"))
+    v = cr.run_repro("R", PANICS, "has overflowed its stack")
+    assert v.verdict == "CONFIRMED", v.evidence
 
 
 # --- end to end, against real cargo -------------------------------------------
@@ -143,6 +183,23 @@ def test_the_wrong_predicted_message_does_not_confirm():
     v = cr.run_repro("R", PANICS, "attempt to divide by zero")
     assert v.verdict == "UNCERTAIN"
     assert "not with" in v.evidence
+
+
+@needs_cargo
+def test_a_test_without_the_standard_harness_does_not_confirm(tmp_path):
+    """Invariant: a `harness = false` test that fails without the harness line is not confirmed.
+
+    Red proof: without the check for the harness line the verdict was CONFIRMED.
+    """
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "demo"\nversion = "0.1.0"\nedition = "2021"\n\n'
+        '[[test]]\nname = "t_main"\nharness = false\n', encoding="utf-8")
+    for name, text in (("src/lib.rs", ""), ("tests/t_main.rs", 'fn main() { panic!("boom"); }\n')):
+        (tmp_path / name).parent.mkdir()
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    v = cr.run_repro("R", str(tmp_path / "tests/t_main.rs"), "boom")
+    assert v.verdict == "UNCERTAIN"
+    assert "no sign that the standard test harness started" in v.evidence
 
 
 # --- CLI dispatch --------------------------------------------------------------
