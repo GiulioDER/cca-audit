@@ -2,11 +2,12 @@
 is measured from, so the fix audit would not see it.
 
 Red 2026-12-30 for each test that is no control and records no red of its own: with
-`cca_checks/run_record.py` of commit 7a4bf0b the refusals ended in "DID NOT RAISE RecordRefused".
-Only the case `now` of
-`test_an_unknown_tree_is_never_taken_for_the_start` was refused there too, with another reason, and
-failed at "Regex pattern did not match". `test_a_file_outside_the_runs_directory_is_named` failed there
-too with `--no-relative` taken out of `_refuse_early_edits`: the refusal named no file.
+`cca_checks/run_record.py` of commit 7a4bf0b they failed at "DID NOT RAISE RecordRefused".
+Two failed otherwise. The case `now` of `test_an_unknown_tree_is_never_taken_for_the_start` was
+refused there with another reason, and failed at "Regex pattern did not match".
+`test_a_file_outside_the_runs_directory_is_named` calls `_refuse_early_edits`, which that commit
+does not have, so its red is a mutation of that function: with `--no-relative` taken out, the
+refusal named no file, and the test failed at "Regex pattern did not match".
 """
 
 from __future__ import annotations
