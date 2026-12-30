@@ -189,14 +189,17 @@ def _end_tree(proc: subprocess.Popen) -> None:
 
 
 def _ask_origin(root, deadline: float, *args: str) -> str:
-    """Run a git command that talks to origin; its output. It cannot prompt, and it ends at
-    `deadline`: files rather than pipes, because a helper that outlives git keeps a pipe open."""
+    """Run a git command that talks to origin; its output. Git does not ask for a username or
+    password on the terminal. A command still running at `deadline` is ended; its output goes to
+    files rather than pipes, because a helper that outlives git keeps a pipe open."""
     try:
         exe = trusted_git(pathlib.Path(root))
     except GitError as exc:
         raise LandingError(str(exc)) from exc
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         proc = subprocess.Popen([exe, "-C", str(root), *args], stdin=subprocess.DEVNULL,
+                                env={**os.environ, "GIT_TERMINAL_PROMPT": "0",
+                                     "GCM_INTERACTIVE": "never"},
                                 stdout=out, stderr=err, start_new_session=True)
         try:
             code = proc.wait(timeout=max(0.0, deadline - time.monotonic()))

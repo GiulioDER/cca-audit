@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import http.server
 import json
 import pathlib
 import subprocess
+import threading
 import time
 
 import pytest
@@ -580,6 +582,41 @@ def test_a_fetch_that_never_answers_ends_as_a_failed_one(repo, origin, monkeypat
     said = capsys.readouterr().err
     assert "origin could not be fetched, so its last known state was used" in said
     assert "it did not answer within 1 s" in said
+
+
+def test_a_fetch_does_not_ask_for_a_password(repo, tmp_path_factory, monkeypatch):
+    """Git does not ask on the terminal, and a credential helper is told not to ask either.
+
+    Red 2026-12-30: against e605176, and with only GCM_INTERACTIVE set in `_ask_origin`, the note
+    held "No such device or address"; with only GIT_TERMINAL_PROMPT set, the helper saw ''.
+    """
+    class Refuses(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(401)
+            self.send_header("WWW-Authenticate", 'Basic realm="x"')
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, format, *args):
+            pass
+
+    for name in ("GIT_TERMINAL_PROMPT", "GCM_INTERACTIVE", "GIT_ASKPASS", "SSH_ASKPASS"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(landing, "FETCH_LIMIT_S", 10)
+    told = tmp_path_factory.mktemp("helper") / "told"
+    for key in ("core.askPass", "http.proxy", "credential.helper"):
+        git(repo, "config", key, "")
+    git(repo, "config", "--add", "credential.helper",
+        f'!f() {{ printf %s "$GCM_INTERACTIVE" > "{told.as_posix()}"; }}; f')
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Refuses) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            git(repo, "remote", "add", "origin", f"http://127.0.0.1:{server.server_port}/name.git")
+            note = landing.fetch(repo)
+        finally:
+            server.shutdown()
+    assert "terminal prompts disabled" in note
+    assert told.read_text(encoding="utf-8") == "never"
 
 
 def test_a_fetch_that_was_ended_changes_nothing_afterwards(repo, origin, monkeypatch):

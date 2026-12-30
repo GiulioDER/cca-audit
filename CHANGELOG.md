@@ -30,8 +30,10 @@ start from, with a note; it is refused, with the reason, when it publishes and t
 out on the default branch itself or on a detached HEAD.
 
 **The fetch before a fix ends after 60 seconds.** A server that did not answer kept `pipeline start`
-waiting without a limit. It now ends as any failed fetch does: a note, and the last known state. Git
-cannot ask for a password or passphrase during that fetch.
+waiting without a limit. It now ends as any failed fetch does: a note, and the last known state. During
+that fetch git does not ask for a username or password on the terminal, and Git Credential Manager is
+told not to ask either. Another credential helper, an askpass program or `ssh` may still ask; the
+fetch is ended at the limit all the same.
 
 **The `queue stop` and `queue resume` commands that `pipeline start` prints name their queue** with
 `--run`, so they act on the queue the message is about.
