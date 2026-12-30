@@ -352,7 +352,7 @@ def landed(repo, by: str) -> str:
     return state.landing["kind"]
 
 
-def stored(repo, audited: str, start_branch: str, *entries: dict) -> None:
+def stored(repo, audited: str, start_branch: str | None, *entries: dict) -> None:
     """A queue file whose landing was already decided, spelled out as 0.22.0 and 0.22.1 wrote it."""
     fix_queue.path(repo, "audit").write_text(json.dumps({
         "schema": 1, "run_id": "audit", "audited": audited, "landing": "pr", "base": audited,
@@ -434,20 +434,25 @@ def test_a_stored_landing_whose_default_branch_never_held_the_audit_carries_on(
     assert start_fix(repo, "F-2").start_commit == audited
 
 
-def test_a_stored_landing_never_publishes_what_the_default_branch_here_is_ahead_by(repo, develop,
-                                                                                  capsys):
+@pytest.mark.parametrize("start_branch", ["develop", None])
+def test_a_stored_landing_never_publishes_what_the_default_branch_here_is_ahead_by(
+        repo, develop, capsys, start_branch):
     """Refused with its real cause, and possible as soon as nothing is to be published.
 
     Red 2026-12-30: with the refusal in `_base_of` disabled, DID NOT RAISE; with `local_only`
-    ignored there, the start with `no_pr` was refused.
+    ignored there, the start with `no_pr` was refused. Against 9a3b73e the case None DID NOT RAISE;
+    with the refusal naming `branch` alone, it said "None was checked out".
     """
     own_commit(repo)
     audited = audit(repo)
-    stored(repo, audited, "develop", old_entry("F-1", "pending"))
+    if start_branch is None:
+        git(repo, "switch", "-q", "--detach")
+    stored(repo, audited, start_branch, old_entry("F-1", "pending"))
     before = fix_queue.path(repo, "audit").read_bytes()
     with pytest.raises(ps.RecordRefused, match="every pull request would carry them") as refused:
         start_fix(repo)
     assert "rewritten" not in str(refused.value)
+    assert "None" not in str(refused.value)
     assert "queue stop --run audit --reason" in str(refused.value)
     assert fix_queue.path(repo, "audit").read_bytes() == before
     capsys.readouterr()

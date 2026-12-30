@@ -27,7 +27,7 @@ branch of its own was decided on at an earlier start is refused when the log sho
 branch once held the audited commit and no longer does. When the log does not show that, a queue whose
 landing was decided earlier, 0.22.0 and 0.22.1 included, goes on from the commit its fixes were to
 start from, with a note; it is refused, with the reason, when it publishes and that commit was checked
-out on the default branch itself.
+out on the default branch itself or on a detached HEAD.
 
 **The fetch before a fix ends after 60 seconds.** A server that did not answer kept `pipeline start`
 waiting without a limit. It now ends as any failed fetch does: a note, and the last known state. Git

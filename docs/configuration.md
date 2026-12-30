@@ -197,9 +197,9 @@ hold the audited commit, git's log of that branch in this clone decides:
   refused, and the queue file stays as it was. End the queue and audit the code again.
 - The log does not show that: the fix starts from the queue's `base`, the commit that was checked out
   when the landing was decided, and a note says that its branch also carries the commits the default
-  branch lacks. When the queue publishes and that commit was checked out on the default branch itself,
-  the start is refused instead, because every pull request would carry commits that were never on
-  `origin`'s default branch or are no longer there.
+  branch lacks. When the queue publishes and that commit was checked out on the default branch itself
+  or on a detached HEAD, the start is refused instead, because every pull request would carry those
+  commits.
 
 The start that decides the landing is refused as rewritten when, by that log, `origin`'s default
 branch held the commit checked out now at some time since the audit started (for an audit closed by

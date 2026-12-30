@@ -172,8 +172,8 @@ def _base_of(root, queue: dict, *, local_only: bool) -> str:
 
     Otherwise it is `base`, the commit that was checked out when the landing was decided: in a
     clone without a default branch, and in one that did not know its default branch at that time.
-    Refused are a default branch that once held the audited commit, and commits on this clone's
-    default branch that a pull request would publish.
+    Refused are a default branch that once held the audited commit and, for a queue that publishes,
+    a `base` that was checked out on the default branch itself or on a detached HEAD.
     """
     tip = landing.default_tip(root)
     if tip is None:
@@ -183,12 +183,14 @@ def _base_of(root, queue: dict, *, local_only: bool) -> str:
         return tip
     _refuse_rewritten(root, run_id, audited)
     branch = queue["start_branch"]
-    if not local_only and landing.is_origins_default(root, branch):
+    if not local_only and (branch is None or landing.is_origins_default(root, branch)):
+        target = f"origin's {branch}" if branch else "the default branch"
         raise ps.RecordRefused(
-            f"{branch} here holds commits that origin's {branch} does not, the audited commit "
-            f"{audited[:12]} among them, and every pull request would carry them. Bring them to "
-            f"origin's {branch}, start with --no-pr to publish nothing, or end the queue with "
-            f"`{_stop_command(run_id)}`")
+            f"{branch or 'a detached HEAD'} was checked out when it was decided where the fixes "
+            f"land. It held commits that {target} does not, the audited commit {audited[:12]} "
+            f"among them, and every pull request would carry them. Bring them to {target} as they "
+            "are, not squashed or rebased, start with --no-pr to publish nothing, or end the queue "
+            f"with `{_stop_command(run_id)}`")
     print(f"note: the default branch does not hold the audited commit {audited[:12]}, so the fix "
           f"starts from {queue['base'][:12]}, the commit checked out when it was decided where the "
           "fixes land; its branch also carries the commits the default branch lacks",
