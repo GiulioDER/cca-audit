@@ -99,7 +99,7 @@ The command asks for a narrower scope past 400 changed lines or 8 files.
 | L2.5 | each CONFIRMED or FALSE_POSITIVE row names the `check` claim or `repro` test that settled it in `settled_by`; `record L2.5` runs that tool again and refuses a row whose verdict it does not reproduce, or that names none. DUPLICATE is refused. A finding no tool settled is UNCERTAIN (P1) or DEFERRED (P2, P3) |
 | L2.6, L5.5 | not owed: there is no auditor ledger and no regression reviewer |
 | L3 | only CONFIRMED findings are planned |
-| L4, L5 | the fixes and their tests |
+| L4, L5 | the fixes and their tests; `record L4` refuses a fix whose finding L2.5 did not confirm |
 | L5.4 | the deterministic fix audit (`fixaudit check` and `record`), as on FAST |
 | L5.6 | owed whenever the run fixes; `tautology verify --record` refuses until every planned fix, P2 included, has a RED proof |
 | L6 | not owed: no architect. Its false positives therefore never become suppressing records |

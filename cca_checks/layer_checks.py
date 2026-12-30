@@ -304,9 +304,33 @@ def _check_queue_priorities(plan: dict[str, list[str]], priority: dict[str, str]
             f"L3 queues {', '.join(queued)}; only a P1 or P2 gets a fix run of its own")
 
 
+def _check_l4_confirmed(state: PipelineState, fixes: list[dict], root) -> None:
+    """Refuse an L4 that answers a finding L2.5 did not confirm; `[]` needs no verdict."""
+    answered = sorted({f["finding"] for f in fixes})
+    if not answered:
+        return
+    verdicts = false_positives.stored_verdicts(
+        state, root, "L4 cannot be recorded",
+        way_out="Undo this run's edits and only those, the files it added included, then end the "
+        'run with `python -m cca_checks pipeline abort --reason "<why>"` and start again (a fix '
+        "run with `/audit-fix continue`)")
+    wrong = [f"{i} ({verdicts.get(i, 'L2.5 judged no such finding')})" for i in answered
+             if verdicts.get(i) != "CONFIRMED"]
+    if wrong:
+        way_out = ("correct or remove those entries, undo the edits made only for them, and record "
+                   "L4 again")
+        if state.mode == "FIX":
+            kind = "dropped" if verdicts.get(str(state.finding)) in (
+                "STALE", "FALSE_POSITIVE", "DUPLICATE", "PRIOR_FP") else "blocked"
+            way_out = ("undo this run's edits, end the run with `python -m cca_checks pipeline "
+                       f'end-fix --as {kind} --reason "<why>"` and close it')
+        raise layer_outputs.ShapeError(
+            f"L4 answers {', '.join(wrong)}, but a fix answers a finding L2.5 CONFIRMED; {way_out}")
+
+
 def _check_shape(layer: str, state: PipelineState, counts: dict, data: bytes, root) -> None:
     """Refuse an L2, L2.5 or L3 file that disagrees with its counts or with the earlier files,
-    and an L4 file the ledger could not read back.
+    and an L4 file the ledger could not read back or that answers a finding L2.5 did not confirm.
 
     Also the one place a deferral is held to its priority: a P1 is never passed on
     unverified (L2.5) or left unfixed (L3), a P2 may only be DEFERRED on FAST, the tier
@@ -364,6 +388,7 @@ def _check_shape(layer: str, state: PipelineState, counts: dict, data: bytes, ro
                 raise layer_outputs.ShapeError(
                     f"L4 answers {', '.join(others)}, but this run fixes {state.finding} only; "
                     "another finding is fixed in a run of its own")
+            _check_l4_confirmed(state, fixes, root)
     except layer_outputs.ShapeError as exc:
         raise RecordRefused(str(exc)) from exc
 
