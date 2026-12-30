@@ -290,7 +290,7 @@ def _refuse_over_open_queue(root) -> None:
         raise RecordRefused(
             f"the fix queue of run {queue['run_id']} still has findings to fix; carry on with "
             "`/audit-fix continue`, or end it with `python -m cca_checks pipeline queue stop "
-            '--reason "<why>"`'
+            f'--run {queue["run_id"]} --reason "<why>"`'
         )
 
 

@@ -102,7 +102,7 @@ def _write_summary(state: PipelineState, root) -> None:
         "mode": state.mode, "no_fix": state.no_fix, "base_commit": state.base_commit,
         "base_tree": state.base_tree,
         "commit": ps._commit_of(root, "HEAD"), "parent": state.parent,
-        "completed_utc": core.now(),
+        "started_utc": state.started_utc, "completed_utc": core.now(),
         "pool": pool,
         "prior_attempts": parked,
         "human_pending": (ps._layer_count(state, "L2.5", "uncertain") or 0)

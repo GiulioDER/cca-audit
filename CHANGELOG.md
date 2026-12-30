@@ -10,6 +10,34 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**Where the fixes of a queue land is decided after `origin` is fetched.** The first fix of a queue
+decided it before the fetch, and a deferred run without one. A clone that did not know its default
+branch, or fetched only another one, could give each fix of a feature branch a branch and a pull
+request of its own, which carried the feature's commits too. Both now ask `origin` first, and find out
+which branch is its default when the clone does not know. When `origin` cannot be asked, the clone does
+not know either, and the fixes would be published on branches of their own, the start is refused and
+names the commands to run.
+
+**A queue is told that history was rewritten only when git's log shows it.** A default branch without
+the audited commit used to be reported as rewritten, also when it had never held that commit. The first
+fix of an audit, whose start decides where the fixes land, is refused as rewritten when this clone's
+log of `origin`'s default branch shows that it held the checked out commit at some time since the audit
+started and no longer does (for an audit closed by 0.22.1 or older, since it closed). A fix whose
+branch of its own was decided on at an earlier start is refused when the log shows that the default
+branch once held the audited commit and no longer does. When the log does not show that, a queue whose
+landing was decided earlier, 0.22.0 and 0.22.1 included, goes on from the commit its fixes were to
+start from, with a note; it is refused, with the reason, when it publishes and that commit was checked
+out on the default branch itself or on a detached HEAD.
+
+**The fetch before a fix ends after 60 seconds.** A server that did not answer kept `pipeline start`
+waiting without a limit. It now ends as any failed fetch does: a note, and the last known state. During
+that fetch git does not ask for a username or password on the terminal, and Git Credential Manager is
+told not to ask either. Another credential helper, an askpass program or `ssh` may still ask; the
+fetch is ended at the limit all the same.
+
+**The `queue stop` and `queue resume` commands that `pipeline start` prints name their queue** with
+`--run`, so they act on the queue the message is about.
+
 **On LITE no tool dismisses a finding any more.** A `/cca-lite` run dropped a finding as a false
 positive when the check the agent named found nothing at its line. A check finds only problems of its
 own kind, so one that had nothing to do with the finding could drop a real P1, and no later step of a
