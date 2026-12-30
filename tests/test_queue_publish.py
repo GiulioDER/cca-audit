@@ -1,0 +1,148 @@
+"""A fix queue never publishes commits that origin's default branch lacks for want of a check."""
+
+from __future__ import annotations
+
+import pytest
+from conftest import _git as git
+from test_fix_runs import commit_fix, entry, start_fix
+from test_queue_base import (
+    audit,
+    develop,
+    fixed,
+    github,
+    landed,
+    old_entry,
+    origin,
+    own_commit,
+    repo,
+    stored,
+)
+
+from cca_checks import fix_queue, landing, queue_steps
+from cca_checks import pipeline_state as ps
+
+__all__ = ["develop", "origin", "repo"]  # fixtures
+
+
+@pytest.fixture
+def empty(repo, tmp_path_factory):
+    """An origin that answers and has no branch, as a repository just created on GitHub."""
+    folder = tmp_path_factory.mktemp("remote")
+    bare = folder / "github.com" / "owner" / "name.git"
+    bare.parent.mkdir(parents=True)
+    git(folder, "init", "-q", "--bare", "-b", "main", bare.as_posix())
+    git(repo, "branch", "-M", "main")
+    git(repo, "remote", "add", "origin", bare.as_posix())
+    assert landing.fetch(repo) == ""
+    return bare
+
+
+def committed(repo, start_branch: str | None, **fields) -> None:
+    """A queue of an older version whose one fix is committed on a branch of its own."""
+    audited = audit(repo)
+    git(repo, "switch", "-qc", "cca/audit/F-1")
+    (repo / "app.py").write_text("x = 1\nfix = 1\n", encoding="utf-8")
+    git(repo, "commit", "-qam", "fix")
+    fields = {"base": audited, **fields}
+    stored(repo, audited, start_branch, old_entry(
+        "F-1", "committed", fix_run="fix-F-1", branch="cca/audit/F-1", commit=git(repo, "rev-parse", "HEAD"), verdict="APPROVED", **fields))
+
+
+def check(repo) -> dict:
+    return queue_steps.check(repo, "F-1", untested="none here", run=github())
+
+
+@pytest.mark.parametrize("by", ["queue", "deferred"])
+@pytest.mark.parametrize("own", [False, True])
+def test_no_landing_that_publishes_is_decided_on_an_empty_origin(repo, empty, by, own):
+    """`own` is a branch with commits of its own, whose push would carry the whole history too.
+
+    Red 2026-12-30: against dc0bcf7 all four DID NOT RAISE; with the refusal in `_decide` removed, all
+    but the queue without `own`, which `_base_of` refuses as well.
+    """
+    if own:
+        git(repo, "switch", "-qc", "feature")
+        own_commit(repo)
+    with pytest.raises(ps.RecordRefused, match="does not know origin's default branch"):
+        landed(repo, by)
+
+
+def test_an_empty_origin_does_not_stop_a_queue_that_publishes_nothing(repo, empty):
+    """Red 2026-12-30: with `local_only` ignored by the refusal in `_decide`, the start was
+    refused.
+    """
+    audited = audit(repo, no_pr=True)
+    assert start_fix(repo).start_commit == audited
+    commit_fix(repo, "F-1")
+    assert check(repo)["verdict"] == "local"
+
+
+@pytest.mark.parametrize("kind", ["pr", "commit"])
+def test_a_fix_committed_for_an_empty_origin_is_not_published(repo, empty, kind):
+    """Red 2026-12-30: against dc0bcf7, and with the refusal in `queue_steps._check` removed, both
+    DID NOT RAISE.
+    """
+    committed(repo, "main")
+    if kind == "commit":
+        fix_queue.update(repo, "audit", landing="commit", start_branch="cca/audit/F-1")
+    before = fix_queue.path(repo, "audit").read_bytes()
+    with pytest.raises(ps.RecordRefused, match="does not know origin's default branch"):
+        queue_steps.check(repo, "F-1", untested="none here", run=lambda args: "[]")
+    assert fix_queue.path(repo, "audit").read_bytes() == before
+
+
+def test_a_stored_landing_starts_no_fix_for_an_empty_origin(repo, empty):
+    """Red 2026-12-30: against dc0bcf7, and with `_refuse_unknown_default` not called in `_base_of`,
+    DID NOT RAISE.
+    """
+    stored(repo, audit(repo), "main", old_entry("F-1", "pending"))
+    with pytest.raises(ps.RecordRefused, match="does not know origin's default branch"):
+        start_fix(repo)
+
+
+@pytest.mark.parametrize("batch", [False, True])
+@pytest.mark.parametrize("start_branch", ["develop", None])
+def test_a_fix_committed_before_the_upgrade_does_not_publish_what_origin_lacks(
+        repo, develop, start_branch, batch):
+    """`batch` is the P3 commit of a deferred run, whose entry holds no base of its own.
+
+    Red 2026-12-30: with the refusal in `queue_steps._check` removed, all four DID NOT RAISE.
+    """
+    own_commit(repo)
+    committed(repo, start_branch, **({"base": None, "priority": "P3"} if batch else {}))
+    before = fix_queue.path(repo, "audit").read_bytes()
+    with pytest.raises(ps.RecordRefused, match="every pull request would carry them") as refused:
+        check(repo)
+    assert "queue stop --run audit --reason" in str(refused.value)
+    assert fix_queue.path(repo, "audit").read_bytes() == before
+    queue_steps.refresh(repo, no_pr=True, run=github())
+    assert check(repo)["verdict"] == "local"
+
+
+@pytest.mark.parametrize("held", [False, True])
+def test_a_committed_fix_that_may_be_published_still_is(repo, develop, held):
+    """`held`: the default branch holds what the fix started from. Otherwise it started on a
+    feature branch, whose queue carries on with a note.
+
+    Red 2026-12-30: with `is_ancestor` ignored in `refuse_unpublishable` the first was refused, and
+    with `start_branch` ignored there the second.
+    """
+    if not held:
+        git(repo, "switch", "-qc", "feature")
+        own_commit(repo)
+    committed(repo, "develop" if held else "feature")
+    found = check(repo)
+    assert found["commands"][0] == "git push --set-upstream origin cca/audit/F-1"
+    assert entry(repo)["status"] == "committed"
+
+
+def test_a_committed_fix_whose_base_was_rewritten_away_is_refused_for_that(repo, origin):
+    """Red 2026-12-30: with `_refuse_rewritten` not called in `refuse_unpublishable`, the message said
+    that master held commits origin's lacks; with no refusal in `queue_steps._check`, git refused
+    to merge unrelated histories.
+    """
+    audit(repo)
+    fixed(repo)
+    origin.rewrite()
+    with pytest.raises(ps.RecordRefused, match="its history was rewritten"):
+        check(repo)

@@ -187,8 +187,21 @@ starts. `origin`'s default branch is fetched first:
 The default branch is fetched before each fix with a branch of its own starts, so the fix holds every
 fix merged into that branch before it, and none whose pull request is still open. When `origin` cannot
 be fetched, or does not answer within 60 seconds, `pipeline start` prints a note and uses the last known
-state. When this clone does not know `origin`'s default branch either, a landing that would publish a
-branch per fix is refused, and the refusal names the commands that tell the clone.
+state.
+
+A queue that publishes is refused in two cases, because its push could carry commits that `origin` never
+had. Both are checked when a fix with a branch of its own starts, and again before `pipeline queue
+check` prints a push, so they also hold for a fix that an older version committed:
+
+- This clone does not know `origin`'s default branch after the fetch: `origin` is empty, names no default
+  branch, or could not be reached. The start that decides the landing is refused for this too, also when
+  the fixes are commits on the audited branch. The refusal names the commands that tell the clone; an
+  empty `origin` needs its default branch pushed first.
+- The default branch lacks the commit the fix starts from, and the default branch itself or a detached
+  HEAD was checked out when the landing was decided.
+
+Bring the commits to `origin`, or publish nothing: start with `--no-pr`, or run `/audit-fix continue
+no-pr` when a fix is committed already.
 
 When the fixes were given branches of their own at an earlier start, and the default branch does not
 hold the audited commit, git's log of that branch in this clone decides:
@@ -197,9 +210,7 @@ hold the audited commit, git's log of that branch in this clone decides:
   refused, and the queue file stays as it was. End the queue and audit the code again.
 - The log does not show that: the fix starts from the queue's `base`, the commit that was checked out
   when the landing was decided, and a note says that its branch also carries the commits the default
-  branch lacks. When the queue publishes and that commit was checked out on the default branch itself
-  or on a detached HEAD, the start is refused instead, because every pull request would carry those
-  commits.
+  branch lacks. A queue that publishes is refused instead in the second case above.
 
 The start that decides the landing is refused as rewritten when, by that log, `origin`'s default
 branch held the commit checked out now at some time since the audit started (for an audit closed by

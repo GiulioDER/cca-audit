@@ -14,9 +14,8 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 decided it before the fetch, and a deferred run without one. A clone that did not know its default
 branch, or fetched only another one, could give each fix of a feature branch a branch and a pull
 request of its own, which carried the feature's commits too. Both now ask `origin` first, and find out
-which branch is its default when the clone does not know. When `origin` cannot be asked, the clone does
-not know either, and the fixes would be published on branches of their own, the start is refused and
-names the commands to run.
+which branch is its default when the clone does not know. When the clone still does not know after that,
+and the fixes would be published, the start is refused and names the commands to run.
 
 **A queue is told that history was rewritten only when git's log shows it.** A default branch without
 the audited commit used to be reported as rewritten, also when it had never held that commit. The first
@@ -28,6 +27,16 @@ branch once held the audited commit and no longer does. When the log does not sh
 landing was decided earlier, 0.22.0 and 0.22.1 included, goes on from the commit its fixes were to
 start from, with a note; it is refused, with the reason, when it publishes and that commit was checked
 out on the default branch itself or on a detached HEAD.
+
+**A fix queue no longer publishes commits that `origin` never had, in two cases it missed.** An
+`origin` that was just created and is still empty has no default branch. The local `main` was taken for
+it, and the printed push would have published the whole history. And a fix that an older version had
+committed on top of unpushed commits of the default branch, or of a detached HEAD, still got its push
+and its `gh pr create`, although the next fix of that queue was refused. What may be published is now
+checked when a fix starts and again before `pipeline queue check` prints the commands. A queue that
+publishes is refused while the clone does not know `origin`'s default branch after the fetch, also when
+the fixes are commits on a feature branch. The refusal says how to go on. A queue that publishes
+nothing, and one without a GitHub `origin`, work as before.
 
 **The fetch before a fix ends after 60 seconds.** A server that did not answer kept `pipeline start`
 waiting without a limit. It now ends as any failed fetch does: a note, and the last known state. During

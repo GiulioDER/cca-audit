@@ -1853,7 +1853,9 @@ first fix. Without a yes, commit nothing: run
 5. **Check how it lands:** `python -m cca_checks pipeline queue check <id>`. It merges the fix with the
    current default branch and with every fix of this queue whose pull request is open, runs their tests
    on the result, and puts the checkout back. When the tests cannot run in this checkout (they
-   run on another host, say), pass `--tests-unavailable "<why>"`. Do what its `verdict` says:
+   run on another host, say), pass `--tests-unavailable "<why>"`. When it refuses because of the
+   default branch, publish nothing by hand: stop and give the user the refusal. Otherwise do what its
+   `verdict` says:
 
    | `verdict` | What to do |
    |---|---|

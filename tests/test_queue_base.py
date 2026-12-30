@@ -163,10 +163,10 @@ def test_a_default_branch_that_lost_the_audited_commit_is_refused(repo, origin, 
 
 def test_without_a_default_branch_fixes_start_from_the_commit_the_queue_stored(repo):
     """Red 2026-12-29: with `_base_of` returning HEAD when there is no default branch, F-2 started
-    from the fix of F-1.
+    from the fix of F-1. Red 2026-12-30: the same, now that the queue is one that publishes nothing.
     """
     git(repo, "branch", "-M", "work")
-    audited = audit(repo)
+    audited = audit(repo, no_pr=True)
     fixed(repo)
     assert start_fix(repo, "F-2").start_commit == audited
 
@@ -394,7 +394,7 @@ def test_unpushed_commits_on_a_default_branch_the_clone_did_not_know_are_refused
 @pytest.mark.parametrize("by", ["queue", "deferred"])
 def test_no_landing_that_publishes_is_decided_on_an_origin_nobody_can_ask(repo, develop, by):
     """Red 2026-12-30: against cf63c76, and with that refusal in `_decide` disabled, both cases DID
-    NOT RAISE.
+    NOT RAISE. Since `_base_of` refuses as well, only the deferred one does with it disabled.
     """
     develop.bare.rename(develop.bare.with_name("gone.git"))
     with pytest.raises(ps.RecordRefused, match="git remote set-head origin <name>"):

@@ -20,6 +20,10 @@ CARRIED = ("L0.4", "L1", "L2", "L2.6", "L3")
 #: How a fix run may end without a fix; each is the status its finding takes in the queue.
 ENDS = ("parked", "blocked", "dropped")
 _SHELL = set("();<>|&")
+#: How to go on without a push, before the first fix is committed and after it.
+_PUBLISH_NOTHING = ("publish nothing (start with --no-pr or, for a fix that is committed, run "
+                    "`python -m cca_checks pipeline queue refresh --no-pr`, which does it for "
+                    "every queue that was not stopped)")
 
 
 def _audit_summary(root, run_id: str) -> dict:
@@ -99,11 +103,10 @@ def _refuse_other_code(root, queue: dict) -> None:
             "start again")
 
 
-def _refresh(root) -> str:
+def _refresh(root) -> None:
     note = landing.fetch(root)
     if note:
         print(f"note: {note}", file=sys.stderr)
-    return note
 
 
 def _stop_command(run_id: str) -> str:
@@ -124,24 +127,48 @@ def _refuse_rewritten(root, run_id: str, commit: str, since: str = "") -> None:
         f"with `{_stop_command(run_id)}` and audit the code again")
 
 
+def _refuse_unknown_default(root) -> None:
+    if landing.knows_origins_default(root):
+        return
+    raise ps.RecordRefused(
+        "this clone does not know origin's default branch, so what a push of the fixes would "
+        "publish is unknown. When origin has no commits yet, push that branch there first. "
+        "Otherwise run `git fetch origin +refs/heads/<name>:refs/remotes/origin/<name>` and "
+        f"`git remote set-head origin <name>` with its name. Then start again, "
+        f"or {_PUBLISH_NOTHING}")
+
+
+def refuse_unpublishable(root, queue: dict, commit: str) -> None:
+    """Refuse to publish a fix made on top of `commit` when origin's default branch is not known, or
+    lacks `commit` although that was checked out on the default branch itself or on a detached HEAD.
+    The commits of a feature branch are published with its fixes.
+    """
+    _refuse_unknown_default(root)
+    branch, run_id = queue["start_branch"], queue["run_id"]
+    if landing.is_ancestor(root, commit, str(landing.default_tip(root))) \
+            or branch is not None and not landing.is_origins_default(root, branch):
+        return
+    _refuse_rewritten(root, run_id, commit)
+    target = f"origin's {branch}" if branch else "the default branch"
+    raise ps.RecordRefused(
+        f"{branch or 'a detached HEAD'} was checked out when it was decided where the fixes "
+        f"land. It held commits that {target} does not, {commit[:12]} among them, and every pull "
+        f"request would carry them. Bring them to {target} as they are, not squashed or rebased, "
+        f"{_PUBLISH_NOTHING}, or end the queue with `{_stop_command(run_id)}`")
+
+
 def _decide(root, *, no_pr: bool, queue: dict | None = None, since: str = "") -> landing.Landing:
     """Where the fixes land. The one place that is decided, on origin's default branch as it is now.
 
     The audit of `queue` started at `since`, so a default branch that has lost what is checked out
     since then is refused. A deferred run judges what is checked out itself, and has no queue yet.
     """
-    note = _refresh(root)
+    _refresh(root)
     if queue is not None and landing.knows_origins_default(root):
         _refuse_rewritten(root, queue["run_id"], landing.head(root), since=since)
     where = landing.decide(root, no_pr=no_pr)
-    if note and where.kind == "pr" and not where.local_only \
-            and not landing.knows_origins_default(root):
-        raise ps.RecordRefused(
-            "origin could not be fetched and this clone does not know its default branch, so where "
-            "the fixes land cannot be decided. Run `git fetch origin "
-            "+refs/heads/<name>:refs/remotes/origin/<name>` and `git remote set-head origin "
-            "<name>` with the name of that branch and start again, or start with --no-pr to "
-            "publish nothing")
+    if not where.local_only:
+        _refuse_unknown_default(root)
     return where
 
 
@@ -173,8 +200,10 @@ def _base_of(root, queue: dict, *, local_only: bool) -> str:
     Otherwise it is `base`, the commit that was checked out when the landing was decided: in a
     clone without a default branch, and in one that did not know its default branch at that time.
     Refused are a default branch that once held the audited commit and, for a queue that publishes,
-    a `base` that was checked out on the default branch itself or on a detached HEAD.
+    what `refuse_unpublishable` names.
     """
+    if not local_only:
+        _refuse_unknown_default(root)
     tip = landing.default_tip(root)
     if tip is None:
         return queue["base"]
@@ -182,15 +211,8 @@ def _base_of(root, queue: dict, *, local_only: bool) -> str:
     if landing.is_ancestor(root, audited, tip):
         return tip
     _refuse_rewritten(root, run_id, audited)
-    branch = queue["start_branch"]
-    if not local_only and (branch is None or landing.is_origins_default(root, branch)):
-        target = f"origin's {branch}" if branch else "the default branch"
-        raise ps.RecordRefused(
-            f"{branch or 'a detached HEAD'} was checked out when it was decided where the fixes "
-            f"land. It held commits that {target} does not, the audited commit {audited[:12]} "
-            f"among them, and every pull request would carry them. Bring them to {target} as they "
-            "are, not squashed or rebased, start with --no-pr to publish nothing, or end the queue "
-            f"with `{_stop_command(run_id)}`")
+    if not local_only:
+        refuse_unpublishable(root, queue, audited)
     print(f"note: the default branch does not hold the audited commit {audited[:12]}, so the fix "
           f"starts from {queue['base'][:12]}, the commit checked out when it was decided where the "
           "fixes land; its branch also carries the commits the default branch lacks",

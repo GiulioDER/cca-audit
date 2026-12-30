@@ -10,7 +10,7 @@ import json
 import pathlib
 import shlex
 
-from . import fix_queue, landing, merge_check, run_close
+from . import fix_queue, fix_runs, landing, merge_check, run_close
 from . import pipeline_state as ps
 from .bugs.github import Runner, gh
 from .bugs.gitread import remote_repo
@@ -109,9 +109,11 @@ def _check(root, finding: str, run_id: str, untested: str, run: Runner) -> dict:
         return {"finding": finding, "verdict": "local", "commands": [],
                 "note": f"nothing is pushed for this queue; the fix is {entry['commit']} on "
                         f"{entry['branch']}"}
+    note = landing.fetch(root)
+    # The P3 commit of a deferred run stores no base of its own: it started from the queue's.
+    fix_runs.refuse_unpublishable(root, queue, entry["base"] or queue["base"])
     if queue["landing"] == "commit":
         return {"finding": finding, **_check_commit(root, queue, entry, run)}
-    note = landing.fetch(root)
     base = landing.default_tip(root) or queue["base"]
     others = [e for e in queue["entries"] if e["status"] == "pr_open"
               and _pull_request(root, e["pr"], run, "state").get("state") == "OPEN"]
