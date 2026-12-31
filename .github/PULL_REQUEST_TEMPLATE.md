@@ -4,6 +4,7 @@
 
 ## Checklist
 
+- [ ] I wrote the implementer brief before coding and verified its scope and evidence on the candidate before opening this PR
 - [ ] `pytest -q` passes (`pip install -e ".[dev]"` first; `.[verify]` if this touches
       `pyright_check.py` / `semgrep_check.py` so the acceptance suite actually exercises them
       instead of skipping)

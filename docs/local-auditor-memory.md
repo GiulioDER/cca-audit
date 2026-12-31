@@ -22,6 +22,15 @@ Scopes over the shared 200-anchor limit return unavailable rather than silently 
 
 `--json` reports `ok`, `empty`, or `unavailable`, with the rendered block. `--out FILE`
 saves that same result while ordinary stdout remains ready to paste into an auditor prompt.
+
+The hosted brief shows applicable accepted lessons before prior bugs. Exact and changed-symbol
+bug matches come before file-only matches. The hosted dispatch summary lists record IDs in the
+order they appear in the brief.
+
+Local briefs preserve the installed reader's order. The revised RE-call reader shows applicable
+accepted lessons first and ranks exact and changed-symbol bug matches ahead of file-only history.
+Older compatible readers keep their existing order.
+
 The operation is bounded and fail open. An unavailable reader remains explicit and never
 becomes a claim that no memory exists. Local status is separate from hosted trust.
 
