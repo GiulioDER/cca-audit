@@ -56,5 +56,5 @@ there. The defect is still real; that property just cannot see it.
 
 ## After the fix
 
-Keep the property file. Move it into the target's test suite — the property that caught the bug is
-the regression test proving the fix satisfies it.
+Keep the property file where it is, as the record of the check. Build the regression test from the
+falsifying input, and import only what the project's own tests can import, so not `cca_checks`.

@@ -42,6 +42,7 @@ import os
 import subprocess
 import tempfile
 
+from .cargo_workspace import inspect, isolated
 from .claim import Claim, Verdict, make_verdict
 from .config import RUST_TIMEOUT_S
 from .toolpath import resolve_tool
@@ -140,8 +141,7 @@ def _manifest_for(path: str) -> str | None:
         current = parent
 
 
-def run_clippy(path: str, lints: frozenset[str],
-               target_dir: str | None = None) -> list[dict] | None:
+def run_clippy(path: str, lints: frozenset[str]) -> list[dict] | None:
     """Clippy diagnostics for the crate containing `path`, or None to escalate.
 
     None means "could not tell": cargo is missing or untrusted, no manifest was
@@ -162,9 +162,9 @@ def run_clippy(path: str, lints: frozenset[str],
     if manifest is None:
         return None
 
-    with tempfile.TemporaryDirectory(prefix="cca-clippy-") as fallback:
+    with tempfile.TemporaryDirectory(prefix="cca-clippy-", ignore_cleanup_errors=True) as away:
         cmd = [
-            exe, "clippy",
+            exe, "clippy", *inspect(exe, manifest).lock_flags,
             "--manifest-path", manifest,
             "--all-targets",
             "--message-format=json",
@@ -173,13 +173,13 @@ def run_clippy(path: str, lints: frozenset[str],
             # is indistinguishable from a clean crate), and writing into the audited
             # repo's `target/` dirties the very tree the pipeline is reviewing --
             # the same reason repro_runner passes `-p no:cacheprovider` to pytest.
-            "--target-dir", target_dir or fallback,
+            "--target-dir", away,
             "--", *force_warn_flags(lints),
         ]
         try:
             proc = subprocess.run(
                 cmd, capture_output=True, text=True, encoding="utf-8",
-                errors="replace", timeout=RUST_TIMEOUT_S,
+                errors="replace", timeout=RUST_TIMEOUT_S, env=isolated(away),
             )
         except subprocess.TimeoutExpired:
             return None
@@ -400,8 +400,8 @@ def verdict_for_claim(claim: Claim, diagnostics: list[dict] | None,
         # conflated with "clippy ran and was silent", which is what refutes.
         return make_verdict(
             fid, "UNCERTAIN",
-            "clippy could not run (cargo missing, no Cargo.toml, build failed, or "
-            "nothing was compiled); falling back to LLM", "llm")
+            "clippy could not run (cargo missing, no Cargo.toml, Cargo.lock missing or out of "
+            "date, build failed, or nothing was compiled); falling back to LLM", "llm")
 
     hit = _at_line(diagnostics, file, line, lints)
     if hit:

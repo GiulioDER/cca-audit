@@ -17,7 +17,7 @@ import subprocess
 
 from .claim import Verdict, make_verdict
 from .config import MAX_EXAMPLES, TIMEOUT_S
-from .interpreter import pytest_argv, target_python
+from .interpreter import pytest_argv, pytest_env, target_python
 
 SOURCE = "hypothesis"
 
@@ -170,7 +170,7 @@ def run_properties(finding_id: str, test_path: str) -> Verdict:
             pytest_argv(python, ["-xq", "-p", "no:cacheprovider", "--", test_path],
                         with_cca=True),
             capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=TIMEOUT_S,
+            timeout=TIMEOUT_S, env=pytest_env(),
         )
     except subprocess.TimeoutExpired:
         return _uncertain(finding_id,

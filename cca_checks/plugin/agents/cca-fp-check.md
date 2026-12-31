@@ -204,9 +204,12 @@ backend covers the file at all; every finding in it goes to Phase 2.
   `python -m cca_checks check --claim-type clock_leak --finding-id <ID> --file <FILE> --line <LINE>`
 - **`numeric`** — the finding asserts an arithmetic defect: wrong sign, mixed units, bad scaling,
   wrong rounding direction, a conversion that does not invert. FIRST write a property file
-  `t_<ID>_props.py` from the finding's `properties:` block, applying `@cca_settings` and
-  `@given(...)` with the declared domains, THEN:
-  `python -m cca_checks numeric --finding-id <ID> --test t_<ID>_props.py`
+  `.claude/audits/out/t_<ID>_props.py` from the finding's `properties:` block, applying
+  `@cca_settings` and `@given(...)` with the declared domains, THEN, from the top of the repository
+  under audit:
+  `python -m cca_checks numeric --finding-id <ID> --test .claude/audits/out/t_<ID>_props.py`
+  Create the directory when it is missing, and write the file nowhere else: in the code under audit
+  it reads as an edit, and `record L2.5` of a fix run or a deferred run refuses it.
 
   Template:
   ```python
@@ -289,9 +292,9 @@ backend covers the file at all; every finding in it goes to Phase 2.
   and is binding. An `UNCERTAIN` reading "no counterexample" means your property could not see the
   defect — try a different property or escalate; it is NOT a refutation.
 
-  **Unlike a repro test, do NOT delete the property file.** A `CONFIRMED` property file moves into
-  the target's test suite as part of the fix: the property that caught the bug is the regression
-  test proving the fix satisfies it.
+  **Unlike a repro test, do NOT delete the property file.** It stays where you wrote it, as
+  the record of the check. The fixer writes the regression test from the falsifying example in your
+  evidence, so return that evidence verbatim.
 
   **A `CONFIRMED` obliges you to re-read the declared relation, not the verdict, for correctness
   before it enters the fix plan.** The artifact is only as sound as the relation it encodes — a
@@ -348,14 +351,20 @@ python -m cca_checks repro --finding-id <ID> --test <crate>/tests/t_<ID>.rs --ex
 classes. The runner builds with `--no-run` first and escalates if the crate does not compile, so a
 build failure can never be read as a reproduction. Delete the test file afterwards, as for pytest.
 
+An `UNCERTAIN` saying "Cargo.lock is missing or out of date" says nothing about the finding. Do not
+update the file or run cargo in the checkout: in a fix run or a deferred run that is an edit before the
+plan. Adjudicate from the code, leave the verdict `UNCERTAIN` if the code does not decide it, and name
+the lock file in the evidence.
+
 > **Debug panics, release wraps.** `cargo test` builds in debug, where integer overflow panics. In
 > release it wraps silently, and no debug repro can demonstrate that. If the finding is about the
 > wrapping behaviour specifically, say so in the evidence rather than implying the artifact covers it.
 
 **An `UNCERTAIN` naming clippy is not a refutation.** "clippy could not run (cargo missing, no
-Cargo.toml, build failed, or nothing was compiled)" means the crate did not build or the
-toolchain is absent — investigate; do not drop the finding. A crate that does not compile
-produces no lint diagnostics at all, which reads exactly like a clean crate.
+Cargo.toml, Cargo.lock missing or out of date, build failed, or nothing was compiled)" means clippy
+proved nothing. Do not drop the finding, and do not run cargo in the checkout to find out why:
+adjudicate from the code. A crate that does not compile produces no lint diagnostics at all, which
+reads exactly like a clean crate.
 
 **An `UNCERTAIN` saying "the parse control did not fire" means semgrep scanned the file but did
 not understand it** — its silence about sinks is not evidence of absence. Same handling.

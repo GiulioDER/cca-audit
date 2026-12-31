@@ -127,7 +127,7 @@ def test_a_fix_run_is_told_to_abort_and_continue(git_repo):
     assert "revert its edits and start again" in told
 
     append_ledger(git_repo, "fix-F-1", 1)
-    with pytest.raises(ps.RecordRefused, match="L3 cannot be recorded again after L4"):
+    with pytest.raises(ps.RecordRefused, match="L2.5 cannot be recorded: app.py changed"):
         _confirm_again(git_repo)
 
     run_close.abort("the stored L2.5 was lost", root=git_repo)

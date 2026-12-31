@@ -2,7 +2,7 @@ import subprocess
 
 from .claim import Verdict, make_verdict
 from .config import TIMEOUT_S
-from .interpreter import pytest_argv, target_python
+from .interpreter import pytest_argv, pytest_env, target_python
 
 # `python -m pytest` with pytest absent exits rc=1 -- the SAME code as a genuine
 # test failure -- and prints this to stderr. The OSError branch below cannot catch
@@ -30,7 +30,7 @@ def run_repro(finding_id: str, test_path: str, expected_error: str | None) -> Ve
             # very tree the pipeline is reviewing (and failing on a read-only mount).
             pytest_argv(python, ["-xq", "-p", "no:cacheprovider", "--", test_path]),
             capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=TIMEOUT_S,
+            timeout=TIMEOUT_S, env=pytest_env(),
         )
     except subprocess.TimeoutExpired:
         return make_verdict(finding_id, "UNCERTAIN",

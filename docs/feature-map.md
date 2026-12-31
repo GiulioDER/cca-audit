@@ -109,9 +109,9 @@ and [opencode.md](opencode.md) says what the LITE tier owes.
 | `L0.4` | target viability, hunt mode only | `plugin.hooks.cca_gate_core` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_gate_core.py` |
 | `L1` | the parallel auditors | `run_record`, `run_brief`, `dispatch_receipts` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_l1_prior_brief_gate.py`, `tests/test_codex_dispatch_receipts.py` |
 | `L2` | consolidate and deduplicate | `run_record`, `layer_checks`, `layer_outputs` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py`, `tests/test_lite_tier.py`, `tests/test_layer_outputs.py`, `tests/test_l2_places.py` via `pipeline_state`, `tests/test_path_containment_tier.py` |
-| `L2.5` | verify findings | `run_record`, `layer_checks`, `false_positives`, `checkpoint_gate`, `layer_outputs` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py`, `tests/test_fp_pipeline.py` via `run_record`, `tests/test_layer_outputs.py`, `tests/test_checkpoint_again.py`, `tests/test_deferral_refusal.py` |
+| `L2.5` | verify findings | `run_record`, `layer_checks`, `false_positives`, `checkpoint_gate`, `layer_outputs` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py`, `tests/test_fp_pipeline.py` via `run_record`, `tests/test_layer_outputs.py`, `tests/test_checkpoint_again.py`, `tests/test_deferral_refusal.py`, `tests/test_start_tree.py` |
 | `L2.6` | the auditor scorecard, STANDARD and DEEP | `plugin.tools.cca_scorecard`, `plugin.hooks.cca_gate_core` | `cca_checks/plugin/commands/audit-fix.md` | `cca_checks/plugin/tools/test_cca_scorecard.py`, `tests/test_gate_core.py` |
-| `L3` | the fix plan: P1 and P2 queued for a fix run each, P3 deferred | `run_record`, `layer_checks`, `fix_queue`, `deferred` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py`, `tests/test_lite_tier.py`, `tests/test_fix_queue.py`, `tests/test_deferred.py`, `tests/test_no_fix_plan.py` |
+| `L3` | the fix plan: P1 and P2 queued for a fix run each, P3 deferred | `run_record`, `layer_checks`, `fix_queue`, `deferred` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py`, `tests/test_lite_tier.py`, `tests/test_fix_queue.py`, `tests/test_deferred.py`, `tests/test_no_fix_plan.py`, `tests/test_start_tree.py` |
 | `L4` | implement the fix: one finding in a fix run, the P3 findings together in a deferred run; a planned finding is fixed or declared parked | `run_record`, `fix_runs`, `layer_checks`, `plan_answer` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py`, `tests/test_fix_runs.py`, `tests/test_l4_plan.py`, `tests/test_l4_mixed_entries.py`, `tests/test_l4_finding_id.py` |
 | `L5` | re-verify | `run_record`, `plugin.hooks.cca_gate_core` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_pipeline_state.py`, `tests/test_gate_core.py` |
 | `L5.4` | the fix audit | `fixaudit`, `fixaudit_record` | `cca_checks/plugin/commands/audit-fix.md` | `tests/test_fixaudit_checks.py`, `tests/test_fixaudit_record.py` |
@@ -218,7 +218,8 @@ Every module of `cca_checks`, in alphabetical order. The layer is the one
 | `bugs.stats` | Bug ledger | counts over the ledger | `tests/test_bugs_stats.py` |
 | `bugs.store` | Bug ledger | appends rows to the ledger and writes one memo per row | `tests/test_bugs_store.py` |
 | `bugs.unlinked` | Bug ledger | records a pending run's fixes when no pull request is found | `tests/test_bugs_unlinked.py` |
-| `cargo_repro` | Checkers | confirms a Rust claim by running a generated test | `tests/test_cargo_repro.py` |
+| `cargo_repro` | Checkers | confirms a Rust claim by running a generated test | `tests/test_cargo_repro.py`, `tests/test_cargo_workspace.py` |
+| `cargo_workspace` | Checkers | where cargo may put its own files, so that git does not see them | `tests/test_cargo_workspace.py` |
 | `cca_checks` | Foundation | the package itself | none: the file is empty |
 | `checkpoint_gate` | Run state | the finding checks saved once L2 is recorded, and their gate at L2.5 | `tests/test_checkpoint_again.py`, `tests/test_pipeline_cli.py` via `run_record` |
 | `claim` | Foundation | the claim and verdict types | `tests/test_claim.py` |

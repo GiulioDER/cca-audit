@@ -798,7 +798,9 @@ an empty list). A layer with nothing to do is recorded, never skipped.
 `{"id": "<finding id>", "verdict": "CONFIRMED|FALSE_POSITIVE|UNCERTAIN|DUPLICATE|DEFERRED|STALE|PRIOR_FP"}`,
 plus any evidence keys you keep (a `PRIOR_FP` adds the matcher's `record_id`; an `UNCERTAIN` that
 `fp-check` routed to the owner as real but unreachable today keeps its `"lane": "design"`, and the
-report lists it under the owner's decisions). `DEFERRED` marks a finding counted with
+report lists it under the owner's decisions). The row of a finding `numeric` confirmed must keep
+`source` and `evidence` word for word as `fp-check` returned them: the fix run builds its regression
+test from them. `DEFERRED` marks a finding counted with
 `--unverified`. `STALE`
 belongs to a deferred run (§ Second Pass) and is refused in any other. `record` refuses a file
 whose tally per verdict disagrees with the counts, or that names an id L2 did not record.
@@ -1109,6 +1111,9 @@ Rules:
 priority, P3 included, whenever its diff changes more than comments, docstrings or prose. A
 finding's priority says how bad the defect was, not whether its fix can break something:
 1. Write a test that REPRODUCES the bug and currently FAILS (red), next to the module's existing tests.
+   When `numeric` confirmed the finding, build that test from its L2.5 evidence: call the code with
+   the falsifying input and assert the violated relation. Import only what the project's own tests
+   can import, so not `cca_checks`, and not `hypothesis` unless the project has it.
 2. Implement the fix.
 3. Confirm the new test PASSES (green) and the baseline still passes.
 A fix that changes code and cannot fail before it lands (a refactor meant to change no behaviour)
@@ -1160,6 +1165,11 @@ beside the findings declared `parked` (below). Step 5.4 reads these fields from 
 - `failure_test`: a pytest node id (`tests/test_x.py::test_name`), required when Step 5.4 flags the
   fix for a new mechanism: a test of that mechanism's own failure.
 - `size_reason`: required when Step 5.4 reports the fix over the size threshold; L5.5 is handed it.
+
+**No fix before its plan.** A fix run and a deferred run start from committed work, and their fixes are
+measured from that tree. So `record L2.5` of a fix run, and `record L2.5` and `record L3` of a deferred
+run until its plan is recorded, refuse while the tree differs from the start. Files git ignores and
+`.claude/audits/` do not count. The refusal names the files and says how to go on.
 
 **`record` refuses an L4 that leaves out a finding of L3's `to_fix`.** In a deferred run, a finding
 you made no fix for is declared parked, with the reason. Undo any edit made for it first, its test
@@ -1866,7 +1876,7 @@ first fix. Without a yes, commit nothing: run
    `base_commit`, and as `parent_mode` the mode of the run the chain began with). Read all three in
    `.claude/audits/runs/<audit run>/summary.json`; when its `mode` is DEFERRED, take `parent_mode` from
    the summary of the run its `parent` names (a `commit:<sha>` parent has none: give no `parent_mode`).
-   Append the finding's ledger row and record L2.5. When the verdict is STALE,
+   Append the finding's ledger row and record L2.5, before any fixer starts. When the verdict is STALE,
    FALSE_POSITIVE or DUPLICATE, end the run with `pipeline end-fix --as dropped --reason "<why>"` and
    `pipeline close`; when it is UNCERTAIN, with `--as blocked`.
 2. **Fix it: Steps 4 to 6,** each as written, for this finding alone. A bug you notice beside it is

@@ -1038,3 +1038,38 @@ def test_codex_assigns_one_fixer_per_fix_and_serializes_overlapping_files():
     assert "Assign one fixer subagent to each planned fix" in flat
     assert "Run fixes that share a file in sequence, with a separate fixer for each fix" in flat
     assert "Run fixes with disjoint files in parallel through the subagent queue" in flat
+
+
+def test_a_numeric_fix_is_tested_from_the_evidence_and_not_with_the_property_file():
+    """Invariant: no instruction puts the property file into the project's suite. Its templates
+    import `cca_checks`, which `numeric` puts on the path and the project's own interpreter may
+    lack, so the copied test would fail to import there.
+
+    Red 2026-12-30: against the uncommitted text before this repair, whose Step 4 said the property
+    file "is that test: copy it there"; failed at `assert "_props.py" not in step4`.
+    """
+    step4 = PIPELINE[PIPELINE.find("## Step 4:"):PIPELINE.find("## Step 5")]
+    keep = FP_CHECK[FP_CHECK.find("do NOT delete the property file"):]
+    keep = " ".join(keep[:keep.find("\n\n")].split())
+    assert "from cca_checks" in FP_CHECK
+    assert "_props.py" not in step4
+    assert "property file" not in step4
+    assert "test suite" not in keep
+    numeric = " ".join(step4[step4.find("When `numeric` confirmed"):].split())[:400]
+    assert "L2.5 evidence" in numeric and "falsifying input" in numeric
+    assert "not `cca_checks`" in numeric
+    assert "evidence" in keep
+
+
+def test_the_l2_5_file_keeps_the_evidence_a_numeric_fix_is_tested_from():
+    """Invariant: the stored verdict of a finding `numeric` confirmed holds the falsifying input,
+    because a fix run opened in a later session has only that row to build its test from.
+
+    Red 2026-12-30: against the uncommitted text before this repair, whose paragraph left every
+    evidence key optional; failed at `assert "`numeric` confirmed" in rule`.
+    """
+    start = PIPELINE.find("**The L2.5 file**")
+    rule = " ".join(PIPELINE[start:PIPELINE.find("\n\n", start)].split())
+    assert "`numeric` confirmed" in rule
+    numeric = rule[rule.find("`numeric` confirmed"):]
+    assert "`source` and `evidence`" in numeric and "word for word" in numeric

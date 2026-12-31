@@ -17,8 +17,9 @@ rank = 1
 name = "Checkers"
 holds = "the modules that settle a claim with a real tool, and what they share"
 modules = [
-    "cargo_repro", "clippy_check", "clock_check", "hypo", "properties", "property_check",
-    "pyright_check", "remote", "repro_runner", "scope", "semgrep_check", "substrate", "tsc_check",
+    "cargo_repro", "cargo_workspace", "clippy_check", "clock_check", "hypo", "properties",
+    "property_check", "pyright_check", "remote", "repro_runner", "scope", "semgrep_check",
+    "substrate", "tsc_check",
 ]
 
 [[layer]]
