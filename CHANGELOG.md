@@ -24,6 +24,10 @@ that is not valid UTF-8 is read as a replacement character, and no longer stops 
 opencode: instructions installed earlier say to end the run over a wrong row, and an older copy of
 the scorecard counts a corrected row twice.
 
+**Hosted CCA briefs lead with applicable accepted lessons.** The dispatch summary lists record
+IDs in the order they appear in the brief, with lessons before prior bugs. Local briefs follow
+the installed RE-call reader's order.
+
 **A fix made before its plan is recorded is refused, in fix runs and deferred runs.** Every fix is
 measured from a tree CCA keeps when L3 is recorded, and that tree was compared with nothing. When the
 file a finding cites had changed since the audit, its fix run opens with the verdict owed: a fixer that

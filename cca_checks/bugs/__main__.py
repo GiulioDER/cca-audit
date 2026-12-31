@@ -28,7 +28,7 @@ be asked about some record (the hourly worker retries), otherwise 0. `prior` is 
 and exits 0 on any data or environment problem (a missing ledger, origin or readable records
 file prints the empty block), and 2 on a usage error. With `--records` it renders the anchored
 block from a saved `recall_records` answer (DIFF mode), with `--files` the ledger join (HUNT
-mode); the same answer's current lessons follow as a LESSONS block, at most three, printed only
+mode); the same answer's current lessons lead in a LESSONS block, at most three, printed only
 when one applies. When `brief --out` or `prior --records` names a file in a run directory, the
 memory holdout (`holdout.py`) records the run's arm there, and a holdout DIFF run prints the empty
 form. `distill` groups related bug rows and lists the groups; with --draft it asks a
@@ -226,7 +226,7 @@ def _prior_records(a: argparse.Namespace, repo: str | None, reason: str | None) 
     else:
         block = prior.render_records(selected, reason, code, repo or "")
         lesson_block = prior.render_lessons(lessons)
-        _emit(block + (f"\n\n{lesson_block}" if lesson_block else ""))
+        _emit(f"{lesson_block}\n\n{block}" if lesson_block else block)
     return 0
 
 

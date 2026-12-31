@@ -149,7 +149,7 @@ Then run, once, in DIFF mode `python -m cca_checks bugs prior --records
 .claude/audits/runs/<run_id>/prior-records.json [--code .claude/audits/runs/<run_id>/prior-code.json]`,
 or in HUNT mode `python -m cca_checks bugs prior --files <targets> --root <git top level of TARGETS>`. Its output goes into
 Layer 1 auditor prompts only, pasted verbatim, and an empty block is pasted as is. When the owner
-has accepted lessons for the changed code, a LESSONS block follows from the same answer: at most
+has accepted lessons for the changed code, a LESSONS block leads the brief from the same answer: at most
 three patterns from past CCA bugs, each with the bugs it comes from, printed only when one applies.
 It is context: it never tells an auditor to leave anything out. If the command exits non-zero (for example an
 older installed cca_checks without `--records`), paste the empty form of the mode instead and

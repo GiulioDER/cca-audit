@@ -129,7 +129,7 @@ def lessons_block_count(state: PipelineState, root) -> int | None:
 
 
 def _hosted_brief_ids(state: PipelineState, root) -> list[str]:
-    """The ids the hosted blocks print: bugs first, then lessons, after the length cut.
+    """The ids the hosted blocks print: lessons first, then bugs, after the length cut.
 
     Taken from the render itself (`prior.printed_ids`), so a citation can be compared with
     exactly what the auditors saw. Empty when the answer or the origin cannot be read, or in a

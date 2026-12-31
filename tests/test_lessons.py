@@ -693,17 +693,28 @@ def test_without_a_lesson_the_brief_is_unchanged(capsys):
     assert out == before + "\n"
 
 
-def test_the_cli_prints_lessons_after_prior_bugs_and_can_leave_them_out(capsys):
-    """Invariant: `bugs prior --records` prints the LESSONS block after PRIOR BUGS from the same
+def test_the_cli_leads_with_lessons_and_can_leave_them_out(capsys):
+    """Invariant: `bugs prior --records` prints the LESSONS block before PRIOR BUGS from the same
     answer, and `--no-lessons` (a replay's ablation arm) leaves it out.
 
+    Red 2026-12-30 on 6871cf5, `bugs.__main__._prior_records` printed PRIOR BUGS first,
+    failing the heading order assertion. Reverting the order in `prior.printed_ids` fails
+    the first printed ID assertion.
     Red 2026-10-22: mutation `if not a.no_lessons:` -> `if True:` in
     `bugs.__main__._prior_records`; failed at `assert prior.LESSONS_HEADING not in out`.
     """
     args = ["prior", "--records", str(RESPONSES / "bug_answer.json"), "--repo-name", REPO]
     assert main(args) == 0
     out = capsys.readouterr().out
-    assert out.index(prior.RECORDS_HEADING) < out.index(prior.LESSONS_HEADING)
+    records = _answer()
+    bugs = prior.select_records(records, REPO)
+    lessons = prior.select_lessons(records, REPO)
+    printed = prior.printed_ids(bugs, lessons, REPO)
+    assert out.index(prior.LESSONS_HEADING) < out.index(prior.RECORDS_HEADING)
+    assert printed[0] == lessons[0]["id"]
+    positions = [out.index(record_id) if record_id in {lesson["id"] for lesson in lessons}
+                 else out.index(f"] {record_id},") for record_id in printed]
+    assert positions == sorted(positions)
     assert main([*args, "--no-lessons"]) == 0
     out = capsys.readouterr().out
     assert prior.RECORDS_HEADING in out and prior.LESSONS_HEADING not in out
