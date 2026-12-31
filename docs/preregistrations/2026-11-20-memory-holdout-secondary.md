@@ -117,3 +117,40 @@ The parent record's deviation of 2026-12-05 replaces its two roots with five (`~
 moved to a second drive and the two roots held 19 of 51 included runs. "Exactly the parent
 record's included set" above means the set read from those five roots. No metric, look or
 prediction changes.
+
+## Second deviation (2026-12-31), appended before the first look; the text above is unchanged
+
+The parent record's second deviation of this date applies here: seven roots, and both looks taken
+late at the 15th and 30th holdout run in order of start. No metric or prediction changes.
+
+## Result (2026-12-31)
+
+**Status:** measured, on the parent record's two late looks and the same runs (35 brief and 15
+holdout, then 65 and 30). `memory_secondary.run_metrics` reproduced the known case first.
+
+| Metric, brief minus holdout | Predicted | First look | Second look |
+|---|---|---|---|
+| S1 false positives per run | -0.2 (-1.0 to +0.5) | +0.505 (+0.108 to +0.902) | +0.205 (-0.059 to +0.470) |
+| S2 L1 precision | +0.02 (-0.05 to +0.08) | -0.074: 0.917 (0.875 to 0.946) against 0.991 (0.952 to 0.998) | -0.031: 0.946 (0.920 to 0.964) against 0.977 (0.943 to 0.991) |
+| S3 L1 findings verified per run | +1.0 (-1 to +3) | +3.467 (-3.466 to +10.399) | +3.182 (-1.054 to +7.418) |
+| S4 wall minutes per run | within 60 | +27.4 (-77.5 to +132.4) | -79.7 (-271.7 to +112.3) |
+
+No included run was untimed in S4.
+
+- **S1 and S2: a lead that did not hold.** At the first look the brief arm had more false positives,
+  its S1 interval excluded 0 and the S2 intervals did not overlap. Both point estimates left their
+  ranges, so both predictions were falsified there. At the second look the S1 interval includes 0
+  and the S2 intervals overlap. By this record's rule it is not a finding.
+- **S3: falsified on the point estimate at both looks** (above +3), with intervals that include 0.
+  Most of the extra rows are DEFERRED: 434 in 65 brief runs against 119 in 30 holdout runs.
+- **S4: falsified on the point estimate at the second look.** The interval is over six hours wide, so
+  it says nothing about the brief.
+- **Prediction 5 was falsified** by S1 and S2 at the first look.
+
+**Sensitivity, decides nothing**, with the ledger copies added, first and then second look: S1 -0.400
+(-1.443 to +0.643) and -0.026 (-0.583 to +0.532); S3 +5.625 (-2.254 to +13.504) and +4.957 (+0.035
+to +9.878). The first look's false positive lead is absent there. The S3 interval that excludes 0
+comes from the set that decides nothing, among many intervals read.
+
+**Conclusion.** No claim that the brief reduces false positives, verification load or run time is
+supported, and no claim that it raises them is. The confounds are listed in the parent's result.
