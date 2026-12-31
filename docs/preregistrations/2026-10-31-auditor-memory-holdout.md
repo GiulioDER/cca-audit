@@ -186,3 +186,74 @@ been deleted since.
 **Metrics.** Unlisted share follows the code, which counts distinct ids (`cited_ids`,
 `unlisted_ids`). No other metric, prediction or exclusion changes. The companion record
 `2026-11-20-memory-holdout-secondary.md` reads the same runs at the same looks.
+
+## Result (2026-12-31)
+
+**Status:** measured. Both looks were taken late, on 2026-12-31, from the run set fixed by the second
+deviation above (commit `7f7a41d`), before any outcome by arm was opened. The apparatus check on
+`20261028T133834Z` gave the registered values.
+
+**The brief is not shown to add findings.** The interval includes 0 at both looks, so this record's
+condition for "adds findings" is not met.
+
+| | First look (15 holdout) | Second look (30 holdout) |
+|---|---|---|
+| window | 2026-11-04T12:58:53Z to run `20261209T105244Z` | the same start, to run `20261229T084216Z` |
+| brief: runs, confirmed per run | 35, 6.314 | 65, 5.938 |
+| holdout: runs, confirmed per run | 15, 7.467 | 30, 5.700 |
+| gap (brief minus holdout) | -1.153 | +0.238 |
+| Welch 95% interval | -4.925 to +2.620 | -2.416 to +2.892 |
+
+| Prediction | First look | Second look | Outcome |
+|---|---|---|---|
+| 1. gap about +1.0; falsified at 0 or below, or above +3 | -1.153 | +0.238 | falsified at the first look; at the second inside the range, below the forecast |
+| 2. the first interval includes 0 | it does | | held |
+| 3. citation share 10% to 30% | 52/221, 23.5% | 72/386, 18.7% | held |
+| 4. cited precision not more than 0.05 below uncited | 0.929 (52/56) against 0.914 (169/185) | 0.947 (72/76) against 0.946 (314/332) | held, with no visible difference |
+| 5. unlisted under 10% of cited ids | 0 of 50 | 0 of 78 | held |
+
+Wilson 95% intervals at the second look: citation share 0.151 to 0.228, cited precision 0.872 to
+0.979, uncited precision 0.916 to 0.965. They treat findings as independent, which findings of one
+run are not. 55 of the 65 brief runs carry an attribution; the confirmed findings of the other 10
+count as uncited.
+
+**Excluded, by reason.** In the first window: hunt 20, deferred 30, FAST 1, no arm 1. In the second:
+hunt 30, deferred 67, FAST 3, unreadable 99, no arm 1. The unreadable ones are, with at most one
+exception, runs of the FIX mode that CCA gained in December, which the script does not know. 73
+entries have no readable time and are in no window.
+
+**Sensitivity, decides nothing.** With the ledger copies added, at that set's own 15th and 30th
+holdout runs: gap +0.767 (-3.324 to +4.858; 40 brief runs) and -0.064 (-2.753 to +2.625; 67 brief
+runs). The same answer.
+
+**What taking the looks late means.** The decision rule is the registered one, and runs after the
+30th were not used. But the sets are the runs whose directories still exist: at least 1 holdout and
+8 brief runs counted on 2026-12-05 are gone. Whether deletion depends on the arm was not tested.
+Before this reading I had also printed confirmed P1 and P2 counts per run since 2026-11-20 with run
+ids, for another study, without splitting them by arm.
+
+**Confounds inside the window.**
+
+- **Auditor model.** Runs do not record it. Session files on this machine show Claude auditors on
+  `claude-opus-5-5` until mid December and almost all on `claude-opus-5-6` after. The change reaches
+  both arms, but they are spread unevenly over time: 5 of 30 holdout runs are from November, against
+  20 of 65 brief runs.
+- **Client.** 17 of 30 holdout runs were Codex runs, against 23 of 65 brief runs.
+- **Pipeline.** Many CCA releases landed in the window, among them L5.4 (2026-11-22), checks of
+  behavioural P3 findings (2026-12-07) and per-fix runs (2026-12-25). They reach both arms.
+- **The brief itself.** Lessons joined the ledger about 2026-11-05, and whole-file briefs got a
+  budget per file on 2026-12-18. PR 228, which puts lessons first, merged on 2026-12-31, after the
+  last run read here, so its order is not measured.
+- **Weak contrast.** 6 of 65 brief runs had an empty brief and 5 have no readable receipt. RE-call's
+  auditor hook logged 40 timeouts and 15 disagreements between open runs about the arm in the
+  window; the log does not say which included runs they touched. A run that got the wrong brief
+  pulls the gap toward 0.
+
+**Gap to the prediction, and what follows.** I forecast about +1.0 and measured +0.238. The interval
+leaves out a gain above about 2.9 findings per run, half of a normal run's count, but not +1, 0 or a
+loss of up to 2.4. This is not evidence of no effect. With this spread, seeing +1.0 with 80% power
+needs about 400 holdout runs and 880 brief runs, some 13 times this sample, so more runs of this
+kind will not settle it soon.
+
+This was the last look. The record calls for a PR that turns the holdout off; that is the owner's
+decision and is not part of this change.
