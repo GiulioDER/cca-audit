@@ -7,11 +7,13 @@ tools that settle a LITE run's CONFIRMED findings again, so a refusal here leave
 from __future__ import annotations
 
 import argparse
+import collections
 import json
 import pathlib
 
 from . import checkpoint_gate, deferred, false_positives, layer_outputs, plan_answer, settle
 from . import pipeline_state as ps
+from .disposition_ledger import HOW_TO_CORRECT, finding_of
 from .pipeline_state import PipelineState, RecordRefused, core
 
 _NO_DEFERRAL = (
@@ -52,19 +54,39 @@ def _optional(counts: dict, key: str, layer: str) -> int:
     return int(value)
 
 
+def _wrong_total(run_id: str, judged: int, note: str, root) -> str:
+    """Why the ledger rows of `run_id` are too few or too many for `judged` verdicts, and what to
+    do about it."""
+    rows = ps._run_verdicts(root, run_id)
+    per_finding = collections.Counter(finding_of(row) for row in rows)
+    unnamed = per_finding.pop(None, 0)
+    repeated = [str(finding) for finding, count in per_finding.items() if count > 1]
+    named = f"More than one row for {', '.join(repeated)}. " if repeated else ""
+    if unnamed:
+        named += f"{unnamed} row(s) with a finding_id that is missing, empty or not a string. "
+    told = (
+        f"the disposition ledger holds {len(rows)} row(s) for run {run_id} but L2.5 recorded "
+        f"{judged} verdicts{note}. Each verdict, PRIOR_FP included, has one row in "
+        f'.claude/audits/AUDITOR_SCORECARD.jsonl with "run_id": "{run_id}", and a DEFERRED '
+        f"finding has none. {named}"
+    )
+    if len(rows) < judged:
+        told += ("Append the missing row(s), or correct the counts and the L2.5 file if a finding "
+                 "was passed on unverified. ")
+        return told + HOW_TO_CORRECT if named else told.rstrip()
+    if not named:
+        told += ("Either a row is for a finding that got no verdict, or the counts are too low. If "
+                 "the counts are wrong, correct them and the L2.5 file. If a row is wrong, "
+                 "withdraw it. ")
+    return told + HOW_TO_CORRECT
+
+
 def _check_ledger(state: PipelineState, given: dict[str, int], judged: int, root) -> None:
     """Refuse an L2.5 whose verdict counts, `given`, are not the rows its ledger holds."""
     tally, malformed = ps._ledger_rows(root, state.run_id)
-    rows = sum(tally.values())
     note = f" ({malformed} malformed line(s) skipped)" if malformed else ""
-    if rows != judged:
-        raise RecordRefused(
-            f"the disposition ledger holds {rows} row(s) for run {state.run_id} but "
-            f"L2.5 recorded {judged} verdicts{note}; append one row per verified "
-            "finding (a DEFERRED finding gets none) to "
-            ".claude/audits/AUDITOR_SCORECARD.jsonl (Step 2.5b) with "
-            f'"run_id": "{state.run_id}"'
-        )
+    if sum(tally.values()) != judged:
+        raise RecordRefused(_wrong_total(state.run_id, judged, note, root))
     unknown = sorted(set(tally) - set(_VERDICT_COUNTS))
     mismatched = [
         f"{verdict}: ledger {tally.get(verdict, 0)}, --{key} {given[key]}"
@@ -78,7 +100,8 @@ def _check_ledger(state: PipelineState, given: dict[str, int], judged: int, root
         raise RecordRefused(
             f"the disposition ledger for run {state.run_id} disagrees with the L2.5 "
             f"counts ({detail}){note}; each ledger row's verdict must be one of "
-            f"{', '.join(_VERDICT_COUNTS)}"
+            f"{', '.join(_VERDICT_COUNTS)}. If the counts are wrong, correct them and the L2.5 "
+            f"file. {HOW_TO_CORRECT}"
         )
 
 
@@ -113,10 +136,8 @@ def _check_ledger_findings(state: PipelineState, verdicts: dict[str, str], root)
             f"the disposition ledger for run {state.run_id} disagrees with the L2.5 file: "
             f"{'; '.join(problems)}. Each finding the file gives a verdict other than DEFERRED "
             "has exactly one row for this run in .claude/audits/AUDITOR_SCORECARD.jsonl, with "
-            "its finding_id and that verdict (Step 2.5b). Another row cannot repair this, because "
-            "the totals already agree: if the file is wrong, correct it and record L2.5 again; if "
-            "a row is wrong, end the run with `pipeline abort --reason \"<why>\"` and start again "
-            "(a fix run with `/audit-fix continue`)"
+            "its finding_id and that verdict (Step 2.5b). If the file is wrong, correct it and "
+            f"record L2.5 again. If a finding has no row, append it. {HOW_TO_CORRECT}"
         )
 
 
@@ -134,23 +155,25 @@ def _check_fp_reasons(state: PipelineState, root) -> None:
         raise RecordRefused(
             f"{given}, but it cannot be shown that this run does not follow a hunt, which has no "
             f"diff to be out of: {exc}; restore that summary, or give each of them UNCERTAIN, "
-            "which leaves it to a human"
+            f"which leaves it to a human, in the L2.5 file and the counts too. {HOW_TO_CORRECT}"
         ) from exc
     if mode == "HUNT":
         raise RecordRefused(
             f"{given}, but this run is or follows a hunt ({origin}), which audited whole files and "
             "has no diff to be out of; check whether each is known upstream instead (Step 2.5, "
-            "criterion b′)"
+            "criterion b′). Judge each of them again by the other criteria, then correct its row "
+            "to what that judgement gives, verdict or fp_reason, and the L2.5 file and the counts "
+            f"when the verdict changed. {HOW_TO_CORRECT}"
         )
     summary = next((s for s in deferred.load_summaries(root)[0] if s["run_id"] == origin), {})
     held = [i for i in scoped if i in (summary.get("declared_parked") or {})]
     if held:
         raise RecordRefused(
             f"FALSE_POSITIVE row(s) {', '.join(held)} give fp_reason out_of_scope, but run "
-            f"{origin} confirmed each of them and left it unfixed, so it is in scope. Another row "
-            "cannot repair this: end the run with `python -m cca_checks pipeline abort --reason "
-            "\"<why>\"` and start again (a fix run with `/audit-fix continue`), and judge them by "
-            "the other criteria (§ Second Pass, D.4)"
+            f"{origin} confirmed each of them and left it unfixed, so it is in scope. Judge each "
+            "of them again by the other criteria (§ Second Pass, D.4), then correct its row to "
+            "what that judgement gives, verdict or fp_reason, and the L2.5 file and the counts "
+            f"when the verdict changed. {HOW_TO_CORRECT}"
         )
 
 

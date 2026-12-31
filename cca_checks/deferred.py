@@ -49,11 +49,12 @@ def _parked_rows(root, run_id: str) -> list[dict]:
     """Outcome rows for `run_id` whose result is `parked`, in ledger order.
 
     Read as `utf-8-sig`, like the pipeline's own ledger reader: a ledger created by Windows
-    PowerShell 5.1 starts with a BOM, which would make its first row unparseable here.
+    PowerShell 5.1 starts with a BOM, which would make its first row unparseable here. A byte that
+    is not UTF-8 is replaced, as there.
     """
     path = pathlib.Path(root) / ".claude" / "audits" / "AUDITOR_SCORECARD.jsonl"
     try:
-        lines = path.read_text(encoding="utf-8-sig").splitlines()
+        lines = path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
     except OSError:
         return []
     rows = []

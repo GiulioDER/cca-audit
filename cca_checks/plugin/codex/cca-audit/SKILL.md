@@ -56,7 +56,8 @@ close` read them. On STANDARD and DEEP it must
 also append the disposition ledger rows of Step 2.5b to `.claude/audits/AUDITOR_SCORECARD.jsonl`,
 carrying the `run_id` that `pipeline start` printed: `record L2.5` refuses without them, or when a
 finding's row and its verdict in the L2.5 file differ, and the Step 2.6 scorecard reads them.
-Neither is optional trail. The same holds for Step 5.4:
+Never edit one of these rows, not even a wrong one: append a correction, as Step 2.5b says. Neither
+these rows nor the files above are optional trail. The same holds for Step 5.4:
 `.claude/audits/out/L5.4-siblings.json` (the sibling dispositions and a reason for each skipped file
 that is not a test, carrying this run's `run_id`: another run's file is refused) and, on STANDARD and DEEP,
 `.claude/audits/out/L5.4.json` (the verdict file) are read by `fixaudit record`, and the

@@ -45,6 +45,7 @@ from cca_checks import (
     run_start,
 )
 from cca_checks import pipeline_state as ps
+from cca_checks.disposition_ledger import HOW_TO_CORRECT
 
 WHY = "needs a schema change the owner has to decide"
 
@@ -335,8 +336,9 @@ def test_a_no_fix_run_that_recorded_a_plan_may_close(git_repo, monkeypatch):
 def test_a_declared_finding_is_not_refuted_as_out_of_scope(git_repo):
     """Red 2026-12-30 with the check of `declared_parked` taken out of `_check_fp_reasons`: DID NOT
     RAISE, and the deferred run dropped a finding the first run had confirmed. The way out, red
-    2026-12-30: with layer_checks.py of commit 8f425ca the message did not match the pattern; with
-    the abort command taken out of the refusal, the last assertion failed."""
+    2026-12-30: with layer_checks.py of commit 8f425ca the message did not match the pattern. Red
+    2026-12-31 with layer_checks.py of commit b771e47: the assertion on "Judge each of them again"
+    failed."""
     through_l26(git_repo, ["P1"], run_id="parent", no_fix=True)
     run_close.close(root=git_repo)
     path = git_repo / ".claude/audits/runs/parent/summary.json"
@@ -351,7 +353,8 @@ def test_a_declared_finding_is_not_refuted_as_out_of_scope(git_repo):
                        match="run parent confirmed each of them and left it unfixed") as refused:
         run_record.record("L2.5", counts={"confirmed": 0, "fp": 1, "uncertain": 0, "duplicate": 0},
                           output=verdicts_output(git_repo, fp=1), root=git_repo)
-    assert "pipeline abort" in str(refused.value)
+    assert "Judge each of them again by the other criteria (§ Second Pass, D.4)" in str(refused.value)
+    assert str(refused.value).endswith(HOW_TO_CORRECT)
 
 
 # --- the red-state proof ----------------------------------------------------------------------

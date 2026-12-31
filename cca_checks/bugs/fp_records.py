@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from ..disposition_ledger import in_force
 from .anchors import Anchor, well_formed_file, well_formed_symbol
 from .forward import safe_memo_id
 from .records import FP_REASON, FalsePositiveRow, no_nul
@@ -139,22 +140,22 @@ def _json(path: Path) -> object | None:
 
 
 def fp_rows(root: Path, run_id: str) -> list[dict]:
-    """The FALSE_POSITIVE disposition rows of `run_id` in the checkout's scorecard."""
+    """The FALSE_POSITIVE disposition rows of `run_id` in force in the checkout's scorecard."""
     path = Path(root) / SCORECARD
     try:
         lines = path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
     except OSError:
         return []
-    out = []
+    rows = []
     for line in lines:
         try:
             row = json.loads(line)
         except ValueError:
             continue
-        if isinstance(row, dict) and row.get("run_id") == run_id \
-                and row.get("verdict") == "FALSE_POSITIVE":
-            out.append(row)
-    return out
+        if isinstance(row, dict):
+            rows.append(row)
+    return [row for row in in_force(rows)
+            if row.get("run_id") == run_id and row.get("verdict") == "FALSE_POSITIVE"]
 
 
 def eligible_for_run(root: Path, run_id: str,

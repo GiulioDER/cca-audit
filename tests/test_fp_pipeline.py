@@ -16,6 +16,7 @@ from cca_checks import pipeline_state as ps
 from cca_checks import run_close, run_record, run_start
 from cca_checks.bugs import fp_records
 from cca_checks.bugs.query_anchors import at
+from cca_checks.disposition_ledger import HOW_TO_CORRECT
 
 POOL = (
     "def lease(pool):\n"
@@ -200,17 +201,17 @@ def test_l25_refuses_a_finding_without_a_ledger_row_of_its_own(repo, second, nam
     rows for F-1 and none for F-2 tallied to the same total.
 
     Red proof: run on commit 4c0a410, all three cases failed at
-    `with pytest.raises(ps.RecordRefused)`, "Failed: DID NOT RAISE RecordRefused". With the
-    message of `_check_ledger_findings` ending at "(Step 2.5b)", all three failed at
-    `assert "correct it and record L2.5 again" in repair`, with `repair` empty.
+    `with pytest.raises(ps.RecordRefused)`, "Failed: DID NOT RAISE RecordRefused". Red
+    2026-12-31 with layer_checks.py of commit b771e47: all three failed at the assertion on the end
+    of the refusal.
     """
     with pytest.raises(ps.RecordRefused) as refused:
         _record_l25(repo, lambda run: [_confirmed_row(run, "F-1"), _confirmed_row(run, second)],
                     {"F-1": "CONFIRMED", "F-2": "CONFIRMED"})
     assert [n for n in named if n not in str(refused.value)] == []
-    repair = str(refused.value).partition("Another row cannot repair this")[2]
-    assert "correct it and record L2.5 again" in repair
-    assert 'pipeline abort --reason "<why>"` and start again' in repair
+    assert str(refused.value).endswith(
+        "If the file is wrong, correct it and record L2.5 again. If a finding has no row, append "
+        f"it. {HOW_TO_CORRECT}")
 
 
 def test_l25_accepts_rows_that_match_the_file_in_any_order(repo):

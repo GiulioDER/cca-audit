@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 
+from ..disposition_ledger import counts, gone_from, row_key, withdrawn
 from .gitread import remote_repo
 
 WINDOW_BEFORE = timedelta(days=3)
@@ -46,6 +47,8 @@ class LedgerRun:
     findings: dict[str, dict] = field(default_factory=dict)
     redproof: dict[int, str] = field(default_factory=dict)
     proof_source: str | None = None
+    #: How often this copy of the ledger holds each verdict row and withdrew it, by `row_key`.
+    counts: dict[str, tuple[int, int]] = field(default_factory=dict)
 
     def keys(self) -> set[str]:
         fixes = set(self.dispositions) | set(self.outcomes)
@@ -78,6 +81,7 @@ def load_ledger(path: Path, repo: str, report: LoadReport) -> list[LedgerRun]:
     # utf-8-sig, like every reader of this ledger: one created by Windows PowerShell 5.1
     # starts with a BOM, which would make its first row unparseable.
     text = path.read_text(encoding="utf-8-sig", errors="replace")
+    rows: list[tuple[int, dict]] = []
     for number, line in enumerate(text.splitlines(), 1):
         if not line.strip():
             continue
@@ -89,12 +93,20 @@ def load_ledger(path: Path, repo: str, report: LoadReport) -> list[LedgerRun]:
         if not isinstance(row, dict):
             report.malformed += 1
             continue
+        rows.append((number, row))
+    gone = withdrawn([row for _, row in rows])
+    held = counts([row for _, row in rows])
+    for index, (number, row) in enumerate(rows):
         run_id = row.get("run_id") if isinstance(row.get("run_id"), str) else None
         key = f"{repo}:{run_id}" if run_id else f"{repo}:{path}#norun"
         run = runs.setdefault(key, LedgerRun(key=key, repo=repo, source=str(path), run_id=run_id))
         day = _row_day(row)
         if day and (run.day is None or day < run.day):
             run.day = day
+        if "verdict" in row:
+            run.counts[row_key(row)] = held[row_key(row)]
+        if index in gone:
+            continue
         stored = {**row, "_line": number}
         num = fix_number(row.get("fix_id"))
         if "verdict" in row:
@@ -152,15 +164,29 @@ def match_run(runs: list[LedgerRun], repo: str, day: date,
     return None, None
 
 
+def _leave_out(rows: dict, gone: set[str]) -> dict:
+    """`rows` as `load_ledger` stored them, without those whose ledger row is in `gone`."""
+    return {key: row for key, row in rows.items()
+            if row_key({k: v for k, v in row.items() if k != "_line"}) not in gone}
+
+
 def merge_runs(runs: list[LedgerRun]) -> list[LedgerRun]:
     """One run per key, however many ledger files held a copy of it.
 
     A worktree's copy of a ledger diverges once it gains a later run, so a run is merged
     by key rather than by file: otherwise the same run loads twice and every lookup of
-    it is ambiguous. A non-RED proof stays sticky across copies, as within one file.
+    it is ambiguous. A non-RED proof stays sticky across copies, as within one file. A row that
+    is withdrawn over all copies (`gone_from`) is taken from none, so an older copy does not bring
+    it back.
     """
+    copies: dict[str, list[dict[str, tuple[int, int]]]] = {}
+    for run in runs:
+        copies.setdefault(run.key, []).append(run.counts)
+    gone = {key: gone_from(held) for key, held in copies.items()}
     merged: dict[str, LedgerRun] = {}
     for run in runs:
+        run.dispositions = _leave_out(run.dispositions, gone[run.key])
+        run.findings = _leave_out(run.findings, gone[run.key])
         kept = merged.get(run.key)
         if kept is None:
             merged[run.key] = run

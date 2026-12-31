@@ -40,6 +40,10 @@ or older part. `snapshot` runs without the package. When the package cannot load
 module the tool needs, as an older one cannot, the tool stops with exit code 1 and names the import
 that failed; it never reads that as "no proof is owed".
 
+`cca_scorecard.py` carries its own copy of the rule that says which ledger rows a correction
+withdrew, because it is installed alone; `tests/test_ledger_corrections.py` holds that copy and
+`cca_checks/disposition_ledger.py` together.
+
 **Edit here, never in `.claude/tools/`.** The deployed copy is downstream. A
 divergent pair is the drift class that left the orchestrator prompt itself
 unversioned for a day (see `docs/specs/`).
