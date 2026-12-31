@@ -706,8 +706,7 @@ def test_the_cli_leads_with_lessons_and_can_leave_them_out(capsys):
     args = ["prior", "--records", str(RESPONSES / "bug_answer.json"), "--repo-name", REPO]
     assert main(args) == 0
     out = capsys.readouterr().out
-    answer = json.loads((RESPONSES / "bug_answer.json").read_text(encoding="utf-8"))
-    records, _, _ = envelope.records(answer)
+    records = _answer()
     bugs = prior.select_records(records, REPO)
     lessons = prior.select_lessons(records, REPO)
     printed = prior.printed_ids(bugs, lessons, REPO)
