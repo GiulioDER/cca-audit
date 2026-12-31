@@ -8,8 +8,8 @@ name = "Foundation"
 holds = "settings, the claim schema, tool lookup, the installer and pure parsers"
 modules = [
     "cca_checks", "bugs", "bugs.archive_io", "bugs.envelope", "bugs.parse", "claim", "config",
-    "domains", "fix_queue", "interpreter", "layer_outputs", "plugin.installer", "remote.runner",
-    "toolpath", "treesitter", "violation",
+    "disposition_ledger", "domains", "fix_queue", "interpreter", "layer_outputs",
+    "plugin.installer", "remote.runner", "toolpath", "treesitter", "violation",
 ]
 
 [[layer]]

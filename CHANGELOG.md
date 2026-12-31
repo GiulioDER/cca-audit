@@ -10,6 +10,20 @@ Dates and content are sourced from `git log` and `docs/v3-design.md` §7 — not
 
 ## [Unreleased]
 
+**A wrong row of the disposition ledger can be corrected.** The ledger is append-only, and a row
+with a wrong verdict, a repeated row, or a row for an unknown finding or for none was refused with
+advice to append another row, which made it worse, or to end the run, which on a DEEP hunt throws
+the whole audit away. A row with `"corrects": "<why>"` now replaces every earlier verdict row its
+run has for that finding, and one without a verdict withdraws them. The wrong row stays in the file.
+The corrected row is held to every rule of an ordinary one, and the gates, the false positive
+records, the backfill and the scorecard count only the rows left in force. The refusals say how to
+correct a row and tell too few rows from too many. A verdict row changed after L2.5 is recorded
+makes `pipeline close` refuse until it is put back or L2.5 is recorded again. A byte of the ledger
+that is not valid UTF-8 is read as a replacement character, and no longer stops the run. Run
+`cca-audit install` again, `cca-audit install-codex` for Codex and `cca-audit install-opencode` for
+opencode: instructions installed earlier say to end the run over a wrong row, and an older copy of
+the scorecard counts a corrected row twice.
+
 **A fix made before its plan is recorded is refused, in fix runs and deferred runs.** Every fix is
 measured from a tree CCA keeps when L3 is recorded, and that tree was compared with nothing. When the
 file a finding cites had changed since the audit, its fix run opens with the verdict owed: a fixer that

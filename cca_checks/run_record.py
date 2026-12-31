@@ -177,11 +177,18 @@ def _enter_l3(state: PipelineState, counts: dict, tree: str | None, root) -> Non
 
 def _store_work(layer: str, state: PipelineState, entry: dict, data: bytes | None,
                 fp_anchors: dict | None, root) -> None:
-    """Copy the layer's work into the run's directory, before the state names it."""
+    """Copy the layer's work into the run's directory, before the state names it.
+
+    `fp_anchors` is given for an L2.5 that owes the disposition ledger. The verdict rows it was
+    checked against are kept too, with their digest in `entry`: `ps.outstanding` compares them.
+    """
     if data is not None:
         entry["output"] = ps._store_output(state, layer, data, root)
     if fp_anchors is not None:
         ps._store_run_file(state, false_positives.FP_ANCHORS, fp_anchors, root)
+        rows = ps._run_verdicts(root, state.run_id)
+        ps._store_run_file(state, ps.L25_LEDGER, rows, root)
+        entry["ledger"] = ps._ledger_digest(rows)
     if layer == "L2.5" and state.checkpoints:
         ps._store_run_file(state, "L2.5-checkpoints.json", state.checkpoints, root)
 

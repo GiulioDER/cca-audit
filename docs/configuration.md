@@ -165,6 +165,10 @@ output. The agents of later layers may **optionally** write a human-readable tra
 | `FIXES.md` | Consolidated fix plan |
 | `EXECUTION_LOG.md` | Run history |
 
+On STANDARD and DEEP, `pipeline record L2.5` keeps the run's verdict rows as it accepted them in
+`.claude/audits/runs/<run_id>/L2.5-ledger.json`. No command reads that file: it is there to put the
+rows back when the ledger no longer agrees with them (Step 2.5b).
+
 ### The fix queue
 
 An audit run that queued findings leaves `.claude/audits/runs/<run_id>/queue.json` when it closes. It

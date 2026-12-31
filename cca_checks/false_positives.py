@@ -10,6 +10,7 @@ import pathlib
 
 from . import deferred, layer_outputs
 from . import pipeline_state as ps
+from .disposition_ledger import HOW_TO_CORRECT
 from .pipeline_state import PipelineState, RecordRefused, core
 
 #: Why fp-check called a finding FALSE_POSITIVE (Step 2.5b). Only `not_real` (criteria a and c)
@@ -42,12 +43,12 @@ def _check_fp_rows(rows: list[dict]) -> None:
         if missing:
             raise RecordRefused(
                 f"FALSE_POSITIVE row {name} lacks {', '.join(missing)}; Step 2.5b gives every "
-                f"false positive {', '.join(FP_FIELDS)}"
+                f"false positive {', '.join(FP_FIELDS)}. {HOW_TO_CORRECT}"
             )
         if row["fp_reason"] not in FP_REASONS:
             raise RecordRefused(
                 f"FALSE_POSITIVE row {name} has fp_reason {row['fp_reason']!r}; expected one of "
-                f"{', '.join(FP_REASONS)} (Step 2.5b)"
+                f"{', '.join(FP_REASONS)} (Step 2.5b). {HOW_TO_CORRECT}"
             )
         refs = row["evidence_refs"]
         if not (isinstance(row["finding_id"], str) and row["finding_id"]
@@ -55,7 +56,7 @@ def _check_fp_rows(rows: list[dict]) -> None:
                 and isinstance(refs, list) and all(isinstance(r, str) for r in refs)):
             raise RecordRefused(
                 f"FALSE_POSITIVE row {name} needs a non-empty finding_id and claim, and "
-                "evidence_refs as a list of \"file:line\" strings"
+                f'evidence_refs as a list of "file:line" strings. {HOW_TO_CORRECT}'
             )
 
 
@@ -90,14 +91,16 @@ def _fp_anchors(state: PipelineState, root) -> dict[str, dict]:
         found = l2.get(finding)
         if found is None:
             raise RecordRefused(
-                f"FALSE_POSITIVE row {finding} names no finding of L2; finding_id is the L2 id"
+                f"FALSE_POSITIVE row {finding} names no finding of L2; finding_id is the L2 id. "
+                f"{HOW_TO_CORRECT}"
             )
         if (str(row["file"]).replace("\\", "/"), str(row["line"])) != \
                 (str(found.get("file")).replace("\\", "/"), str(found.get("line"))):
             raise RecordRefused(
                 f"FALSE_POSITIVE row {finding} is at {row['file']}:{row['line']}, but L2 put "
                 f"{finding} at {found.get('file')}:{found.get('line')}; file and line are the "
-                "finding's own place, and a mitigation's place goes in evidence_refs"
+                "finding's own place, and a mitigation's place goes in evidence_refs. "
+                f"{HOW_TO_CORRECT}"
             )
         facts: dict = {"anchors": [], "errors": [], "finding": {
             "category": found.get("category"), "priority": found.get("priority"),
@@ -117,7 +120,7 @@ def _fp_anchors(state: PipelineState, root) -> dict[str, dict]:
                         f"FALSE_POSITIVE row {finding} gives symbol {row.get('symbol')!r} and "
                         f"code_sha {row.get('code_sha')!r}, but {file}:{line} is {want[0]!r} "
                         f"{want[1]!r} now; copy both from `python -m cca_checks bugs anchors "
-                        f"--at {file}:{line}`"
+                        f"--at {file}:{line}`. {HOW_TO_CORRECT}"
                     )
             if anchor is not None and anchor not in facts["anchors"]:
                 facts["anchors"].append(anchor)
@@ -184,6 +187,7 @@ def _check_prior_fp(state: PipelineState, l25: list, root) -> None:
                  "PRIOR_FP"] if dropped else []) + \
                ([f"{', '.join(wrong)} names a record_id other than the matcher's"]
                 if wrong else [])
+    repair = ""
     if not problems and state.tier not in core.LIGHT_TIERS:
         rows = {str(r.get("finding_id")): r
                 for r in ps._verdict_rows(root, state.run_id, "PRIOR_FP")}
@@ -192,11 +196,12 @@ def _check_prior_fp(state: PipelineState, l25: list, root) -> None:
         if bad:
             problems.append(f"the PRIOR_FP ledger rows of {', '.join(bad)} need finding_id "
                             "and prior_fp_record equal to the matcher's record_id")
+            repair = f". {HOW_TO_CORRECT}"
     if problems:
         raise RecordRefused(
             "; ".join(problems) + f". PRIOR_FP comes only from the matcher, which record "
             f"L2.5 runs again over L2 and .claude/audits/runs/{state.run_id}/{FP_RECORDS}; "
-            f"`python -m cca_checks bugs match-fp` shows what it decides"
+            f"`python -m cca_checks bugs match-fp` shows what it decides{repair}"
         )
 
 

@@ -104,28 +104,69 @@ def _parse_ts(raw: str) -> datetime:
     return ts if ts.tzinfo else ts.replace(tzinfo=timezone.utc)
 
 
-def load_rows(ledger: Path, now: datetime, window_days: int = WINDOW_DAYS):
-    """Yield (row, kind) where kind is 'scored' | 'outcome' | 'malformed'.
+def _run_and_finding(row: dict) -> tuple[str, str | None] | None:
+    run_id, finding = row.get("run_id"), row.get("finding_id")
+    if run_id is None or str(run_id) == "":
+        return None
+    return str(run_id), finding if isinstance(finding, str) and finding else None
 
-    A malformed row is reported, never silently discarded — a corrupted ledger must
-    not render identically to a clean one.
+
+def withdrawn(rows: list[dict]) -> set[int]:
+    """The indexes of the rows, in ledger order, that a later correction withdrew.
+
+    The rule of `cca_checks.disposition_ledger.withdrawn`, which this file cannot import because
+    it is installed alone. `tests/test_ledger_corrections.py` holds the two together.
     """
-    if not ledger.exists():
-        return
-    cutoff = now - timedelta(days=window_days)
+    gone: set[int] = set()
+    standing: dict[tuple[str, str | None], list[int]] = {}
+    for index, row in enumerate(rows):
+        key = _run_and_finding(row)
+        if key is None:
+            continue
+        why = row.get("corrects")
+        if isinstance(why, str) and why.strip() and ("verdict" in row or not any(
+                k in row for k in ("result", "outcome", "architect_verdict"))):
+            gone.update(standing.pop(key, []))
+        if "verdict" in row:
+            standing.setdefault(key, []).append(index)
+    return gone
+
+
+def _parsed(ledger: Path) -> list[dict | None]:
+    """The rows of the ledger, None for a malformed line."""
     # utf-8-sig, like the pipeline's own ledger reader: a ledger created by Windows PowerShell
-    # 5.1 starts with a BOM, which would make its first row malformed here only.
-    for line in ledger.read_text(encoding="utf-8-sig").splitlines():
+    # 5.1 starts with a BOM, which would make its first row malformed here only. A byte that is
+    # not UTF-8 is replaced, as there.
+    rows: list[dict | None] = []
+    for line in ledger.read_text(encoding="utf-8-sig", errors="replace").splitlines():
         line = line.strip()
         if not line:
             continue
         try:
             row = json.loads(line)
         except json.JSONDecodeError:
+            row = None
+        rows.append(row if isinstance(row, dict) else None)
+    return rows
+
+
+def load_rows(ledger: Path, now: datetime, window_days: int = WINDOW_DAYS):
+    """Yield (row, kind) where kind is 'scored' | 'outcome' | 'malformed'.
+
+    A malformed row is reported, never silently discarded — a corrupted ledger must
+    not render identically to a clean one. A row that a later correction withdrew is not
+    yielded: corrections are applied over the whole file, and only then the window.
+    """
+    if not ledger.exists():
+        return
+    cutoff = now - timedelta(days=window_days)
+    rows = _parsed(ledger)
+    gone = withdrawn([row or {} for row in rows])
+    for index, row in enumerate(rows):
+        if row is None:
             yield None, "malformed"
             continue
-        if not isinstance(row, dict):
-            yield None, "malformed"
+        if index in gone:
             continue
         if "verdict" not in row:
             yield row, "outcome"          # back-filled fix outcome, not a judgement

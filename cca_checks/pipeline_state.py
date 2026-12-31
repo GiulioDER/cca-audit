@@ -37,6 +37,7 @@ they only get the chance if they are reached at all.
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -46,7 +47,7 @@ import subprocess
 import sys
 from dataclasses import dataclass, field
 
-from cca_checks import fix_queue, layer_outputs
+from cca_checks import disposition_ledger, fix_queue, layer_outputs
 
 __all__ = [
     "CommitDecision", "LAYERS", "MODES", "OUTPUT_LAYERS", "PipelineState", "RecordRefused",
@@ -296,27 +297,34 @@ def _refuse_over_open_queue(root) -> None:
 
 LEDGER = ".claude/audits/AUDITOR_SCORECARD.jsonl"
 
+#: The verdict rows L2.5 was recorded with, under .claude/audits/runs/<run_id>/.
+L25_LEDGER = "L2.5-ledger.json"
+
 
 def ledger_path(root: str | pathlib.Path = ".") -> pathlib.Path:
     return pathlib.Path(root) / LEDGER
 
 
 def ledger_rows(root: str | pathlib.Path = ".") -> tuple[list[dict], int]:
-    """(rows of the disposition ledger, malformed lines); the one reader every gate uses."""
+    """(rows of the disposition ledger in force, malformed lines); the one reader every gate uses.
+
+    A row that a later correction withdrew is left out (`disposition_ledger.withdrawn`).
+    """
     return _ledger(root)
 
 
 def _ledger(root) -> tuple[list[dict], int]:
-    """(rows of the disposition ledger, malformed lines).
+    """(rows of the disposition ledger in force, malformed lines).
 
     Read as `utf-8-sig`: a ledger created by Windows PowerShell 5.1 starts with a BOM, which
-    would make its first row malformed and refuse L2.5.
+    would make its first row malformed and refuse L2.5. A byte that is not UTF-8 is replaced, so
+    one bad row stops no run.
     """
     path = ledger_path(root)
     rows: list[dict] = []
     malformed = 0
     try:
-        lines = path.read_text(encoding="utf-8-sig").splitlines()
+        lines = path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
     except OSError:
         return [], 0
     for line in lines:
@@ -329,7 +337,7 @@ def _ledger(root) -> tuple[list[dict], int]:
             continue
         if isinstance(row, dict):
             rows.append(row)
-    return rows, malformed
+    return disposition_ledger.in_force(rows), malformed
 
 
 def _ledger_mentions(root, run_id: str) -> bool:
@@ -352,6 +360,54 @@ def _verdict_rows(root, run_id: str, verdict: str) -> list[dict]:
     """The disposition rows of `run_id` that carry `verdict`, in ledger order."""
     return [row for row in _ledger(root)[0]
             if str(row.get("run_id")) == run_id and row.get("verdict") == verdict]
+
+
+def _run_verdicts(root, run_id: str) -> list[dict]:
+    """Every disposition row of `run_id` in force, in ledger order."""
+    return [row for row in _ledger(root)[0]
+            if "verdict" in row and str(row.get("run_id")) == run_id]
+
+
+def _ledger_digest(rows: list[dict]) -> str:
+    """One digest of verdict rows, the same for rows put back in another order by corrections."""
+    keys = sorted(
+        disposition_ledger.row_key({k: v for k, v in row.items() if k not in ("ts", "corrects")})
+        for row in rows)
+    return hashlib.sha256("\n".join(keys).encode("utf-8")).hexdigest()
+
+
+def _changed_ledger(state: PipelineState, root) -> str | None:
+    """Why the run may not close when its verdict rows changed after L2.5 was recorded, or None.
+
+    An L2.5 without a digest is not compared: an older version recorded it, the audit run gave it,
+    or its tier owes no ledger. Nor is one recorded before the current L2, which is owed again.
+    """
+    entry = state.layers.get("L2.5")
+    if not isinstance(entry, dict) or "ledger" not in entry:
+        return None
+    if entry.get("seq", 0) <= state.layers.get("L2", {}).get("seq", 0) or \
+            entry["ledger"] == _ledger_digest(_run_verdicts(root, state.run_id)):
+        return None
+    end = ""
+    if not state.ended and "L4" not in state.layers:
+        end = (
+            ". If the change is right instead, correct the L2.5 file, record L2.5 again, then each "
+            "later layer this run owes. If one of those records is refused, do what its refusal "
+            "says; end the run with `python -m cca_checks pipeline abort --reason \"<why>\"` only "
+            "when that cannot be done")
+    elif not state.ended:
+        end = (
+            ". If the change is right instead and this run made no fix, correct the L2.5 file, "
+            "record L2.5 again, then each later layer this run owes. If it made one, undo this "
+            "run's own uncommitted edits, end the run with `python -m cca_checks pipeline abort "
+            "--reason \"<why>\"`, tell the user of any commit it made, and start again (a fix run "
+            "with `/audit-fix continue`)")
+    return (
+        "the verdict rows of this run in the disposition ledger are not the ones L2.5 was recorded "
+        "with, so the ledger no longer says what this run settled. Put them back: append every row "
+        f'of .claude/audits/runs/{state.run_id}/{L25_LEDGER} with "corrects": "<why>", and '
+        "withdraw the rows of any finding that file does not hold (Step 2.5b)" + end
+    )
 
 
 def _layer_count(state: PipelineState, layer: str, key: str) -> int | None:
@@ -586,7 +642,9 @@ def outstanding(state: PipelineState, root: str | pathlib.Path = ".", *,
     """What this run still owes before it may close. Legacy runs owe nothing here."""
     if state.legacy:
         return []
-    return core.outstanding(state.to_json(), _tree(state, root, tree))
+    reasons = core.outstanding(state.to_json(), _tree(state, root, tree))
+    changed = _changed_ledger(state, root)
+    return [*reasons, changed] if changed else reasons
 
 
 def verify_commit_allowed(state: PipelineState | None, root: str | pathlib.Path = ".", *,

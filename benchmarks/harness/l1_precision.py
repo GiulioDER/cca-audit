@@ -2,7 +2,8 @@
 
 Pre-registered use: docs/preregistrations/2026-10-28-l1-auditor-instructions.md. Precision is
 CONFIRMED / (CONFIRMED + FALSE_POSITIVE) over L2.5 verdict rows, an fp-check judgement rather than
-ground truth. Rows are deduplicated by (run_id, finding_id), because worktrees copy a ledger.
+ground truth. Rows are deduplicated by (run_id, finding_id), because worktrees copy a ledger. A row
+that a later correction withdrew is left out, whichever copy holds the correction.
 
     python benchmarks/harness/l1_precision.py --root ~/Documents \
         [--since 2026-10-28T20:01:05Z] [--until ...] [--first 15] [--by-id]
@@ -19,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import importlib.util
 import json
 import pathlib
 import re
@@ -28,6 +30,21 @@ PREFIX = {"STAKES": "stakes", "DAT": "data", "NUM": "numeric", "DEPLOY": "deploy
           "SEC": "security", "BUG": "bug", "CODE": "code", "PERF": "perf", "DOC": "doc",
           "ENV": "env"}
 _STAMP = re.compile(r"(\d{8}T\d{6})Z")
+
+
+def _load_corrections():
+    # By path, not by import: this script runs without the package, and an installed one may be
+    # older than this checkout.
+    path = pathlib.Path(__file__).resolve().parents[2] / "cca_checks" / "disposition_ledger.py"
+    spec = importlib.util.spec_from_file_location("disposition_ledger", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load the rule of corrections from {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+corrections = _load_corrections()
 
 
 def moment(value: object) -> datetime | None:
@@ -44,21 +61,28 @@ def moment(value: object) -> datetime | None:
 
 
 def _all_rows(root: pathlib.Path) -> list[dict]:
-    seen, out = set(), []
+    held: list[dict] = []
+    copies = []
     for path in root.rglob("AUDITOR_SCORECARD.jsonl"):
         if "node_modules" in path.parts:
             continue
+        copy = []
         for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
             try:
                 row = json.loads(line)
             except ValueError:
                 continue
-            if not isinstance(row, dict) or "verdict" not in row:
-                continue
-            key = (str(row.get("run_id") or ""), row.get("finding_id"))
-            if key not in seen:
-                seen.add(key)
-                out.append(row)
+            if isinstance(row, dict):
+                copy.append(row)
+        copies.append(corrections.counts(copy))
+        held += [row for row in corrections.in_force(copy) if "verdict" in row]
+    gone = corrections.gone_from(copies)
+    seen, out = set(), []
+    for row in held:
+        key = (str(row.get("run_id") or ""), row.get("finding_id"))
+        if key not in seen and corrections.row_key(row) not in gone:
+            seen.add(key)
+            out.append(row)
     return out
 
 

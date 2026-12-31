@@ -896,7 +896,8 @@ claim type is available there, but nothing blocks on it.
 ### Step 2.5b — Disposition Ledger (append-only, STANDARD/DEEP)
 
 Before proceeding — and **even on `no-fix`**, because a verdict is data whether or not it gets fixed —
-append one row per verified finding (a `DEFERRED` finding gets none: it received no verdict) to `.claude/audits/AUDITOR_SCORECARD.jsonl`:
+append one row per finding that has a verdict, `PRIOR_FP` included (a `DEFERRED` finding gets none:
+it received no verdict) to `.claude/audits/AUDITOR_SCORECARD.jsonl`:
 
     {"ts": <iso>, "run_id": <run_id>, "finding_id": <id>, "auditor": <name>, "category": <slug>,
      "defect_class": <the finding's L2 defect_class>,
@@ -938,10 +939,29 @@ tallies these rows by verdict and refuses when a tally does not match its count 
 Step 6 have no `verdict` key and are not counted). It then compares them with the L2.5 file finding
 by finding: each finding the file gives a verdict has exactly one row, under its `finding_id` and
 with the same verdict, and the refusal names every finding that is missing, repeated, unknown or in
-disagreement. Another row cannot repair that refusal: correct a wrong file and record L2.5 again, or,
-when a row is wrong, end the run with `pipeline abort --reason "<why>"` and start again (a fix run
-with `/audit-fix continue`). A finding passed on unverified (`DEFERRED` in the L2.5 file) has no
-verdict, so it gets no row.
+disagreement. When the file is wrong, correct it and record L2.5 again; when a row is wrong, correct
+the row as below. A finding passed on unverified (`DEFERRED` in the L2.5 file) has no verdict, so it
+gets no row.
+
+**Correcting a row.** The ledger stays append-only: never edit or delete a row. Append a complete
+row for the same `run_id` and `finding_id`, with the right verdict and `"corrects": "<why>"`. It
+replaces every earlier verdict row this run has for that finding, and it is held to every rule of an
+ordinary row. The same row repairs a finding that has two rows. To withdraw a row that should not
+exist, such as one for an id L2 does not hold, append `{"ts": <iso>, "run_id": <run_id>,
+"finding_id": <the id that row gives>, "corrects": "<why>"}` with no `verdict` key;
+`finding_id: null` withdraws every row of the run whose `finding_id` is missing, empty or not a
+string. When the finding_id itself is wrong or missing, withdraw every row under it, then append a
+complete row for each finding those rows were for. Every reader of the ledger sees only the rows
+left in force.
+
+Once L2.5 is recorded, leave its verdict rows as they are, `fix_id` included. A finding parked
+later, or a false positive the architect rejects, keeps its row. `record L2.5` keeps a copy of them
+in `runs/<run_id>/L2.5-ledger.json`; when the ledger no longer agrees with it, `pipeline status`
+lists the reason and `pipeline close` refuses. If a verdict does change, for example after routing
+at Step 2.6, correct its row, or append one when the finding had none, correct the L2.5 file and
+record L2.5 again, then each later layer `pipeline status` names. Once L4 is recorded with a fix, do
+not record L2.5 again. Put the rows back instead, or, if the change is right, do what the refusal of
+`pipeline close` says.
 
 **→ Record.** Verification is `fp-check`'s job, never yours: your own re-read of the code is not this
 layer, and recording it as though it were is a false entry in the run's own evidence.
@@ -1772,8 +1792,9 @@ so Step 2.6 can measure fix success, not just verification:
 A `parked` row also carries `"attempts"`: that fix's FIX_JOURNAL rows as a list of objects, each
 `{"attempt", "gate", "changed", "verdict", "reject_reason"}`, `gate` and `reject_reason` never
 empty. In a fix run append it before `pipeline end-fix --as parked`, which refuses without it and
-keeps those rows in the queue for the next try. The ledger is append-only, so to correct a row, append it again: the last row of a
-fix id counts. In a deferred run the parked finding is `UNCERTAIN → human` and counts in
+keeps those rows in the queue for the next try. The ledger is append-only, so to correct an outcome
+row, append it again: the last row of a fix id counts. A verdict row is corrected as Step 2.5b says.
+In a deferred run the parked finding is `UNCERTAIN → human` and counts in
 `human_pending`.
 
 A REJECTED false positive is listed under "Disputed false positives, needs human" in the report
