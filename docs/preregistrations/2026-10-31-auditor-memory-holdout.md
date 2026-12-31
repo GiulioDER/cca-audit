@@ -139,3 +139,50 @@ Nothing else changes: the arms, the metrics, the window, the exclusions and the 
 holdout runs stand as registered. The change was decided from arm counts alone, so it cannot have
 been chosen for its effect on the gap. No prediction is edited. The companion record
 `2026-11-20-memory-holdout-secondary.md` reads the same runs and so takes the same roots.
+
+## Second deviation (2026-12-31), appended before the first look; the text above is unchanged
+
+**Why now.** Both registered points have passed without a look. No outcome has been read by arm
+since the gap at 3 holdout runs, which the companion record discloses. Everything below was decided
+from counts of runs per arm, from file locations, and from two checks that did not split by arm: how
+many runs had no confirmed finding, and whether the two copies of a run agree.
+
+**Roots.** The five roots no longer hold every run directory. A walk of both drives found included
+runs in two more places, where Codex made worktrees from December on. Counts since the window start:
+
+| Roots | Included holdout runs | Included brief runs |
+|---|---|---|
+| the five roots | 36 | 71 |
+| the seven roots | 37 | 83 |
+
+Every look reads seven roots: the five, then `F:/Codex Chat`, then
+`F:/AgentData/Codex-visualizations`. The two added roots hold no holdout run up to the 30th, so they
+change neither look's date, only the brief runs at the second. Copies under `F:/Temp` are pytest
+fixtures. VPS2 holds no included run that is missing here. Every included run's recorded arm equals
+its hash, and no included holdout run had a non-empty brief.
+
+**Runs whose directory is gone.** 74 more closed DIFF runs since the window start are in no
+included run directory: 73 lost it with their worktree, and one kept it without an arm file. The bug
+ledger (`~/.claude/cca-bugs`) kept copies of
+their files. They do **not** enter the looks, because the ledger keeps a run only if it fixed
+something or had an accepted false positive (`cca_checks/bugs/pending.py`, `capture`), a rule that
+depends on the outcome. Among the run directories that remain, all 53 captured runs have a confirmed
+L1 finding, and 9 of the 67 others have none. They are read as a sensitivity check that decides
+nothing: the same analysis over run directories and ledger copies together, at that set's own 15th
+and 30th holdout runs, with the arm from `summary.json`.
+
+**Looks, taken late.** Runs are ordered by start (`memory_gap.run_time`). A look at N holdout runs
+holds every included run that started no later than the Nth holdout run.
+
+- First look: the 15th holdout run is `20261209T105244Z`, with 35 brief runs.
+- Second look, only if the first interval includes 0: the 30th is `20261229T084216Z`, with 65 brief
+  runs.
+- Later runs are not read. They include every run made after PR 228 of 2026-12-31.
+
+These are the runs whose directories exist today, not those that existed on the day each point was
+reached: of the 13 holdout and 38 brief runs the five roots held on 2026-12-05, at least 1 and 8 have
+been deleted since.
+
+**Metrics.** Unlisted share follows the code, which counts distinct ids (`cited_ids`,
+`unlisted_ids`). No other metric, prediction or exclusion changes. The companion record
+`2026-11-20-memory-holdout-secondary.md` reads the same runs at the same looks.

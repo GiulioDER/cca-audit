@@ -117,3 +117,8 @@ The parent record's deviation of 2026-12-05 replaces its two roots with five (`~
 moved to a second drive and the two roots held 19 of 51 included runs. "Exactly the parent
 record's included set" above means the set read from those five roots. No metric, look or
 prediction changes.
+
+## Second deviation (2026-12-31), appended before the first look; the text above is unchanged
+
+The parent record's second deviation of this date applies here: seven roots, and both looks taken
+late at the 15th and 30th holdout run in order of start. No metric or prediction changes.
