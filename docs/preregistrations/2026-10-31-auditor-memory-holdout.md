@@ -257,3 +257,11 @@ kind will not settle it soon.
 
 This was the last look. The record calls for a PR that turns the holdout off; that is the owner's
 decision and is not part of this change.
+
+## Holdout turned off (2026-12-31)
+
+By the owner's decision after the last look. The package was already off unless the environment sets
+`CCA_MEMORY_HOLDOUT=1`, so what turned it off was removing that variable from the Claude Code and
+Codex settings of the measuring machine, at 2026-12-31T13:06:51Z. A session that was already open
+keeps the variable until it is restarted. No code changed: the switch, `memory_gap.py` and
+`memory_secondary.py` stay, so the result can be read again.
